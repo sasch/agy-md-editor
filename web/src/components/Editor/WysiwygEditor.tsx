@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
@@ -23,6 +23,7 @@ import {
   Quote,
   Code,
   Table as TableIcon,
+  Link2,
   Save,
   Sparkles,
   Undo2,
@@ -33,6 +34,9 @@ import {
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
+import { FileNode } from '../../types/workspace';
+import { resolveRelativePath } from '../../utils/path';
+import { LinkNoteModal } from './LinkNoteModal';
 
 interface WysiwygEditorProps {
   content: string;
@@ -41,6 +45,8 @@ interface WysiwygEditorProps {
   onContentChange: (newContent: string) => void;
   onSave: () => void;
   onOpenAgent: (selectedText?: string) => void;
+  workspaceTree?: FileNode | null;
+  onOpenFile?: (path: string) => void;
 }
 
 // Separate YAML frontmatter (--- ... ---) from Markdown body
@@ -75,9 +81,21 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   onContentChange,
   onSave,
   onOpenAgent,
+  workspaceTree,
+  onOpenFile,
 }) => {
   const [isRawMode, setIsRawMode] = useState(false);
   const [rawText, setRawText] = useState(content);
+
+  const filePathRef = useRef(filePath);
+  const onOpenFileRef = useRef(onOpenFile);
+  useEffect(() => {
+    filePathRef.current = filePath;
+    onOpenFileRef.current = onOpenFile;
+  }, [filePath, onOpenFile]);
+
+  const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
+  const [linkSelectedText, setLinkSelectedText] = useState('');
 
   // Extract initial frontmatter and body
   const initialParsed = useMemo(() => parseFrontmatter(content), []);
@@ -145,6 +163,24 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         class:
           'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-4 px-6 text-sm leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
       },
+      handleClick: (_view, _pos, event) => {
+        const target = event.target as HTMLElement | null;
+        const anchor = target?.closest('a');
+        if (anchor) {
+          const href = anchor.getAttribute('href');
+          if (href) {
+            event.preventDefault();
+            if (href.startsWith('http://') || href.startsWith('https://')) {
+              window.open(href, '_blank', 'noopener,noreferrer');
+            } else if (onOpenFileRef.current) {
+              const resolved = resolveRelativePath(filePathRef.current, href);
+              onOpenFileRef.current(resolved);
+            }
+            return true;
+          }
+        }
+        return false;
+      },
     },
     onUpdate: ({ editor }) => {
       const bodyMd = (editor.storage as any).markdown.getMarkdown();
@@ -153,6 +189,37 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       onContentChange(fullDoc);
     },
   });
+
+  const handleOpenLinkModal = useCallback(() => {
+    let selected = '';
+    if (editor && !editor.state.selection.empty) {
+      const { from, to } = editor.state.selection;
+      selected = editor.state.doc.textBetween(from, to, ' ');
+    }
+    setLinkSelectedText(selected);
+    setIsLinkModalOpen(true);
+  }, [editor]);
+
+  const handleInsertLink = useCallback(
+    (label: string, href: string) => {
+      if (!editor) return;
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: 'text',
+          text: label,
+          marks: [
+            {
+              type: 'link',
+              attrs: { href },
+            },
+          ],
+        })
+        .run();
+    },
+    [editor]
+  );
 
   // Synchronize file changes or file switching
   useEffect(() => {
@@ -168,17 +235,20 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     }
   }, [content, filePath, editor, isDirty]);
 
-  // Handle Ctrl+S keyboard shortcut
+  // Handle Ctrl+S and Ctrl+K keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
         onSave();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        handleOpenLinkModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onSave]);
+  }, [onSave, handleOpenLinkModal]);
 
   const handleRawChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newText = e.target.value;
@@ -350,6 +420,15 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
             >
               <TableIcon className="w-3.5 h-3.5" />
             </button>
+            <button
+              onClick={handleOpenLinkModal}
+              title="Insert Link or Note Link (Ctrl+K)"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('link') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" />
+            </button>
 
             <div className="w-[1px] h-3.5 bg-workspace-border mx-1" />
 
@@ -473,6 +552,15 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           </div>
         )}
       </div>
+
+      <LinkNoteModal
+        isOpen={isLinkModalOpen}
+        onClose={() => setIsLinkModalOpen(false)}
+        root={workspaceTree || null}
+        currentFilePath={filePath}
+        selectedText={linkSelectedText}
+        onInsertLink={handleInsertLink}
+      />
     </div>
   );
 };

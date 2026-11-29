@@ -497,6 +497,8 @@ export function App() {
                 content={activeTab.content}
                 filePath={activeTab.path}
                 isDirty={activeTab.isDirty}
+                workspaceTree={tree}
+                onOpenFile={handleOpenFile}
                 onContentChange={handleContentChange}
                 onSave={() => handleSaveFile(activeTab.id)}
                 onOpenAgent={(sel) => {
