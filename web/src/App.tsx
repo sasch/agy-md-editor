@@ -10,6 +10,7 @@ import {
   fetchGitStatus,
   fetchServerInfo,
   setAuthToken,
+  syncOfflineChanges,
 } from './utils/api';
 import { TabBar } from './components/Tabs/TabBar';
 import { FileTree } from './components/Sidebar/FileTree';
@@ -30,6 +31,7 @@ import {
   Smartphone,
   Plus,
   FileText,
+  WifiOff,
 } from 'lucide-react';
 
 export function App() {
@@ -44,6 +46,7 @@ export function App() {
   const [agentSelectedText, setAgentSelectedText] = useState('');
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
 
   // Check URL token for mobile pairing
   useEffect(() => {
@@ -70,6 +73,25 @@ export function App() {
 
   useEffect(() => {
     loadWorkspace();
+  }, [loadWorkspace]);
+
+  // Online / Offline listener with auto-sync
+  useEffect(() => {
+    const handleOnline = async () => {
+      setIsOnline(true);
+      const count = await syncOfflineChanges();
+      if (count > 0) {
+        loadWorkspace();
+      }
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
   }, [loadWorkspace]);
 
   // WebSocket for real-time live sync with Go daemon & Claude CLI
@@ -335,6 +357,16 @@ export function App() {
 
         {/* Global Quick Actions */}
         <div className="flex items-center gap-1.5">
+          {!isOnline && (
+            <div
+              title="You are in offline mode. Changes are saved locally on your device and will auto-sync when reconnected to your workspace."
+              className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 text-xs font-medium"
+            >
+              <WifiOff className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Offline</span>
+            </div>
+          )}
+
           <button
             onClick={() => setIsQuickOpen(true)}
             title="Quick Open (Ctrl+P)"

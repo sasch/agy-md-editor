@@ -1,4 +1,12 @@
 import { FileNode, GitStatus, SearchResult, ServerInfo, AgentPromptRequest } from '../types/workspace';
+import {
+  cacheTree,
+  getCachedTree,
+  cacheFile,
+  getCachedFile,
+  getPendingSyncFiles,
+  markFileSynced,
+} from './offline';
 
 // Read token from localStorage if paired
 export function getAuthToken(): string {
@@ -21,33 +29,83 @@ function getHeaders(): HeadersInit {
 }
 
 export async function fetchServerInfo(): Promise<ServerInfo> {
-  const res = await fetch('/api/info', { headers: getHeaders() });
-  if (!res.ok) throw new Error('Failed to fetch server info');
-  return res.json();
+  try {
+    const res = await fetch('/api/info', { headers: getHeaders() });
+    if (!res.ok) throw new Error('Failed to fetch server info');
+    return res.json();
+  } catch (err) {
+    return {
+      workspace: 'Offline Workspace',
+      port: 8080,
+      token: getAuthToken(),
+    };
+  }
 }
 
 export async function fetchWorkspaceTree(): Promise<FileNode> {
-  const res = await fetch('/api/workspace/tree', { headers: getHeaders() });
-  if (!res.ok) throw new Error('Failed to fetch workspace tree');
-  return res.json();
+  try {
+    const res = await fetch('/api/workspace/tree', { headers: getHeaders() });
+    if (!res.ok) throw new Error('Failed to fetch workspace tree');
+    const data: FileNode = await res.json();
+    await cacheTree(data);
+    return data;
+  } catch (err) {
+    const cached = await getCachedTree();
+    if (cached) return cached;
+    throw err;
+  }
 }
 
 export async function readFile(path: string): Promise<string> {
-  const res = await fetch(`/api/workspace/file?path=${encodeURIComponent(path)}`, {
-    headers: getHeaders(),
-  });
-  if (!res.ok) throw new Error(`Failed to read file: ${path}`);
-  const data = await res.json();
-  return data.content;
+  try {
+    const res = await fetch(`/api/workspace/file?path=${encodeURIComponent(path)}`, {
+      headers: getHeaders(),
+    });
+    if (!res.ok) throw new Error(`Failed to read file: ${path}`);
+    const data = await res.json();
+    await cacheFile(path, data.content, false);
+    return data.content;
+  } catch (err) {
+    const cached = await getCachedFile(path);
+    if (cached !== null) return cached;
+    throw err;
+  }
 }
 
 export async function saveFile(path: string, content: string): Promise<void> {
-  const res = await fetch(`/api/workspace/file`, {
-    method: 'POST',
-    headers: getHeaders(),
-    body: JSON.stringify({ path, content }),
-  });
-  if (!res.ok) throw new Error(`Failed to save file: ${path}`);
+  try {
+    const res = await fetch(`/api/workspace/file`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ path, content }),
+    });
+    if (!res.ok) throw new Error(`Failed to save file: ${path}`);
+    await cacheFile(path, content, false);
+  } catch (err) {
+    // Save to offline storage and mark as pending sync
+    await cacheFile(path, content, true);
+  }
+}
+
+export async function syncOfflineChanges(): Promise<number> {
+  const pending = await getPendingSyncFiles();
+  let synced = 0;
+  for (const item of pending) {
+    try {
+      const res = await fetch(`/api/workspace/file`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ path: item.path, content: item.content }),
+      });
+      if (res.ok) {
+        await markFileSynced(item.path);
+        synced++;
+      }
+    } catch {
+      break; // Still offline
+    }
+  }
+  return synced;
 }
 
 export async function createFile(path: string, isDir = false): Promise<void> {
