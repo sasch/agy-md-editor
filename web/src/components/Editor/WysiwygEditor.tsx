@@ -1,0 +1,395 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { useEditor, EditorContent } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import { Markdown } from 'tiptap-markdown';
+import { Table } from '@tiptap/extension-table';
+import TableRow from '@tiptap/extension-table-row';
+import TableCell from '@tiptap/extension-table-cell';
+import TableHeader from '@tiptap/extension-table-header';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
+import Link from '@tiptap/extension-link';
+import Placeholder from '@tiptap/extension-placeholder';
+import {
+  Bold,
+  Italic,
+  Strikethrough,
+  Heading1,
+  Heading2,
+  Heading3,
+  List,
+  ListOrdered,
+  CheckSquare,
+  Quote,
+  Code,
+  Table as TableIcon,
+  Save,
+  Sparkles,
+  Undo2,
+  Redo2,
+  Eye,
+  FileCode2,
+} from 'lucide-react';
+
+interface WysiwygEditorProps {
+  content: string;
+  filePath: string;
+  isDirty: boolean;
+  onContentChange: (newContent: string) => void;
+  onSave: () => void;
+  onOpenAgent: (selectedText?: string) => void;
+}
+
+export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
+  content,
+  filePath,
+  isDirty,
+  onContentChange,
+  onSave,
+  onOpenAgent,
+}) => {
+  const [isRawMode, setIsRawMode] = useState(false);
+  const [rawText, setRawText] = useState(content);
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: {
+          levels: [1, 2, 3],
+        },
+        codeBlock: {
+          HTMLAttributes: {
+            class: 'rounded-lg bg-zinc-900 p-4 font-mono text-xs my-3 text-zinc-200 border border-zinc-800',
+          },
+        },
+      }),
+      Markdown.configure({
+        html: false,
+        transformPastedText: true,
+        transformCopiedText: true,
+      }),
+      Table.configure({
+        resizable: true,
+        HTMLAttributes: {
+          class: 'border-collapse table-auto w-full my-4 border border-zinc-700',
+        },
+      }),
+      TableRow,
+      TableHeader.configure({
+        HTMLAttributes: {
+          class: 'border border-zinc-700 bg-zinc-800/80 px-3 py-2 text-left font-semibold text-xs text-zinc-200',
+        },
+      }),
+      TableCell.configure({
+        HTMLAttributes: {
+          class: 'border border-zinc-700 px-3 py-2 text-xs text-zinc-300',
+        },
+      }),
+      TaskList.configure({
+        HTMLAttributes: {
+          class: 'space-y-1 my-2 list-none p-0',
+        },
+      }),
+      TaskItem.configure({
+        nested: true,
+        HTMLAttributes: {
+          class: 'flex items-start gap-2 text-sm',
+        },
+      }),
+      Link.configure({
+        openOnClick: false,
+        HTMLAttributes: {
+          class: 'text-blue-400 underline cursor-pointer hover:text-blue-300',
+        },
+      }),
+      Placeholder.configure({
+        placeholder: 'Start writing clean Markdown here...',
+      }),
+    ],
+    content,
+    editorProps: {
+      attributes: {
+        class:
+          'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-8 px-6 text-sm leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
+      },
+    },
+    onUpdate: ({ editor }) => {
+      // Get serialized GFM Markdown from TipTap
+      const md = (editor.storage as any).markdown.getMarkdown();
+      setRawText(md);
+      onContentChange(md);
+    },
+  });
+
+  // Keep editor content synchronized when switching files
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) {
+      const currentMd = (editor.storage as any).markdown.getMarkdown();
+      if (content !== currentMd && !isDirty) {
+        editor.commands.setContent(content, { emitUpdate: false });
+      }
+    }
+    setRawText(content);
+  }, [content, filePath, editor, isDirty]);
+
+  // Handle Ctrl+S keyboard shortcut
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault();
+        onSave();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onSave]);
+
+  const handleRawChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const newText = e.target.value;
+    setRawText(newText);
+    onContentChange(newText);
+  };
+
+  const toggleRawMode = useCallback(() => {
+    if (isRawMode) {
+      // Switch back to WYSIWYG, load updated rawText into editor
+      if (editor) {
+        editor.commands.setContent(rawText, { emitUpdate: false });
+      }
+      setIsRawMode(false);
+    } else {
+      // Switch to Raw Markdown
+      if (editor) {
+        setRawText((editor.storage as any).markdown.getMarkdown());
+      }
+      setIsRawMode(true);
+    }
+  }, [isRawMode, editor, rawText]);
+
+  if (!editor && !isRawMode) return null;
+
+  return (
+    <div className="flex flex-col h-full bg-workspace-bg">
+      {/* Top Header & Toolbar */}
+      <div className="flex flex-wrap items-center justify-between px-3 py-1.5 border-b border-workspace-border bg-workspace-surface/50 text-xs text-workspace-muted gap-2 select-none">
+        {/* Left: File info */}
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-zinc-300 font-medium">{filePath}</span>
+          {isDirty && (
+            <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-400 font-medium">
+              Unsaved
+            </span>
+          )}
+        </div>
+
+        {/* Center: Formatting Toolbar (WYSIWYG Mode only) */}
+        {!isRawMode && editor && (
+          <div className="flex items-center gap-0.5 bg-workspace-bg/80 border border-workspace-border rounded-lg p-0.5">
+            <button
+              onClick={() => editor.chain().focus().toggleBold().run()}
+              title="Bold (Ctrl+B)"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('bold') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <Bold className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => editor.chain().focus().toggleItalic().run()}
+              title="Italic (Ctrl+I)"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('italic') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <Italic className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => editor.chain().focus().toggleStrike().run()}
+              title="Strikethrough"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('strike') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <Strikethrough className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="w-[1px] h-3.5 bg-workspace-border mx-1" />
+
+            <button
+              onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+              title="Heading 1 (#)"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('heading', { level: 1 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <Heading1 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+              title="Heading 2 (##)"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('heading', { level: 2 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <Heading2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+              title="Heading 3 (###)"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('heading', { level: 3 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <Heading3 className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="w-[1px] h-3.5 bg-workspace-border mx-1" />
+
+            <button
+              onClick={() => editor.chain().focus().toggleBulletList().run()}
+              title="Bullet List (-)"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('bulletList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => editor.chain().focus().toggleOrderedList().run()}
+              title="Numbered List (1.)"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('orderedList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <ListOrdered className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => editor.chain().focus().toggleTaskList().run()}
+              title="Checklist (- [ ])"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('taskList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="w-[1px] h-3.5 bg-workspace-border mx-1" />
+
+            <button
+              onClick={() => editor.chain().focus().toggleBlockquote().run()}
+              title="Quote (>)"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('blockquote') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <Quote className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => editor.chain().focus().toggleCodeBlock().run()}
+              title="Code Block (```)"
+              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                editor.isActive('codeBlock') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+              }`}
+            >
+              <Code className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() =>
+                editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+              }
+              title="Insert Table"
+              className="p-1 rounded hover:bg-workspace-surface hover:text-white text-zinc-400 transition-colors"
+            >
+              <TableIcon className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="w-[1px] h-3.5 bg-workspace-border mx-1" />
+
+            <button
+              onClick={() => editor.chain().focus().undo().run()}
+              title="Undo (Ctrl+Z)"
+              className="p-1 rounded hover:bg-workspace-surface text-zinc-400 hover:text-white transition-colors"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => editor.chain().focus().redo().run()}
+              title="Redo (Ctrl+Y)"
+              className="p-1 rounded hover:bg-workspace-surface text-zinc-400 hover:text-white transition-colors"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Right: Actions & Mode Toggle */}
+        <div className="flex items-center gap-2">
+          {/* Ask AI Trigger */}
+          <button
+            onClick={() => {
+              let selection = '';
+              if (!isRawMode && editor) {
+                const { from, to } = editor.state.selection;
+                selection = editor.state.doc.textBetween(from, to, ' ');
+              }
+              onOpenAgent(selection);
+            }}
+            title="Ask Claude / Antigravity"
+            className="flex items-center gap-1 px-2 py-1 rounded bg-purple-600/20 text-purple-300 hover:bg-purple-600/30 transition-colors"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Ask AI</span>
+          </button>
+
+          {/* Save Button */}
+          <button
+            onClick={onSave}
+            title="Save file (Ctrl+S)"
+            className={`flex items-center gap-1 px-2.5 py-1 rounded transition-colors ${
+              isDirty
+                ? 'bg-blue-600 text-white hover:bg-blue-500'
+                : 'hover:bg-workspace-border text-zinc-400'
+            }`}
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Save</span>
+          </button>
+
+          {/* Toggle WYSIWYG vs Raw Source Markdown */}
+          <button
+            onClick={toggleRawMode}
+            title={isRawMode ? 'Switch to WYSIWYG Mode' : 'Switch to Raw Markdown Source'}
+            className={`flex items-center gap-1 px-2 py-1 rounded border border-workspace-border transition-colors ${
+              isRawMode
+                ? 'bg-blue-600/20 text-blue-300 border-blue-500/40'
+                : 'bg-workspace-surface hover:bg-workspace-border text-zinc-300'
+            }`}
+          >
+            {isRawMode ? <Eye className="w-3.5 h-3.5" /> : <FileCode2 className="w-3.5 h-3.5" />}
+            <span className="hidden md:inline font-mono text-[11px]">
+              {isRawMode ? 'WYSIWYG' : 'Raw Markdown'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      <div className="flex-1 overflow-y-auto">
+        {isRawMode ? (
+          <div className="h-full p-4">
+            <textarea
+              value={rawText}
+              onChange={handleRawChange}
+              placeholder="Raw Markdown content..."
+              className="w-full h-full bg-zinc-950 font-mono text-xs text-zinc-200 border border-zinc-800 rounded-lg p-4 focus:outline-none focus:border-blue-500 resize-none leading-relaxed"
+            />
+          </div>
+        ) : (
+          <div className="min-h-full">
+            <EditorContent editor={editor} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

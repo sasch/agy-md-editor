@@ -13,7 +13,7 @@ import {
 } from './utils/api';
 import { TabBar } from './components/Tabs/TabBar';
 import { FileTree } from './components/Sidebar/FileTree';
-import { CodeMirrorEditor } from './components/Editor/CodeMirrorEditor';
+import { WysiwygEditor } from './components/Editor/WysiwygEditor';
 import { QuickOpenModal } from './components/Search/QuickOpenModal';
 import { GlobalSearchPanel } from './components/Search/GlobalSearchPanel';
 import { GitSidebar } from './components/Git/GitSidebar';
@@ -443,7 +443,7 @@ export function App() {
           {/* Active Tab View */}
           {activeTab ? (
             <div className="flex-1 min-h-0">
-              <CodeMirrorEditor
+              <WysiwygEditor
                 key={activeTab.id}
                 content={activeTab.content}
                 filePath={activeTab.path}
