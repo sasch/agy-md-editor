@@ -43,10 +43,11 @@ interface WysiwygEditorProps {
   filePath: string;
   isDirty: boolean;
   onContentChange: (newContent: string) => void;
-  onSave: () => void;
+  onSave: (customContent?: string) => void;
   onOpenAgent: (selectedText?: string) => void;
   workspaceTree?: FileNode | null;
   onOpenFile?: (path: string) => void;
+  autoSave?: boolean;
 }
 
 // Separate YAML frontmatter (--- ... ---) from Markdown body
@@ -83,6 +84,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   onOpenAgent,
   workspaceTree,
   onOpenFile,
+  autoSave = true,
 }) => {
   const [isRawMode, setIsRawMode] = useState(false);
   const [rawText, setRawText] = useState(content);
@@ -93,10 +95,15 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const handleOpenLinkModalRef = useRef<() => void>(() => {});
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const isDirtyRef = useRef(isDirty);
+  const autoSaveRef = useRef(autoSave);
+
   useEffect(() => {
     filePathRef.current = filePath;
     onOpenFileRef.current = onOpenFile;
-  }, [filePath, onOpenFile]);
+    isDirtyRef.current = isDirty;
+    autoSaveRef.current = autoSave;
+  }, [filePath, onOpenFile, isDirty, autoSave]);
 
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const [linkSelectedText, setLinkSelectedText] = useState('');
@@ -105,6 +112,42 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const initialParsed = useMemo(() => parseFrontmatter(content), []);
   const [frontmatter, setFrontmatter] = useState<string | null>(initialParsed.frontmatter);
   const [showProperties, setShowProperties] = useState(true);
+
+  const getCurrentDoc = useCallback(() => {
+    if (isRawMode) {
+      return rawText;
+    }
+    const bodyMd = editor ? (editor.storage as any).markdown.getMarkdown() : '';
+    return combineFrontmatter(frontmatter, bodyMd);
+  }, [isRawMode, rawText, frontmatter]);
+
+  const triggerSave = useCallback(() => {
+    const doc = getCurrentDoc();
+    onSave(doc);
+  }, [getCurrentDoc, onSave]);
+
+  const triggerSaveRef = useRef(triggerSave);
+  useEffect(() => {
+    triggerSaveRef.current = triggerSave;
+  }, [triggerSave]);
+
+  // Auto-save on window blur, beforeunload, or unmount
+  useEffect(() => {
+    const handleBlur = () => {
+      if (autoSaveRef.current && isDirtyRef.current) {
+        triggerSaveRef.current();
+      }
+    };
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('beforeunload', handleBlur);
+    return () => {
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('beforeunload', handleBlur);
+      if (autoSaveRef.current && isDirtyRef.current) {
+        triggerSaveRef.current();
+      }
+    };
+  }, []);
 
   const editor = useEditor({
     extensions: [
@@ -218,6 +261,11 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       setRawText(fullDoc);
       onContentChange(fullDoc);
     },
+    onBlur: () => {
+      if (autoSaveRef.current && isDirtyRef.current) {
+        triggerSaveRef.current();
+      }
+    },
   });
 
   const handleOpenLinkModal = useCallback(() => {
@@ -309,7 +357,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
-        onSave();
+        triggerSave();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         handleOpenLinkModal();
@@ -317,7 +365,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onSave, handleOpenLinkModal]);
+  }, [triggerSave, handleOpenLinkModal]);
 
   const handleRawChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newText = e.target.value;
@@ -539,8 +587,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
           {/* Save Button */}
           <button
-            onClick={onSave}
-            title="Save file (Ctrl+S)"
+            onClick={() => triggerSave()}
+            title={autoSave ? 'Auto-Save is active (Ctrl+S to save immediately)' : 'Save file (Ctrl+S)'}
             className={`flex items-center gap-1 px-2.5 py-1 rounded transition-colors ${
               isDirty
                 ? 'bg-blue-600 text-white hover:bg-blue-500'
@@ -548,7 +596,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
             }`}
           >
             <Save className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Save</span>
+            <span className="hidden sm:inline">{isDirty ? 'Save' : 'Saved'}</span>
           </button>
 
           {/* Toggle WYSIWYG vs Raw Source Markdown */}
@@ -577,6 +625,11 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
               ref={textareaRef}
               value={rawText}
               onChange={handleRawChange}
+              onBlur={() => {
+                if (autoSaveRef.current && isDirtyRef.current) {
+                  triggerSaveRef.current();
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === '@') {
                   const ta = e.currentTarget;

@@ -47,6 +47,18 @@ export function App() {
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [autoSave, setAutoSave] = useState<boolean>(() => {
+    const saved = localStorage.getItem('agy_autosave');
+    return saved !== null ? saved === 'true' : true;
+  });
+
+  const toggleAutoSave = () => {
+    setAutoSave((prev) => {
+      const next = !prev;
+      localStorage.setItem('agy_autosave', String(next));
+      return next;
+    });
+  };
 
   // Check URL token for mobile pairing
   useEffect(() => {
@@ -266,15 +278,55 @@ export function App() {
     setActiveTabId(id);
   };
 
+  // Save active file or specified tab
+  const handleSaveFile = useCallback(
+    async (tabId?: string, customContent?: string) => {
+      const targetId = tabId || activeTabId;
+      if (!targetId) return;
+      const tab = tabs.find((t) => t.id === targetId);
+      if (!tab) return;
+
+      const contentToSave = customContent !== undefined ? customContent : tab.content;
+
+      try {
+        await saveFile(tab.path, contentToSave);
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === targetId
+              ? { ...t, content: contentToSave, originalContent: contentToSave, isDirty: false }
+              : t
+          )
+        );
+        loadWorkspace();
+      } catch (err) {
+        console.error(`Failed to save file: ${err}`);
+      }
+    },
+    [activeTabId, tabs, loadWorkspace]
+  );
+
+  // Select tab (with auto-save on previous tab if dirty)
+  const handleSelectTab = (id: string) => {
+    if (activeTabId && activeTabId !== id) {
+      const currentTab = tabs.find((t) => t.id === activeTabId);
+      if (currentTab?.isDirty && autoSave) {
+        handleSaveFile(activeTabId, currentTab.content);
+      }
+    }
+    setActiveTabId(id);
+  };
+
   // Close tab
   const handleCloseTab = (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     const tabToClose = tabs.find((t) => t.id === id);
     if (tabToClose?.isDirty) {
-      if (!confirm(`Save changes to ${tabToClose.name} before closing?`)) {
+      if (autoSave) {
+        handleSaveFile(tabToClose.id, tabToClose.content);
+      } else if (!confirm(`Save changes to ${tabToClose.name} before closing?`)) {
         // user clicked cancel, discard changes
       } else {
-        handleSaveFile(tabToClose.id);
+        handleSaveFile(tabToClose.id, tabToClose.content);
       }
     }
 
@@ -299,28 +351,6 @@ export function App() {
           : t
       )
     );
-  };
-
-  // Save active file
-  const handleSaveFile = async (tabId?: string) => {
-    const targetId = tabId || activeTabId;
-    if (!targetId) return;
-    const tab = tabs.find((t) => t.id === targetId);
-    if (!tab) return;
-
-    try {
-      await saveFile(tab.path, tab.content);
-      setTabs((prev) =>
-        prev.map((t) =>
-          t.id === targetId
-            ? { ...t, originalContent: t.content, isDirty: false }
-            : t
-        )
-      );
-      loadWorkspace();
-    } catch (err) {
-      alert(`Failed to save file: ${err}`);
-    }
   };
 
   // Create file in workspace
@@ -442,6 +472,20 @@ export function App() {
           )}
 
           <button
+            onClick={toggleAutoSave}
+            title={autoSave ? 'Auto-Save is ON (saves automatically when tab loses focus)' : 'Auto-Save is OFF'}
+            className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border transition-colors ${
+              autoSave
+                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
+                : 'bg-zinc-800/60 text-zinc-400 border-zinc-700 hover:text-zinc-200'
+            }`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${autoSave ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
+            <span className="hidden sm:inline">Auto-Save:</span>
+            <span>{autoSave ? 'ON' : 'OFF'}</span>
+          </button>
+
+          <button
             onClick={() => setIsQuickOpen(true)}
             title="Quick Open (Ctrl+P)"
             className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-workspace-surface hover:bg-workspace-border text-xs text-zinc-400 hover:text-zinc-200 transition-colors"
@@ -558,7 +602,7 @@ export function App() {
           <TabBar
             tabs={tabs}
             activeTabId={activeTabId}
-            onSelectTab={setActiveTabId}
+            onSelectTab={handleSelectTab}
             onCloseTab={handleCloseTab}
             onNewTab={handleNewTab}
           />
@@ -572,9 +616,10 @@ export function App() {
                 filePath={activeTab.path}
                 isDirty={activeTab.isDirty}
                 workspaceTree={tree}
+                autoSave={autoSave}
                 onOpenFile={handleOpenFile}
                 onContentChange={handleContentChange}
-                onSave={() => handleSaveFile(activeTab.id)}
+                onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
                 onOpenAgent={(sel) => {
                   setAgentSelectedText(sel || '');
                   setIsAgentDrawer(true);
