@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
@@ -29,6 +29,9 @@ import {
   Redo2,
   Eye,
   FileCode2,
+  SlidersHorizontal,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
 interface WysiwygEditorProps {
@@ -38,6 +41,31 @@ interface WysiwygEditorProps {
   onContentChange: (newContent: string) => void;
   onSave: () => void;
   onOpenAgent: (selectedText?: string) => void;
+}
+
+// Separate YAML frontmatter (--- ... ---) from Markdown body
+function parseFrontmatter(raw: string): { frontmatter: string | null; body: string } {
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  if (match) {
+    return {
+      frontmatter: match[1],
+      body: raw.slice(match[0].length),
+    };
+  }
+  return {
+    frontmatter: null,
+    body: raw,
+  };
+}
+
+// Combine YAML frontmatter and Markdown body cleanly
+function combineFrontmatter(frontmatter: string | null, body: string): string {
+  if (!frontmatter || !frontmatter.trim()) {
+    return body;
+  }
+  const cleanFm = frontmatter.trim();
+  const cleanBody = body.trimStart();
+  return `---\n${cleanFm}\n---\n\n${cleanBody}`;
 }
 
 export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
@@ -50,6 +78,11 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 }) => {
   const [isRawMode, setIsRawMode] = useState(false);
   const [rawText, setRawText] = useState(content);
+
+  // Extract initial frontmatter and body
+  const initialParsed = useMemo(() => parseFrontmatter(content), []);
+  const [frontmatter, setFrontmatter] = useState<string | null>(initialParsed.frontmatter);
+  const [showProperties, setShowProperties] = useState(true);
 
   const editor = useEditor({
     extensions: [
@@ -106,30 +139,33 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         placeholder: 'Start writing clean Markdown here...',
       }),
     ],
-    content,
+    content: initialParsed.body,
     editorProps: {
       attributes: {
         class:
-          'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-8 px-6 text-sm leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
+          'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-4 px-6 text-sm leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
       },
     },
     onUpdate: ({ editor }) => {
-      // Get serialized GFM Markdown from TipTap
-      const md = (editor.storage as any).markdown.getMarkdown();
-      setRawText(md);
-      onContentChange(md);
+      const bodyMd = (editor.storage as any).markdown.getMarkdown();
+      const fullDoc = combineFrontmatter(frontmatter, bodyMd);
+      setRawText(fullDoc);
+      onContentChange(fullDoc);
     },
   });
 
-  // Keep editor content synchronized when switching files
+  // Synchronize file changes or file switching
   useEffect(() => {
+    const { frontmatter: newFm, body: newBody } = parseFrontmatter(content);
+    setFrontmatter(newFm);
+    setRawText(content);
+
     if (editor && !editor.isDestroyed) {
-      const currentMd = (editor.storage as any).markdown.getMarkdown();
-      if (content !== currentMd && !isDirty) {
-        editor.commands.setContent(content, { emitUpdate: false });
+      const currentBody = (editor.storage as any).markdown.getMarkdown();
+      if (newBody !== currentBody && !isDirty) {
+        editor.commands.setContent(newBody, { emitUpdate: false });
       }
     }
-    setRawText(content);
   }, [content, filePath, editor, isDirty]);
 
   // Handle Ctrl+S keyboard shortcut
@@ -147,24 +183,36 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const handleRawChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newText = e.target.value;
     setRawText(newText);
+    const { frontmatter: newFm } = parseFrontmatter(newText);
+    setFrontmatter(newFm);
     onContentChange(newText);
+  };
+
+  const handleFrontmatterEdit = (newFm: string) => {
+    setFrontmatter(newFm);
+    const bodyMd = editor ? (editor.storage as any).markdown.getMarkdown() : '';
+    const fullDoc = combineFrontmatter(newFm, bodyMd);
+    setRawText(fullDoc);
+    onContentChange(fullDoc);
   };
 
   const toggleRawMode = useCallback(() => {
     if (isRawMode) {
-      // Switch back to WYSIWYG, load updated rawText into editor
+      // Switching back to WYSIWYG
+      const { frontmatter: parsedFm, body: parsedBody } = parseFrontmatter(rawText);
+      setFrontmatter(parsedFm);
       if (editor) {
-        editor.commands.setContent(rawText, { emitUpdate: false });
+        editor.commands.setContent(parsedBody, { emitUpdate: false });
       }
       setIsRawMode(false);
     } else {
-      // Switch to Raw Markdown
-      if (editor) {
-        setRawText((editor.storage as any).markdown.getMarkdown());
-      }
+      // Switching to Raw Markdown
+      const bodyMd = editor ? (editor.storage as any).markdown.getMarkdown() : '';
+      const fullDoc = combineFrontmatter(frontmatter, bodyMd);
+      setRawText(fullDoc);
       setIsRawMode(true);
     }
-  }, [isRawMode, editor, rawText]);
+  }, [isRawMode, editor, rawText, frontmatter]);
 
   if (!editor && !isRawMode) return null;
 
@@ -385,7 +433,42 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
             />
           </div>
         ) : (
-          <div className="min-h-full">
+          <div className="min-h-full py-4">
+            {/* Obsidian-Style YAML Properties / Frontmatter Card */}
+            {(frontmatter !== null || showProperties) && (
+              <div className="max-w-4xl mx-auto px-6 mb-4">
+                <div className="bg-zinc-900/60 border border-zinc-800 rounded-lg p-3 text-xs">
+                  <div
+                    onClick={() => setShowProperties(!showProperties)}
+                    className="flex items-center justify-between cursor-pointer text-zinc-400 hover:text-zinc-200 select-none"
+                  >
+                    <div className="flex items-center gap-1.5 font-medium">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-blue-400" />
+                      <span>Properties (YAML Frontmatter)</span>
+                    </div>
+                    {showProperties ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+                    )}
+                  </div>
+
+                  {showProperties && (
+                    <div className="mt-2.5 pt-2 border-t border-zinc-800">
+                      <textarea
+                        value={frontmatter || ''}
+                        onChange={(e) => handleFrontmatterEdit(e.target.value)}
+                        placeholder="tags:\n  - diary\nparent: [[Tagebuch]]"
+                        rows={Math.max(3, (frontmatter || '').split('\n').length)}
+                        className="w-full bg-zinc-950/80 font-mono text-[11px] text-zinc-300 border border-zinc-800/80 rounded p-2.5 focus:outline-none focus:border-blue-500 leading-relaxed resize-y placeholder:text-zinc-600"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* WYSIWYG Editor Body */}
             <EditorContent editor={editor} />
           </div>
         )}
