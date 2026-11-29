@@ -1,0 +1,62 @@
+name: Release agy-md-editor
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Release Binaries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: web/package.json
+
+      - name: Install Frontend Dependencies & Build
+        run: |
+          cd web
+          npm ci || npm install
+          npm run build
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache-dependency-path: server/go.sum
+
+      - name: Build Binaries for Linux and Windows
+        run: |
+          mkdir -p bin
+          cd server
+          go mod download
+
+          # Linux AMD64
+          GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o ../bin/agy-md-editor-linux-amd64 main.go
+
+          # Linux ARM64
+          GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o ../bin/agy-md-editor-linux-arm64 main.go
+
+          # Windows AMD64
+          GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o ../bin/agy-md-editor-windows-amd64.exe main.go
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: |
+            bin/agy-md-editor-linux-amd64
+            bin/agy-md-editor-linux-arm64
+            bin/agy-md-editor-windows-amd64.exe
+          generate_release_notes: true

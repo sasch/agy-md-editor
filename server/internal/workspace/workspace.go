@@ -1,0 +1,213 @@
+package workspace
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+type FileNode struct {
+	Name     string      `json:"name"`
+	Path     string      `json:"path"` // relative to workspace root
+	IsDir    bool        `json:"isDir"`
+	Size     int64       `json:"size,omitempty"`
+	ModTime  string      `json:"modTime,omitempty"`
+	Children []*FileNode `json:"children,omitempty"`
+}
+
+type Workspace struct {
+	Root string
+}
+
+func New(root string) (*Workspace, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(abs, 0755); err != nil {
+		return nil, err
+	}
+	return &Workspace{Root: abs}, nil
+}
+
+// ResolvePath safely resolves relative paths inside the workspace root
+func (w *Workspace) ResolvePath(rel string) (string, error) {
+	cleanRel := filepath.Clean(rel)
+	if strings.HasPrefix(cleanRel, "..") {
+		return "", fmt.Errorf("access denied: path escapes workspace")
+	}
+	target := filepath.Join(w.Root, cleanRel)
+	if !strings.HasPrefix(target, w.Root) {
+		return "", fmt.Errorf("access denied: invalid path")
+	}
+	return target, nil
+}
+
+// BuildTree returns the recursive FileNode hierarchy of the workspace
+func (w *Workspace) BuildTree() (*FileNode, error) {
+	rootNode := &FileNode{
+		Name:     filepath.Base(w.Root),
+		Path:     "",
+		IsDir:    true,
+		Children: []*FileNode{},
+	}
+
+	err := w.walkDir(w.Root, "", rootNode)
+	return rootNode, err
+}
+
+func (w *Workspace) walkDir(absCurrent string, relCurrent string, parent *FileNode) error {
+	entries, err := os.ReadDir(absCurrent)
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range entries {
+		name := entry.Name()
+		// Skip hidden, git, and node_modules
+		if strings.HasPrefix(name, ".") || name == "node_modules" || name == "dist" || name == "vendor" {
+			continue
+		}
+
+		relPath := filepath.Join(relCurrent, name)
+		absPath := filepath.Join(absCurrent, name)
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+
+		node := &FileNode{
+			Name:    name,
+			Path:    filepath.ToSlash(relPath),
+			IsDir:   entry.IsDir(),
+			Size:    info.Size(),
+			ModTime: info.ModTime().Format(time.RFC3339),
+		}
+
+		if entry.IsDir() {
+			node.Children = []*FileNode{}
+			if err := w.walkDir(absPath, relPath, node); err != nil {
+				return err
+			}
+		}
+
+		parent.Children = append(parent.Children, node)
+	}
+
+	return nil
+}
+
+// ReadFile reads the full contents of a file
+func (w *Workspace) ReadFile(rel string) (string, error) {
+	abs, err := w.ResolvePath(rel)
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// WriteFile writes data to a file inside the workspace
+func (w *Workspace) WriteFile(rel string, content string) error {
+	abs, err := w.ResolvePath(rel)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(abs)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	return os.WriteFile(abs, []byte(content), 0644)
+}
+
+// CreateItem creates a new file or directory
+func (w *Workspace) CreateItem(rel string, isDir bool) error {
+	abs, err := w.ResolvePath(rel)
+	if err != nil {
+		return err
+	}
+	if isDir {
+		return os.MkdirAll(abs, 0755)
+	}
+	dir := filepath.Dir(abs)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(abs, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// RenameItem renames a file or directory
+func (w *Workspace) RenameItem(oldRel, newRel string) error {
+	oldAbs, err := w.ResolvePath(oldRel)
+	if err != nil {
+		return err
+	}
+	newAbs, err := w.ResolvePath(newRel)
+	if err != nil {
+		return err
+	}
+	return os.Rename(oldAbs, newAbs)
+}
+
+// DeleteItem moves a file or directory to system trash or .trash archive directory
+func (w *Workspace) DeleteItem(rel string) error {
+	abs, err := w.ResolvePath(rel)
+	if err != nil {
+		return err
+	}
+
+	// Try using 'gio trash' on Linux
+	if _, err := exec.LookPath("gio"); err == nil {
+		cmd := exec.Command("gio", "trash", abs)
+		if out, err := cmd.CombinedOutput(); err == nil {
+			return nil
+		} else {
+			_ = out
+		}
+	}
+
+	// Fallback to moving to <workspace>/.trash/<timestamp>_<name>
+	trashDir := filepath.Join(w.Root, ".trash")
+	if err := os.MkdirAll(trashDir, 0755); err != nil {
+		return err
+	}
+	dest := filepath.Join(trashDir, fmt.Sprintf("%d_%s", time.Now().Unix(), filepath.Base(abs)))
+	return os.Rename(abs, dest)
+}
+
+// SaveImage saves uploaded image to assets/ and returns relative path
+func (w *Workspace) SaveImage(filename string, r io.Reader) (string, error) {
+	assetsDir := filepath.Join(w.Root, "assets")
+	if err := os.MkdirAll(assetsDir, 0755); err != nil {
+		return "", err
+	}
+
+	cleanName := filepath.Base(filename)
+	ext := filepath.Ext(cleanName)
+	base := strings.TrimSuffix(cleanName, ext)
+	uniqueName := fmt.Sprintf("%s-%d%s", base, time.Now().UnixNano()/1e6, ext)
+	destPath := filepath.Join(assetsDir, uniqueName)
+
+	out, err := os.Create(destPath)
+	if err != nil {
+		return "", err
+	}
+	defer out.Close()
+
+	if _, err := io.Copy(out, r); err != nil {
+		return "", err
+	}
+
+	return filepath.ToSlash(filepath.Join("assets", uniqueName)), nil
+}
