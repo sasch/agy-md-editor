@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/sasch/agy-md-editor/internal/api"
+	"github.com/sasch/agy-md-editor/internal/config"
 	"github.com/sasch/agy-md-editor/internal/git"
 	"github.com/sasch/agy-md-editor/internal/watcher"
 	"github.com/sasch/agy-md-editor/internal/workspace"
@@ -81,15 +82,26 @@ func main() {
 	noBrowserFlag := flag.Bool("no-browser", false, "Do not auto-open browser on start")
 	flag.Parse()
 
-	// Workspace path argument (default to current directory)
+	appCfg, _ := config.LoadConfig()
+
+	// Determine workspace directory: CLI argument > last workspace in config > current directory
 	workspacePath := "."
 	if flag.NArg() > 0 {
 		workspacePath = flag.Arg(0)
+	} else if appCfg.LastWorkspace != "" {
+		if fi, err := os.Stat(appCfg.LastWorkspace); err == nil && fi.IsDir() {
+			workspacePath = appCfg.LastWorkspace
+		}
 	}
 
 	ws, err := workspace.New(workspacePath)
 	if err != nil {
 		log.Fatalf("Failed to initialize workspace at %s: %v", workspacePath, err)
+	}
+
+	// Persist last opened workspace
+	if appCfg != nil {
+		_ = appCfg.SetLastWorkspace(ws.Root)
 	}
 
 	token := *tokenFlag
