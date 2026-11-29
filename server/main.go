@@ -124,6 +124,7 @@ func main() {
 		Workspace: ws,
 		Watcher:   wt,
 		Git:       gm,
+		AppConfig: appCfg,
 		EmbedFS:   embedFS,
 	}
 

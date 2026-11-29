@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/gorilla/websocket"
+	"github.com/sasch/agy-md-editor/internal/config"
 	"github.com/sasch/agy-md-editor/internal/git"
 	"github.com/sasch/agy-md-editor/internal/search"
 	"github.com/sasch/agy-md-editor/internal/watcher"
@@ -29,11 +30,13 @@ type ServerConfig struct {
 	Workspace *workspace.Workspace
 	Watcher   *watcher.Watcher
 	Git       *git.Manager
+	AppConfig *config.AppConfig
 	EmbedFS   embed.FS
 }
 
 type Server struct {
 	cfg        ServerConfig
+	cfgMu      sync.RWMutex
 	upgrader   websocket.Upgrader
 	clients    map[*websocket.Conn]bool
 	clientsMu  sync.Mutex
@@ -115,6 +118,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/workspace/rename", s.handleRename)
 	mux.HandleFunc("/api/workspace/delete", s.handleDelete)
 	mux.HandleFunc("/api/workspace/upload-image", s.handleUploadImage)
+	mux.HandleFunc("/api/workspace/switch", s.handleSwitchWorkspace)
+	mux.HandleFunc("/api/workspace/recent", s.handleRecentWorkspaces)
 	mux.HandleFunc("/api/search", s.handleSearch)
 	mux.HandleFunc("/api/git/status", s.handleGitStatus)
 	mux.HandleFunc("/api/git/commit", s.handleGitCommit)
@@ -460,4 +465,101 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+}
+
+func (s *Server) handleRecentWorkspaces(w http.ResponseWriter, r *http.Request) {
+	if !s.checkAuth(w, r) {
+		return
+	}
+	s.cfgMu.RLock()
+	recent := []string{}
+	if s.cfg.AppConfig != nil {
+		recent = s.cfg.AppConfig.RecentWorkspaces
+	}
+	s.cfgMu.RUnlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"recent": recent})
+}
+
+func (s *Server) handleSwitchWorkspace(w http.ResponseWriter, r *http.Request) {
+	if !s.checkAuth(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	cleanPath := strings.TrimSpace(req.Path)
+	if strings.HasPrefix(cleanPath, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			cleanPath = filepath.Join(home, cleanPath[2:])
+		}
+	}
+
+	absPath, err := filepath.Abs(cleanPath)
+	if err != nil {
+		http.Error(w, "invalid path", http.StatusBadRequest)
+		return
+	}
+
+	fi, err := os.Stat(absPath)
+	if err != nil || !fi.IsDir() {
+		http.Error(w, fmt.Sprintf("Directory does not exist: %s", absPath), http.StatusBadRequest)
+		return
+	}
+
+	newWs, err := workspace.New(absPath)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	newWatcher, err := watcher.New(newWs)
+	if err != nil {
+		log.Printf("Warning: failed to start watcher on %s: %v", absPath, err)
+	}
+
+	newGit := git.New(newWs)
+
+	s.cfgMu.Lock()
+	if s.cfg.Watcher != nil {
+		_ = s.cfg.Watcher.Close()
+	}
+	s.cfg.Workspace = newWs
+	s.cfg.Watcher = newWatcher
+	s.cfg.Git = newGit
+	if s.cfg.AppConfig != nil {
+		_ = s.cfg.AppConfig.SetLastWorkspace(absPath)
+	}
+	s.cfgMu.Unlock()
+
+	// Forward events from new watcher
+	if newWatcher != nil {
+		go func() {
+			for evt := range newWatcher.Events() {
+				s.broadcastEvent(evt)
+			}
+		}()
+	}
+
+	// Broadcast tree change so all open windows update their file tree
+	s.broadcastEvent(watcher.WatchEvent{
+		Type: watcher.TreeChanged,
+	})
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"success":   true,
+		"workspace": absPath,
+	})
 }

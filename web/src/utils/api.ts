@@ -146,3 +146,24 @@ export async function executeAgent(req: AgentPromptRequest): Promise<string> {
   const data = await res.json();
   return data.output;
 }
+
+export async function fetchRecentWorkspaces(): Promise<string[]> {
+  const res = await fetch('/api/workspace/recent', { headers: getHeaders() });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return data.recent || [];
+}
+
+export async function switchWorkspace(path: string): Promise<string> {
+  const res = await fetch('/api/workspace/switch', {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify({ path }),
+  });
+  if (!res.ok) {
+    const err = await res.text();
+    throw new Error(err || 'Failed to switch workspace');
+  }
+  const data = await res.json();
+  return data.workspace;
+}

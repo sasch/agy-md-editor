@@ -19,8 +19,11 @@ import { GlobalSearchPanel } from './components/Search/GlobalSearchPanel';
 import { GitSidebar } from './components/Git/GitSidebar';
 import { AgentDrawer } from './components/Agent/AgentDrawer';
 import { QRCodeModal } from './components/Pairing/QRCodeModal';
+import { WorkspaceModal } from './components/Sidebar/WorkspaceModal';
 import {
   Folder,
+  FolderOpen,
+  ChevronDown,
   Search,
   GitBranch,
   Sparkles,
@@ -35,6 +38,7 @@ export function App() {
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | null>('explorer');
   const [isQuickOpen, setIsQuickOpen] = useState(false);
+  const [isWorkspaceModal, setIsWorkspaceModal] = useState(false);
   const [isQRModal, setIsQRModal] = useState(false);
   const [isAgentDrawer, setIsAgentDrawer] = useState(false);
   const [agentSelectedText, setAgentSelectedText] = useState('');
@@ -286,6 +290,9 @@ export function App() {
       } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setActiveSidebar((prev) => (prev === 'search' ? null : 'search'));
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'o') {
+        e.preventDefault();
+        setIsWorkspaceModal(true);
       } else if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
         e.preventDefault();
         handleNewTab();
@@ -311,9 +318,19 @@ export function App() {
             <span>AGY MD EDITOR</span>
           </div>
           <span className="text-zinc-600">/</span>
-          <span className="text-xs text-zinc-400 font-mono truncate max-w-xs">
-            {serverInfo?.workspace || 'Workspace'}
-          </span>
+          <button
+            onClick={() => setIsWorkspaceModal(true)}
+            title="Switch Workspace Folder (Ctrl+O)"
+            className="group flex items-center gap-1.5 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-300 font-mono truncate max-w-sm border border-transparent hover:border-zinc-700 transition-colors cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+            <span className="truncate">
+              {serverInfo?.workspace
+                ? serverInfo.workspace.split('/').pop() || serverInfo.workspace
+                : 'Workspace'}
+            </span>
+            <ChevronDown className="w-3 h-3 text-zinc-500 group-hover:text-zinc-300 shrink-0" />
+          </button>
         </div>
 
         {/* Global Quick Actions */}
@@ -507,6 +524,17 @@ export function App() {
         isOpen={isQRModal}
         onClose={() => setIsQRModal(false)}
         serverInfo={serverInfo}
+      />
+
+      <WorkspaceModal
+        isOpen={isWorkspaceModal}
+        currentWorkspace={serverInfo?.workspace}
+        onClose={() => setIsWorkspaceModal(false)}
+        onSwitched={() => {
+          setTabs([]);
+          setActiveTabId(null);
+          loadWorkspace();
+        }}
       />
     </div>
   );
