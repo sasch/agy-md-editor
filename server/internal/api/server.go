@@ -8,7 +8,9 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -122,10 +124,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/pairing/qr", s.handlePairingQR)
 	mux.HandleFunc("/ws", s.handleWS)
 
-	// Serve static assets from workspace (for images in assets/)
-	mux.Handle("/assets/", http.StripPrefix("/assets/", http.FileServer(http.Dir(s.cfg.Workspace.Root+"/assets"))))
-
-	// Serve Frontend (dist)
+	// Serve Frontend (dist) and Workspace files (assets/...)
 	if s.distFS != nil {
 		fileServer := http.FileServer(http.FS(s.distFS))
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -133,14 +132,21 @@ func (s *Server) Handler() http.Handler {
 			if path == "" {
 				path = "index.html"
 			}
-			// If file doesn't exist, serve index.html (SPA routing)
+			// 1. Check if file exists in embedded frontend distFS (e.g. assets/index-*.js)
 			if f, err := s.distFS.Open(path); err == nil {
 				f.Close()
 				fileServer.ServeHTTP(w, r)
-			} else {
-				r.URL.Path = "/"
-				fileServer.ServeHTTP(w, r)
+				return
 			}
+			// 2. Check if file exists in workspace (e.g. assets/image.png)
+			wsFile := filepath.Join(s.cfg.Workspace.Root, filepath.Clean(path))
+			if fi, err := os.Stat(wsFile); err == nil && !fi.IsDir() {
+				http.ServeFile(w, r, wsFile)
+				return
+			}
+			// 3. Fallback to index.html for SPA client-side routing
+			r.URL.Path = "/"
+			fileServer.ServeHTTP(w, r)
 		})
 	}
 
