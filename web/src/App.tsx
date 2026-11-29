@@ -57,6 +57,8 @@ export function App() {
     }
   }, []);
 
+  const [restoredWorkspace, setRestoredWorkspace] = useState<string | null>(null);
+
   // Initial load
   const loadWorkspace = useCallback(async () => {
     try {
@@ -74,6 +76,78 @@ export function App() {
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  // Restore open tabs from localStorage when workspace is loaded or switched
+  useEffect(() => {
+    if (!serverInfo?.workspace || restoredWorkspace === serverInfo.workspace) return;
+    setRestoredWorkspace(serverInfo.workspace);
+
+    const storageKey = `agy_open_tabs_${serverInfo.workspace}`;
+    const saved = localStorage.getItem(storageKey);
+    if (!saved) return;
+
+    try {
+      const parsed = JSON.parse(saved);
+      const paths: string[] = Array.isArray(parsed.openPaths) ? parsed.openPaths : [];
+      const activePath: string | null = parsed.activePath || null;
+
+      if (paths.length > 0) {
+        Promise.allSettled(
+          paths.map(async (p) => {
+            const content = await readFile(p);
+            const name = p.split('/').pop() || p;
+            const tab: TabItem = {
+              id: p,
+              path: p,
+              name,
+              content,
+              originalContent: content,
+              isDirty: false,
+            };
+            return tab;
+          })
+        ).then((results) => {
+          const loadedTabs: TabItem[] = [];
+          for (const res of results) {
+            if (res.status === 'fulfilled' && res.value) {
+              loadedTabs.push(res.value);
+            }
+          }
+          if (loadedTabs.length > 0) {
+            setTabs(loadedTabs);
+            if (activePath && loadedTabs.some((t) => t.path === activePath)) {
+              setActiveTabId(activePath);
+            } else {
+              setActiveTabId(loadedTabs[0].id);
+            }
+          }
+        });
+      }
+    } catch (e) {
+      console.warn('Failed to restore open tabs from localStorage', e);
+    }
+  }, [serverInfo?.workspace, restoredWorkspace]);
+
+  // Persist open tabs to localStorage whenever tabs or active tab change
+  useEffect(() => {
+    if (!serverInfo?.workspace || restoredWorkspace !== serverInfo.workspace) return;
+    const paths = tabs.filter((t) => !t.id.startsWith('untitled-')).map((t) => t.path);
+    const active =
+      activeTabId && !activeTabId.startsWith('untitled-')
+        ? activeTabId
+        : paths.length > 0
+        ? paths[0]
+        : null;
+
+    const storageKey = `agy_open_tabs_${serverInfo.workspace}`;
+    localStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        openPaths: paths,
+        activePath: active,
+      })
+    );
+  }, [tabs, activeTabId, serverInfo?.workspace, restoredWorkspace]);
 
   // Online / Offline listener with auto-sync
   useEffect(() => {

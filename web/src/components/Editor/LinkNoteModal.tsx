@@ -126,7 +126,7 @@ export const LinkNoteModal: React.FC<LinkNoteModalProps> = ({
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-workspace-border">
           <div className="flex items-center gap-2 text-xs font-semibold text-workspace-text">
             <Link2 className="w-4 h-4 text-blue-400" />
-            <span>Insert Standard Markdown Link</span>
+            <span>Insert Note Link (@ or Ctrl+K)</span>
           </div>
           <button onClick={onClose} className="text-zinc-500 hover:text-zinc-300 p-1">
             <X className="w-4 h-4" />

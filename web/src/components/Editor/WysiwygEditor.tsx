@@ -89,6 +89,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
   const filePathRef = useRef(filePath);
   const onOpenFileRef = useRef(onOpenFile);
+  const isAtTriggeredRef = useRef(false);
+  const handleOpenLinkModalRef = useRef<() => void>(() => {});
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
   useEffect(() => {
     filePathRef.current = filePath;
     onOpenFileRef.current = onOpenFile;
@@ -154,7 +158,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         },
       }),
       Placeholder.configure({
-        placeholder: 'Start writing clean Markdown here...',
+        placeholder: 'Start writing clean Markdown here... Type @ to link notes',
       }),
     ],
     content: initialParsed.body,
@@ -162,6 +166,32 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       attributes: {
         class:
           'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-4 px-6 text-sm leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
+      },
+      handleKeyDown: (view, event) => {
+        if (event.key === '@') {
+          const { from, empty } = view.state.selection;
+          let shouldTrigger = false;
+          if (empty) {
+            if (from <= 1) {
+              shouldTrigger = true;
+            } else {
+              const charBefore = view.state.doc.textBetween(Math.max(1, from - 1), from);
+              if (!charBefore || /\s/.test(charBefore) || charBefore === '\n') {
+                shouldTrigger = true;
+              }
+            }
+          } else {
+            shouldTrigger = true;
+          }
+
+          if (shouldTrigger) {
+            event.preventDefault();
+            isAtTriggeredRef.current = true;
+            handleOpenLinkModalRef.current();
+            return true;
+          }
+        }
+        return false;
       },
       handleClick: (_view, _pos, event) => {
         const target = event.target as HTMLElement | null;
@@ -200,8 +230,26 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     setIsLinkModalOpen(true);
   }, [editor]);
 
+  handleOpenLinkModalRef.current = handleOpenLinkModal;
+
   const handleInsertLink = useCallback(
     (label: string, href: string) => {
+      isAtTriggeredRef.current = false;
+      if (isRawMode && textareaRef.current) {
+        const ta = textareaRef.current;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const mdLink = `[${label}](${href})`;
+        const updated = rawText.slice(0, start) + mdLink + rawText.slice(end);
+        setRawText(updated);
+        onContentChange(updated);
+        setTimeout(() => {
+          ta.focus();
+          ta.setSelectionRange(start + mdLink.length, start + mdLink.length);
+        }, 0);
+        return;
+      }
+
       if (!editor) return;
       editor
         .chain()
@@ -218,8 +266,29 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         })
         .run();
     },
-    [editor]
+    [editor, isRawMode, rawText, onContentChange]
   );
+
+  const handleCloseLinkModal = useCallback(() => {
+    setIsLinkModalOpen(false);
+    if (isAtTriggeredRef.current) {
+      isAtTriggeredRef.current = false;
+      if (isRawMode && textareaRef.current) {
+        const ta = textareaRef.current;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const updated = rawText.slice(0, start) + '@' + rawText.slice(end);
+        setRawText(updated);
+        onContentChange(updated);
+        setTimeout(() => {
+          ta.focus();
+          ta.setSelectionRange(start + 1, start + 1);
+        }, 0);
+      } else if (editor) {
+        editor.chain().focus().insertContent('@').run();
+      }
+    }
+  }, [editor, isRawMode, rawText, onContentChange]);
 
   // Synchronize file changes or file switching
   useEffect(() => {
@@ -422,7 +491,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
             </button>
             <button
               onClick={handleOpenLinkModal}
-              title="Insert Link or Note Link (Ctrl+K)"
+              title="Insert Note Link (@ or Ctrl+K)"
               className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
                 editor.isActive('link') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
               }`}
@@ -505,9 +574,26 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         {isRawMode ? (
           <div className="h-full p-4">
             <textarea
+              ref={textareaRef}
               value={rawText}
               onChange={handleRawChange}
-              placeholder="Raw Markdown content..."
+              onKeyDown={(e) => {
+                if (e.key === '@') {
+                  const ta = e.currentTarget;
+                  const pos = ta.selectionStart;
+                  let shouldTrigger = false;
+                  if (pos === 0 || /\s/.test(ta.value.charAt(pos - 1))) {
+                    shouldTrigger = true;
+                  }
+                  if (shouldTrigger) {
+                    e.preventDefault();
+                    isAtTriggeredRef.current = true;
+                    setLinkSelectedText('');
+                    setIsLinkModalOpen(true);
+                  }
+                }
+              }}
+              placeholder="Raw Markdown content... Type @ to link notes"
               className="w-full h-full bg-zinc-950 font-mono text-xs text-zinc-200 border border-zinc-800 rounded-lg p-4 focus:outline-none focus:border-blue-500 resize-none leading-relaxed"
             />
           </div>
@@ -555,7 +641,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
       <LinkNoteModal
         isOpen={isLinkModalOpen}
-        onClose={() => setIsLinkModalOpen(false)}
+        onClose={handleCloseLinkModal}
         root={workspaceTree || null}
         currentFilePath={filePath}
         selectedText={linkSelectedText}
