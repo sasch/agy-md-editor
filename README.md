@@ -1,5 +1,9 @@
 # AGY Markdown Editor (v0.4.6)
 
+![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
+
+> *This application was **vibe coded with Google Antigravity**.*
+
 A fast, lightweight, offline-first desktop Markdown editor designed for speed, distraction-free writing, and seamless pair-programming with AI coding assistants (Google Antigravity, Claude, Aider) on **Linux** and **Windows**.
 
 Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + TipTap), it runs as a pure standalone native desktop application with **zero network ports or web servers**.
