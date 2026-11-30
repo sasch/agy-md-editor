@@ -1,4 +1,4 @@
-import nspell from 'nspell';
+import { loadModule, Hunspell } from 'hunspell-asm';
 
 export type SpellcheckMode = 'both' | 'en' | 'de' | 'off';
 
@@ -7,13 +7,14 @@ const PERSONAL_DICT_KEY = 'agy_personal_dictionary';
 type SpellcheckerListener = () => void;
 
 class DualSpellchecker {
-  private enSpell: ReturnType<typeof nspell> | null = null;
-  private deSpell: ReturnType<typeof nspell> | null = null;
+  private enSpell: Hunspell | null = null;
+  private deSpell: Hunspell | null = null;
   private loadingPromise: Promise<void> | null = null;
   private ready = false;
   private personalWords: Set<string>;
   private ignoredWords: Set<string> = new Set();
   private listeners: Set<SpellcheckerListener> = new Set();
+  private checkCache: Map<string, boolean> = new Map();
 
   constructor() {
     this.personalWords = this.loadPersonalDictionary();
@@ -54,6 +55,7 @@ class DualSpellchecker {
   }
 
   private notify() {
+    this.checkCache.clear();
     this.listeners.forEach((fn) => fn());
   }
 
@@ -63,19 +65,26 @@ class DualSpellchecker {
 
     this.loadingPromise = (async () => {
       try {
-        const [enAff, enDic, deAff, deDic] = await Promise.all([
-          fetch('/dictionaries/en.aff').then((r) => r.text()),
-          fetch('/dictionaries/en.dic').then((r) => r.text()),
-          fetch('/dictionaries/de.aff').then((r) => r.text()),
-          fetch('/dictionaries/de.dic').then((r) => r.text()),
+        const [factory, enAffBuf, enDicBuf, deAffBuf, deDicBuf] = await Promise.all([
+          loadModule(),
+          fetch('/dictionaries/en.aff').then((r) => r.arrayBuffer()),
+          fetch('/dictionaries/en.dic').then((r) => r.arrayBuffer()),
+          fetch('/dictionaries/de.aff').then((r) => r.arrayBuffer()),
+          fetch('/dictionaries/de.dic').then((r) => r.arrayBuffer()),
         ]);
 
-        this.enSpell = nspell(enAff, enDic);
-        this.deSpell = nspell(deAff, deDic);
+        const enAffPath = factory.mountBuffer(new Uint8Array(enAffBuf), 'en.aff');
+        const enDicPath = factory.mountBuffer(new Uint8Array(enDicBuf), 'en.dic');
+        const deAffPath = factory.mountBuffer(new Uint8Array(deAffBuf), 'de.aff');
+        const deDicPath = factory.mountBuffer(new Uint8Array(deDicBuf), 'de.dic');
+
+        this.enSpell = factory.create(enAffPath, enDicPath);
+        this.deSpell = factory.create(deAffPath, deDicPath);
+
         this.ready = true;
         this.notify();
       } catch (err) {
-        console.error('Failed to load EN/DE spellcheck dictionaries:', err);
+        console.error('Failed to load Hunspell WASM EN/DE dictionaries:', err);
         this.loadingPromise = null;
       }
     })();
@@ -102,8 +111,8 @@ class DualSpellchecker {
     if (word.length < 2) return true;
     // Skip words with digits
     if (/\d/.test(word)) return true;
-    // Skip ALL-CAPS acronyms (e.g. API, PDF, YAML, TODO)
-    if (word.length <= 8 && word === word.toUpperCase() && word !== word.toLowerCase()) {
+    // Skip ALL-CAPS acronyms (e.g. API, PDF, YAML, PROD, URS, SLA)
+    if (word.length <= 10 && word === word.toUpperCase() && word !== word.toLowerCase()) {
       return true;
     }
     // Skip camelCase / PascalCase code identifiers (internal uppercase after lowercase)
@@ -118,13 +127,13 @@ class DualSpellchecker {
     }
 
     if ((mode === 'both' || mode === 'en') && this.enSpell) {
-      if (this.enSpell.correct(token) || this.enSpell.correct(lower)) {
+      if (this.enSpell.spell(token) || this.enSpell.spell(lower)) {
         return true;
       }
     }
 
     if ((mode === 'both' || mode === 'de') && this.deSpell) {
-      if (this.deSpell.correct(token) || this.deSpell.correct(lower)) {
+      if (this.deSpell.spell(token) || this.deSpell.spell(lower)) {
         return true;
       }
     }
@@ -136,19 +145,25 @@ class DualSpellchecker {
     if (mode === 'off' || !this.ready) return true;
     if (this.shouldSkipWord(word)) return true;
 
-    if (this.checkSingleToken(word, mode)) {
-      return true;
-    }
+    const cacheKey = `${mode}:${word}`;
+    const cached = this.checkCache.get(cacheKey);
+    if (cached !== undefined) return cached;
 
-    // Handle hyphenated words (e.g. offline-first, E-Mail-Adresse)
-    if (word.includes('-')) {
+    let ok = this.checkSingleToken(word, mode);
+
+    // Handle hyphenated words (e.g. Service-Typ, offline-first, E-Mail-Adresse)
+    if (!ok && word.includes('-')) {
       const parts = word.split('-').filter(Boolean);
       if (parts.length > 1 && parts.every((p) => p.length < 2 || this.checkSingleToken(p, mode))) {
-        return true;
+        ok = true;
       }
     }
 
-    return false;
+    if (this.checkCache.size > 10000) {
+      this.checkCache.clear();
+    }
+    this.checkCache.set(cacheKey, ok);
+    return ok;
   }
 
   public getSuggestions(word: string, mode: SpellcheckMode): string[] {

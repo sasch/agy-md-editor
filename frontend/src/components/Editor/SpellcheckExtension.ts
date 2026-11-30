@@ -8,6 +8,7 @@ export const spellcheckPluginKey = new PluginKey('agySpellcheck');
 // Matches Unicode words (including German umlauts äöüßÄÖÜ) and contractions/hyphenated words
 const WORD_REGEX = /\p{L}+(?:['’-]\p{L}+)*/gu;
 const URL_REGEX = /https?:\/\/\S+|www\.\S+|\S+@\S+\.\S+/g;
+const LITERAL_COMMENT_REGEX = /<!--([\s\S]*?)-->/g;
 
 export interface SpellcheckOptions {
   getMode: () => SpellcheckMode;
@@ -40,12 +41,27 @@ function buildSpellDecorations(doc: any, mode: SpellcheckMode): DecorationSet {
 
     const text: string = node.text;
 
-    // Collect URL/email spans to ignore
+    // Collect URL/email and literal HTML comment spans to ignore during spellcheck
     const ignoredRanges: Array<[number, number]> = [];
     URL_REGEX.lastIndex = 0;
     let urlMatch: RegExpExecArray | null;
     while ((urlMatch = URL_REGEX.exec(text)) !== null) {
       ignoredRanges.push([urlMatch.index, urlMatch.index + urlMatch[0].length]);
+    }
+
+    LITERAL_COMMENT_REGEX.lastIndex = 0;
+    let commentMatch: RegExpExecArray | null;
+    while ((commentMatch = LITERAL_COMMENT_REGEX.exec(text)) !== null) {
+      const cStart = commentMatch.index;
+      const cEnd = cStart + commentMatch[0].length;
+      ignoredRanges.push([cStart, cEnd]);
+      const inner = (commentMatch[1] || '').trim();
+      const isMeta = /^(gtid|id|sync|meta):/i.test(inner);
+      decorations.push(
+        Decoration.inline(pos + cStart, pos + cEnd, {
+          class: isMeta ? 'md-comment-meta' : 'md-comment-normal',
+        })
+      );
     }
 
     WORD_REGEX.lastIndex = 0;

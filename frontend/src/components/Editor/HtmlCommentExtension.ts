@@ -12,14 +12,17 @@ function escapeAttr(value: string): string {
 }
 
 /**
- * Converts raw Markdown HTML comments (`<!-- ... -->`) outside fenced code blocks
- * and inline code spans into `<span data-html-comment="..."></span>` placeholders
- * so TipTap parses them into styled, lossless inline nodes.
+ * Converts raw or escaped Markdown HTML comments (`<!-- ... -->`, `\<!-- ... -->`,
+ * `&lt;!-- ... --&gt;`) outside fenced code blocks and inline code spans into
+ * `<span data-html-comment="...">comment</span>` placeholders so TipTap parses
+ * them into styled, lossless inline nodes.
  */
 export function preprocessHtmlComments(markdown: string): string {
   const lines = markdown.split('\n');
   let inFence = false;
   let fenceChar = '';
+
+  const commentRegex = /(?:\\?<!--|\\?&lt;!--)([\s\S]*?)(?:--\\?>|--\\?&gt;)/g;
 
   return lines
     .map((line) => {
@@ -41,8 +44,8 @@ export function preprocessHtmlComments(markdown: string): string {
       return parts
         .map((part, idx) => {
           if (idx % 2 === 1) return part;
-          return part.replace(/<!--([\s\S]*?)-->/g, (_match, inner: string) => {
-            return `<span data-html-comment="${escapeAttr(inner)}"></span>`;
+          return part.replace(commentRegex, (_match, inner: string) => {
+            return `<span data-html-comment="${escapeAttr(inner)}">comment</span>`;
           });
         })
         .join('');
