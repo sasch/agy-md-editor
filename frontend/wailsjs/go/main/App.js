@@ -6,6 +6,10 @@ export function AssetHandler() {
   return window['go']['main']['App']['AssetHandler']();
 }
 
+export function CheckForUpdate() {
+  return window['go']['main']['App']['CheckForUpdate']();
+}
+
 export function CreateItem(arg1, arg2) {
   return window['go']['main']['App']['CreateItem'](arg1, arg2);
 }
@@ -44,6 +48,10 @@ export function GitPull() {
 
 export function GitPush() {
   return window['go']['main']['App']['GitPush']();
+}
+
+export function InstallUpdate(arg1) {
+  return window['go']['main']['App']['InstallUpdate'](arg1);
 }
 
 export function OpenFileDialog(arg1) {

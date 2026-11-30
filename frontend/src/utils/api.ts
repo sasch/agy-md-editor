@@ -157,3 +157,36 @@ export function onTreeChanged(callback: () => void): () => void {
     runtime.EventsOff('tree_changed');
   };
 }
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseNotes: string;
+  releaseUrl: string;
+  downloadUrl: string;
+  assetName: string;
+  assetSize: number;
+}
+
+export interface UpdateProgress {
+  percent: number;
+  downloaded: number;
+  total: number;
+}
+
+export async function checkForUpdate(): Promise<UpdateInfo> {
+  const info = await App.CheckForUpdate();
+  return info as unknown as UpdateInfo;
+}
+
+export async function installUpdate(downloadUrl: string): Promise<void> {
+  return App.InstallUpdate(downloadUrl);
+}
+
+export function onUpdateProgress(callback: (progress: UpdateProgress) => void): () => void {
+  runtime.EventsOn('update_progress', (progress: UpdateProgress) => callback(progress));
+  return () => {
+    runtime.EventsOff('update_progress');
+  };
+}

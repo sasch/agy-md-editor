@@ -11,6 +11,7 @@ import {
   Copy,
   File,
   Folder,
+  Download,
 } from 'lucide-react';
 
 interface MenuBarProps {
@@ -23,6 +24,7 @@ interface MenuBarProps {
   onOpenSettings: () => void;
   onOpenAbout: () => void;
   onOpenVersionHistory: () => void;
+  onCheckForUpdates: () => void;
   onOpenGitHubIssues: () => void;
   onCopyFileName?: () => void;
   onCopyRelativePath?: () => void;
@@ -40,6 +42,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onOpenSettings,
   onOpenAbout,
   onOpenVersionHistory,
+  onCheckForUpdates,
   onOpenGitHubIssues,
   onCopyFileName,
   onCopyRelativePath,
@@ -241,7 +244,17 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <History className="w-3.5 h-3.5 text-purple-400" />
                 <span>Version History</span>
               </span>
-              <span className="text-[10px] text-zinc-500 font-mono">v0.4.6</span>
+              <span className="text-[10px] text-zinc-500 font-mono">v0.5.0</span>
+            </button>
+
+            <button
+              onClick={() => handleAction(onCheckForUpdates)}
+              className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <Download className="w-3.5 h-3.5 text-sky-400" />
+                <span>Check for Updates...</span>
+              </span>
             </button>
 
             <div className="my-1 border-t border-zinc-800" />

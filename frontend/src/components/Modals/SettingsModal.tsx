@@ -13,6 +13,7 @@ export interface EditorSettings {
   gitAutoRefresh: boolean;
   spellcheckMode: SpellcheckMode;
   smartTypography: boolean;
+  checkUpdatesOnStartup: boolean;
 }
 
 const DEFAULT_SETTINGS: EditorSettings = {
@@ -25,6 +26,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   gitAutoRefresh: true,
   spellcheckMode: 'both',
   smartTypography: true,
+  checkUpdatesOnStartup: true,
 };
 
 export function loadSettings(): EditorSettings {
@@ -218,6 +220,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <span>Browse</span>
                     </button>
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between pb-3 border-b border-zinc-800/60">
+                  <div>
+                    <div className="font-medium text-zinc-100">Check for Updates on Startup</div>
+                    <div className="text-zinc-400 text-[11px]">Silently check GitHub Releases when launching the app</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.checkUpdatesOnStartup}
+                    onChange={(e) => handleChange('checkUpdatesOnStartup', e.target.checked)}
+                    className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-blue-600 focus:ring-0 cursor-pointer"
+                  />
                 </div>
               </div>
             )}

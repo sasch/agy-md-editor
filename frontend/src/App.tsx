@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { FileNode, TabItem, GitStatus, ServerInfo } from './types/workspace';
 import {
   fetchWorkspaceTree,
@@ -19,6 +19,8 @@ import {
   openWithDefaultApp,
   quitApp,
   onMenuAction,
+  checkForUpdate,
+  UpdateInfo,
 } from './utils/api';
 import { TabBar } from './components/Tabs/TabBar';
 import { FileTree } from './components/Sidebar/FileTree';
@@ -31,6 +33,7 @@ import { MenuBar } from './components/Menu/MenuBar';
 import { SettingsModal, EditorSettings, loadSettings } from './components/Modals/SettingsModal';
 import { AboutModal } from './components/Modals/AboutModal';
 import { VersionHistoryModal } from './components/Modals/VersionHistoryModal';
+import { UpdateModal } from './components/Modals/UpdateModal';
 import { Toast } from './components/Common/Toast';
 import {
   Folder,
@@ -40,6 +43,7 @@ import {
   GitBranch,
   Plus,
   FileText,
+  ArrowUpCircle,
 } from 'lucide-react';
 
 export function App() {
@@ -52,6 +56,11 @@ export function App() {
   const [isSettingsModal, setIsSettingsModal] = useState(false);
   const [isAboutModal, setIsAboutModal] = useState(false);
   const [isVersionHistoryModal, setIsVersionHistoryModal] = useState(false);
+  const [isUpdateModal, setIsUpdateModal] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const startupUpdateCheckedRef = useRef(false);
   const [editorSettings, setEditorSettings] = useState<EditorSettings>(loadSettings);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
@@ -88,6 +97,51 @@ export function App() {
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  // Check for GitHub Releases updates
+  const runUpdateCheck = useCallback(async (silent: boolean) => {
+    setIsCheckingUpdate(true);
+    setUpdateError(null);
+    try {
+      const info = await checkForUpdate();
+      setUpdateInfo(info);
+    } catch (err: any) {
+      if (!silent) {
+        setUpdateError(err?.message || String(err) || 'Could not reach GitHub Releases.');
+      }
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  }, []);
+
+  // Silent startup check (respects Settings -> General -> Check for Updates on Startup)
+  useEffect(() => {
+    if (startupUpdateCheckedRef.current) return;
+    startupUpdateCheckedRef.current = true;
+    if (editorSettings.checkUpdatesOnStartup) {
+      runUpdateCheck(true);
+    }
+  }, [editorSettings.checkUpdatesOnStartup, runUpdateCheck]);
+
+  const handleOpenUpdateModal = useCallback(() => {
+    setIsUpdateModal(true);
+    runUpdateCheck(false);
+  }, [runUpdateCheck]);
+
+  // Save all dirty tabs before replacing the binary and restarting
+  const handleSaveAllDirtyTabs = useCallback(async () => {
+    const dirtyTabs = tabs.filter((t) => t.isDirty);
+    for (const tab of dirtyTabs) {
+      await saveFile(tab.path, tab.content);
+    }
+    if (dirtyTabs.length > 0) {
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.isDirty ? { ...t, originalContent: t.content, isDirty: false } : t
+        )
+      );
+    }
+  }, [tabs]);
 
   // Restore open tabs from localStorage when workspace is loaded or switched
   useEffect(() => {
@@ -487,17 +541,17 @@ export function App() {
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
 
-  // Dynamic Window Title with Version v0.4.6
+  // Dynamic Window Title with Version v0.5.0
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = serverInfo?.workspace
       ? serverInfo.workspace.split('/').pop() || serverInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.4.6';
+    let title = 'AGY Markdown Editor v0.5.0';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.4.6 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.5.0 — ${activeName} (${wsName})`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.4.6 — ${wsName}`;
+      title = `AGY Markdown Editor v0.5.0 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, serverInfo?.workspace]);
@@ -572,7 +626,7 @@ export function App() {
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />
             <span>AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.4.6
+              v0.5.0
             </span>
           </div>
 
@@ -589,6 +643,7 @@ export function App() {
             onOpenSettings={() => setIsSettingsModal(true)}
             onOpenAbout={() => setIsAboutModal(true)}
             onOpenVersionHistory={() => setIsVersionHistoryModal(true)}
+            onCheckForUpdates={handleOpenUpdateModal}
             onOpenGitHubIssues={() => openURL('https://github.com/sasch/agy-md-editor/issues')}
             onCopyFileName={() => activeTab && copyFileName(activeTab.path)}
             onCopyRelativePath={() => activeTab && copyRelativePath(activeTab.path)}
@@ -615,6 +670,16 @@ export function App() {
 
         {/* Global Quick Actions */}
         <div className="flex items-center gap-1.5">
+          {updateInfo?.updateAvailable && (
+            <button
+              onClick={() => setIsUpdateModal(true)}
+              title={`Version v${updateInfo.latestVersion} is available — click to review and install`}
+              className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+            >
+              <ArrowUpCircle className="w-3.5 h-3.5" />
+              <span>Update v{updateInfo.latestVersion}</span>
+            </button>
+          )}
           <button
             onClick={toggleAutoSave}
             title={autoSave ? 'Auto-Save is ON (saves automatically when tab loses focus)' : 'Auto-Save is OFF'}
@@ -817,6 +882,16 @@ export function App() {
       <VersionHistoryModal
         isOpen={isVersionHistoryModal}
         onClose={() => setIsVersionHistoryModal(false)}
+      />
+
+      <UpdateModal
+        isOpen={isUpdateModal}
+        onClose={() => setIsUpdateModal(false)}
+        updateInfo={updateInfo}
+        isChecking={isCheckingUpdate}
+        error={updateError}
+        onRecheck={() => runUpdateCheck(false)}
+        onBeforeInstall={handleSaveAllDirtyTabs}
       />
 
       <Toast message={toastMessage} />

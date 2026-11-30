@@ -17,6 +17,7 @@ import (
 	"github.com/sasch/agy-md-editor/internal/config"
 	"github.com/sasch/agy-md-editor/internal/git"
 	"github.com/sasch/agy-md-editor/internal/search"
+	"github.com/sasch/agy-md-editor/internal/updater"
 	"github.com/sasch/agy-md-editor/internal/watcher"
 	"github.com/sasch/agy-md-editor/internal/workspace"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -41,6 +42,9 @@ func NewApp() *App {
 // so we can call the runtime methods.
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+
+	// Clean up leftover .old binary from a previous Windows self-update
+	updater.CleanupOldBinary()
 
 	cfg, _ := config.LoadConfig()
 	a.appConfig = cfg
@@ -482,5 +486,37 @@ func (a *App) QuitApp() {
 	if a.ctx != nil {
 		wailsRuntime.Quit(a.ctx)
 	}
+}
+
+// CheckForUpdate queries GitHub Releases for a newer version of AGY Markdown Editor
+func (a *App) CheckForUpdate() (*updater.UpdateInfo, error) {
+	return updater.CheckForUpdate()
+}
+
+// InstallUpdate downloads the latest release binary, replaces the running executable, and restarts
+func (a *App) InstallUpdate(downloadURL string) error {
+	exePath, err := updater.DownloadAndInstall(downloadURL, func(percent int, downloaded, total int64) {
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "update_progress", map[string]interface{}{
+				"percent":    percent,
+				"downloaded": downloaded,
+				"total":      total,
+			})
+		}
+	})
+	if err != nil {
+		return err
+	}
+
+	// Launch the updated binary and quit the current process
+	cmd := exec.Command(exePath)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("update installed, but automatic restart failed (please reopen manually): %w", err)
+	}
+
+	if a.ctx != nil {
+		wailsRuntime.Quit(a.ctx)
+	}
+	return nil
 }
 
