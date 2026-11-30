@@ -193,3 +193,19 @@ ul[data-type="taskList"] li[data-checked="true"] > div {
   text-align: left;
   background-color: #27272a;
 }
+
+/* Dark mode form controls fix for WebKitGTK and native webviews */
+select, input[type="text"] {
+  color-scheme: dark;
+}
+
+select {
+  background-color: #27272a !important;
+  color: #f4f4f5 !important;
+}
+
+select option {
+  background-color: #18181b !important;
+  color: #f4f4f5 !important;
+}
+

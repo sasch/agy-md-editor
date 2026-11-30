@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Settings, Sliders, Type, GitBranch, FolderOpen, Check } from 'lucide-react';
+import { X, Settings, Sliders, Type, GitBranch, FolderOpen, Check, ChevronDown } from 'lucide-react';
 import { selectWorkspaceDialog } from '../../utils/api';
 
 export interface EditorSettings {
@@ -167,14 +167,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="font-medium text-zinc-100">Auto-Save Trigger</div>
                     <div className="text-zinc-400 text-[11px]">When auto-save should execute</div>
                   </div>
-                  <select
-                    value={settings.autoSaveMode}
-                    onChange={(e) => handleChange('autoSaveMode', e.target.value as any)}
-                    className="bg-zinc-800 border border-zinc-700 rounded px-2.5 py-1 text-zinc-200 focus:outline-none focus:border-blue-500 text-xs"
-                  >
-                    <option value="blur">On Tab / Window Blur</option>
-                    <option value="debounce">Debounced (Typing pause)</option>
-                  </select>
+                  <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
+                    <button
+                      type="button"
+                      onClick={() => handleChange('autoSaveMode', 'blur')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                        settings.autoSaveMode === 'blur'
+                          ? 'bg-blue-600 text-white shadow-sm font-semibold'
+                          : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-850'
+                      }`}
+                    >
+                      On Tab Blur
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleChange('autoSaveMode', 'debounce')}
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                        settings.autoSaveMode === 'debounce'
+                          ? 'bg-blue-600 text-white shadow-sm font-semibold'
+                          : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-850'
+                      }`}
+                    >
+                      Debounced
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-1.5 pb-3 border-b border-zinc-800/60">
@@ -208,17 +224,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="font-medium text-zinc-100">Editor Font Size</div>
                     <div className="text-zinc-400 text-[11px]">Base text size in editor tabs</div>
                   </div>
-                  <select
-                    value={settings.fontSize}
-                    onChange={(e) => handleChange('fontSize', Number(e.target.value))}
-                    className="bg-zinc-800 border border-zinc-700 rounded px-2.5 py-1 text-zinc-200 focus:outline-none focus:border-blue-500 text-xs"
-                  >
-                    <option value={12}>12 px (Small)</option>
-                    <option value={14}>14 px (Default)</option>
-                    <option value={16}>16 px (Medium)</option>
-                    <option value={18}>18 px (Large)</option>
-                    <option value={20}>20 px (Extra Large)</option>
-                  </select>
+                  <div className="relative">
+                    <select
+                      value={settings.fontSize}
+                      onChange={(e) => handleChange('fontSize', Number(e.target.value))}
+                      className="appearance-none bg-zinc-800 border border-zinc-700 rounded-lg pl-3 pr-8 py-1.5 text-zinc-100 focus:outline-none focus:border-blue-500 text-xs cursor-pointer"
+                    >
+                      <option value={12} className="bg-zinc-900 text-zinc-100">12 px (Small)</option>
+                      <option value={14} className="bg-zinc-900 text-zinc-100">14 px (Default)</option>
+                      <option value={16} className="bg-zinc-900 text-zinc-100">16 px (Medium)</option>
+                      <option value={18} className="bg-zinc-900 text-zinc-100">18 px (Large)</option>
+                      <option value={20} className="bg-zinc-900 text-zinc-100">20 px (Extra Large)</option>
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-zinc-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-between pb-3 border-b border-zinc-800/60">
