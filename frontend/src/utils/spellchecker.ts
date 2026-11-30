@@ -1,0 +1,183 @@
+import nspell from 'nspell';
+
+export type SpellcheckMode = 'both' | 'en' | 'de' | 'off';
+
+const PERSONAL_DICT_KEY = 'agy_personal_dictionary';
+
+type SpellcheckerListener = () => void;
+
+class DualSpellchecker {
+  private enSpell: ReturnType<typeof nspell> | null = null;
+  private deSpell: ReturnType<typeof nspell> | null = null;
+  private loadingPromise: Promise<void> | null = null;
+  private ready = false;
+  private personalWords: Set<string>;
+  private ignoredWords: Set<string> = new Set();
+  private listeners: Set<SpellcheckerListener> = new Set();
+
+  constructor() {
+    this.personalWords = this.loadPersonalDictionary();
+  }
+
+  private loadPersonalDictionary(): Set<string> {
+    try {
+      const saved = localStorage.getItem(PERSONAL_DICT_KEY);
+      if (saved) {
+        const arr = JSON.parse(saved);
+        if (Array.isArray(arr)) {
+          return new Set(arr.map((w: string) => w.toLowerCase()));
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to load personal dictionary', err);
+    }
+    return new Set();
+  }
+
+  private savePersonalDictionary() {
+    try {
+      localStorage.setItem(PERSONAL_DICT_KEY, JSON.stringify(Array.from(this.personalWords)));
+    } catch (err) {
+      console.warn('Failed to save personal dictionary', err);
+    }
+  }
+
+  public isReady(): boolean {
+    return this.ready;
+  }
+
+  public subscribe(listener: SpellcheckerListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notify() {
+    this.listeners.forEach((fn) => fn());
+  }
+
+  public async ensureLoaded(): Promise<void> {
+    if (this.ready) return;
+    if (this.loadingPromise) return this.loadingPromise;
+
+    this.loadingPromise = (async () => {
+      try {
+        const [enAff, enDic, deAff, deDic] = await Promise.all([
+          fetch('/dictionaries/en.aff').then((r) => r.text()),
+          fetch('/dictionaries/en.dic').then((r) => r.text()),
+          fetch('/dictionaries/de.aff').then((r) => r.text()),
+          fetch('/dictionaries/de.dic').then((r) => r.text()),
+        ]);
+
+        this.enSpell = nspell(enAff, enDic);
+        this.deSpell = nspell(deAff, deDic);
+        this.ready = true;
+        this.notify();
+      } catch (err) {
+        console.error('Failed to load EN/DE spellcheck dictionaries:', err);
+        this.loadingPromise = null;
+      }
+    })();
+
+    return this.loadingPromise;
+  }
+
+  public addPersonalWord(word: string) {
+    const clean = word.trim();
+    if (!clean) return;
+    this.personalWords.add(clean.toLowerCase());
+    this.savePersonalDictionary();
+    this.notify();
+  }
+
+  public ignoreWord(word: string) {
+    const clean = word.trim();
+    if (!clean) return;
+    this.ignoredWords.add(clean.toLowerCase());
+    this.notify();
+  }
+
+  private shouldSkipWord(word: string): boolean {
+    if (word.length < 2) return true;
+    // Skip words with digits
+    if (/\d/.test(word)) return true;
+    // Skip ALL-CAPS acronyms (e.g. API, PDF, YAML, TODO)
+    if (word.length <= 8 && word === word.toUpperCase() && word !== word.toLowerCase()) {
+      return true;
+    }
+    // Skip camelCase / PascalCase code identifiers (internal uppercase after lowercase)
+    if (/[a-zäöüß][A-ZÄÖÜ]/.test(word)) return true;
+    return false;
+  }
+
+  private checkSingleToken(token: string, mode: SpellcheckMode): boolean {
+    const lower = token.toLowerCase();
+    if (this.personalWords.has(lower) || this.ignoredWords.has(lower)) {
+      return true;
+    }
+
+    if ((mode === 'both' || mode === 'en') && this.enSpell) {
+      if (this.enSpell.correct(token) || this.enSpell.correct(lower)) {
+        return true;
+      }
+    }
+
+    if ((mode === 'both' || mode === 'de') && this.deSpell) {
+      if (this.deSpell.correct(token) || this.deSpell.correct(lower)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  public checkWord(word: string, mode: SpellcheckMode): boolean {
+    if (mode === 'off' || !this.ready) return true;
+    if (this.shouldSkipWord(word)) return true;
+
+    if (this.checkSingleToken(word, mode)) {
+      return true;
+    }
+
+    // Handle hyphenated words (e.g. offline-first, E-Mail-Adresse)
+    if (word.includes('-')) {
+      const parts = word.split('-').filter(Boolean);
+      if (parts.length > 1 && parts.every((p) => p.length < 2 || this.checkSingleToken(p, mode))) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  public getSuggestions(word: string, mode: SpellcheckMode): string[] {
+    if (mode === 'off' || !this.ready) return [];
+    const results: string[] = [];
+    const seen = new Set<string>();
+
+    const addFrom = (list: string[], max: number) => {
+      let added = 0;
+      for (const s of list) {
+        if (added >= max) break;
+        const key = s.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          results.push(s);
+          added++;
+        }
+      }
+    };
+
+    if ((mode === 'both' || mode === 'en') && this.enSpell) {
+      addFrom(this.enSpell.suggest(word), mode === 'both' ? 4 : 7);
+    }
+    if ((mode === 'both' || mode === 'de') && this.deSpell) {
+      addFrom(this.deSpell.suggest(word), mode === 'both' ? 4 : 7);
+    }
+
+    return results.slice(0, 8);
+  }
+}
+
+export const spellchecker = new DualSpellchecker();

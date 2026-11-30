@@ -6,6 +6,7 @@ export interface ContextMenuItem {
   shortcut?: string;
   onClick: () => void;
   danger?: boolean;
+  disabled?: boolean;
 }
 
 export interface ContextMenuProps {
@@ -59,12 +60,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, items, onClose }
         return (
           <button
             key={idx}
+            disabled={item.disabled}
             onClick={() => {
+              if (item.disabled) return;
               onClose();
               item.onClick();
             }}
             className={`w-full px-3 py-1.5 flex items-center justify-between transition-colors ${
-              item.danger
+              item.disabled
+                ? 'text-zinc-500 cursor-default italic'
+                : item.danger
                 ? 'text-zinc-300 hover:text-red-400 hover:bg-zinc-800'
                 : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
             }`}

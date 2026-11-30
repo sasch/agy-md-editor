@@ -16,6 +16,7 @@ import {
   saveFileAs,
   setWindowTitle,
   openURL,
+  openWithDefaultApp,
   quitApp,
   onMenuAction,
 } from './utils/api';
@@ -196,8 +197,48 @@ export function App() {
     };
   }, []);
 
-  // Open a file into a tab
+  const EDITABLE_EXTENSIONS = new Set([
+    'md', 'markdown', 'txt', 'json', 'yaml', 'yml', 'toml', 'csv', 'log',
+    'ini', 'env', 'sh', 'bash', 'zsh', 'py', 'js', 'jsx', 'ts', 'tsx',
+    'css', 'scss', 'html', 'htm', 'xml', 'sql', 'go', 'rs', 'c', 'h',
+    'cpp', 'hpp', 'java', 'rb', 'php', 'conf', 'cfg', 'base',
+  ]);
+
+  const isEditableTextFile = (filePath: string): boolean => {
+    const fileName = (filePath.split(/[/\\]/).pop() || filePath).toLowerCase();
+    if (fileName === 'dockerfile' || fileName === 'makefile' || fileName === 'license' || fileName === 'readme') {
+      return true;
+    }
+    const dotIndex = fileName.lastIndexOf('.');
+    if (dotIndex === -1 || dotIndex === 0) {
+      // Dotfiles like .gitignore, .env or extensionless text files
+      return fileName.startsWith('.');
+    }
+    const ext = fileName.slice(dotIndex + 1);
+    return EDITABLE_EXTENSIONS.has(ext);
+  };
+
+  // Open a file with the OS default application
+  const handleOpenWithDefaultApp = useCallback(async (filePath: string) => {
+    const name = filePath.split(/[/\\]/).pop() || filePath;
+    try {
+      await openWithDefaultApp(filePath);
+      setToastMessage(`Opened "${name}" in default app`);
+      setTimeout(() => setToastMessage(null), 2000);
+    } catch (err) {
+      console.error(`Failed to open ${filePath} externally:`, err);
+      setToastMessage(`Could not open "${name}" externally`);
+      setTimeout(() => setToastMessage(null), 3000);
+    }
+  }, []);
+
+  // Open a file into a tab (or OS default app if non-text)
   const handleOpenFile = async (filePath: string, line?: number) => {
+    if (!isEditableTextFile(filePath)) {
+      await handleOpenWithDefaultApp(filePath);
+      return;
+    }
+
     // Check if already open
     const existing = tabs.find((t) => t.path === filePath);
     if (existing) {
@@ -679,6 +720,7 @@ export function App() {
               onCopyFileName={copyFileName}
               onCopyRelativePath={copyRelativePath}
               onCopyFullPath={copyFullPath}
+              onOpenExternal={handleOpenWithDefaultApp}
             />
           </div>
         )}
@@ -723,6 +765,9 @@ export function App() {
                 isDirty={activeTab.isDirty}
                 workspaceTree={tree}
                 autoSave={autoSave}
+                spellcheckMode={editorSettings.spellcheckMode}
+                showLineNumbers={editorSettings.lineNumbers}
+                wordWrap={editorSettings.wordWrap}
                 onOpenFile={handleOpenFile}
                 onContentChange={handleContentChange}
                 onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}

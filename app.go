@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -437,6 +438,43 @@ func (a *App) OpenURL(targetURL string) {
 	if a.ctx != nil {
 		wailsRuntime.BrowserOpenURL(a.ctx, targetURL)
 	}
+}
+
+// OpenWithDefaultApp opens a workspace file using the operating system's default application
+func (a *App) OpenWithDefaultApp(relPath string) error {
+	a.mu.RLock()
+	wsRoot := ""
+	if a.ws != nil {
+		wsRoot = a.ws.Root
+	}
+	a.mu.RUnlock()
+
+	targetPath := relPath
+	if !filepath.IsAbs(relPath) && wsRoot != "" {
+		targetPath = filepath.Join(wsRoot, filepath.Clean(relPath))
+	}
+
+	absPath, err := filepath.Abs(targetPath)
+	if err != nil {
+		return fmt.Errorf("invalid path: %w", err)
+	}
+
+	if _, err := os.Stat(absPath); err != nil {
+		return fmt.Errorf("file does not exist: %w", err)
+	}
+
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		// rundll32 avoids flashing a console window and handles spaces cleanly
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", absPath)
+	case "darwin":
+		cmd = exec.Command("open", absPath)
+	default:
+		cmd = exec.Command("xdg-open", absPath)
+	}
+
+	return cmd.Start()
 }
 
 // QuitApp closes the desktop application

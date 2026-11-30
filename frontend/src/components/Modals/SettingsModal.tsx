@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Settings, Sliders, Type, GitBranch, FolderOpen, Check, ChevronDown } from 'lucide-react';
 import { selectWorkspaceDialog } from '../../utils/api';
+import { SpellcheckMode } from '../../utils/spellchecker';
 
 export interface EditorSettings {
   autoSave: boolean;
@@ -10,6 +11,7 @@ export interface EditorSettings {
   wordWrap: boolean;
   defaultWorkspace: string;
   gitAutoRefresh: boolean;
+  spellcheckMode: SpellcheckMode;
 }
 
 const DEFAULT_SETTINGS: EditorSettings = {
@@ -20,6 +22,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   wordWrap: true,
   defaultWorkspace: '',
   gitAutoRefresh: true,
+  spellcheckMode: 'both',
 };
 
 export function loadSettings(): EditorSettings {
@@ -264,6 +267,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => handleChange('wordWrap', e.target.checked)}
                     className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-blue-600 focus:ring-0 cursor-pointer"
                   />
+                </div>
+
+                <div className="space-y-2 pb-3 border-b border-zinc-800/60">
+                  <div>
+                    <div className="font-medium text-zinc-100">Spell Check Language</div>
+                    <div className="text-zinc-400 text-[11px]">
+                      Offline spell checking (right-click underlined words for suggestions or to add to dictionary)
+                    </div>
+                  </div>
+                  <div className="inline-flex items-center gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
+                    {(
+                      [
+                        { id: 'both', label: 'EN + DE' },
+                        { id: 'en', label: 'English' },
+                        { id: 'de', label: 'Deutsch' },
+                        { id: 'off', label: 'Off' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleChange('spellcheckMode', opt.id)}
+                        className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
+                          settings.spellcheckMode === opt.id
+                            ? 'bg-blue-600 text-white shadow-sm font-semibold'
+                            : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}

@@ -17,6 +17,7 @@ import {
   FileEdit,
   Copy,
   File,
+  ExternalLink,
 } from 'lucide-react';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 
@@ -32,6 +33,7 @@ interface FileTreeProps {
   onCopyFileName: (path: string) => void;
   onCopyRelativePath: (path: string) => void;
   onCopyFullPath: (path: string) => void;
+  onOpenExternal?: (path: string) => void;
 }
 
 const getFileIcon = (name: string) => {
@@ -229,6 +231,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
   onCopyFileName,
   onCopyRelativePath,
   onCopyFullPath,
+  onOpenExternal,
 }) => {
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -323,7 +326,20 @@ export const FileTree: React.FC<FileTreeProps> = ({
   const getContextMenuItems = (): (ContextMenuItem | 'separator')[] => {
     if (!contextMenu) return [];
     const { node } = contextMenu;
-    return [
+    const items: (ContextMenuItem | 'separator')[] = [];
+
+    if (onOpenExternal) {
+      items.push(
+        {
+          label: node.isDir ? 'Open Folder in File Manager' : 'Open in Default App',
+          icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400" />,
+          onClick: () => onOpenExternal(node.path),
+        },
+        'separator'
+      );
+    }
+
+    items.push(
       {
         label: 'Copy File Name',
         icon: <File className="w-3.5 h-3.5 text-blue-400" />,
@@ -353,8 +369,10 @@ export const FileTree: React.FC<FileTreeProps> = ({
         icon: <Trash2 className="w-3.5 h-3.5 text-red-400" />,
         danger: true,
         onClick: () => onDeleteFile(node.path),
-      },
-    ];
+      }
+    );
+
+    return items;
   };
 
   return (

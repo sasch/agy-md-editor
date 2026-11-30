@@ -31,6 +31,8 @@ export function OpenFileDialog(arg1:string):Promise<string>;
 
 export function OpenURL(arg1:string):Promise<void>;
 
+export function OpenWithDefaultApp(arg1:string):Promise<void>;
+
 export function QuitApp():Promise<void>;
 
 export function ReadFile(arg1:string):Promise<string>;

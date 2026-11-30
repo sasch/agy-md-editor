@@ -35,10 +35,18 @@ import {
   ChevronDown,
   ChevronRight,
   Trash2,
+  BookPlus,
+  EyeOff,
+  Check,
 } from 'lucide-react';
 import { FileNode } from '../../types/workspace';
 import { resolveRelativePath } from '../../utils/path';
 import { uploadImage } from '../../utils/api';
+import { spellchecker, SpellcheckMode } from '../../utils/spellchecker';
+import { HtmlComment, preprocessHtmlComments } from './HtmlCommentExtension';
+import { SpellcheckExtension, spellcheckPluginKey } from './SpellcheckExtension';
+import { RawMarkdownEditor, RawMarkdownEditorHandle } from './RawMarkdownEditor';
+import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 import { LinkNoteModal } from './LinkNoteModal';
 
 interface WysiwygEditorProps {
@@ -51,6 +59,9 @@ interface WysiwygEditorProps {
   workspaceTree?: FileNode | null;
   onOpenFile?: (path: string) => void;
   autoSave?: boolean;
+  spellcheckMode?: SpellcheckMode;
+  showLineNumbers?: boolean;
+  wordWrap?: boolean;
 }
 
 // Separate YAML frontmatter (--- ... ---) from Markdown body
@@ -88,25 +99,38 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   workspaceTree,
   onOpenFile,
   autoSave = true,
+  spellcheckMode = 'both',
+  showLineNumbers = true,
+  wordWrap = true,
 }) => {
   const [isRawMode, setIsRawMode] = useState(false);
   const [rawText, setRawText] = useState(content);
+  const [spellMenu, setSpellMenu] = useState<{
+    x: number;
+    y: number;
+    word: string;
+    from: number;
+    to: number;
+    suggestions: string[];
+  } | null>(null);
 
   const filePathRef = useRef(filePath);
   const onOpenFileRef = useRef(onOpenFile);
   const isAtTriggeredRef = useRef(false);
   const handleOpenLinkModalRef = useRef<() => void>(() => {});
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const rawEditorRef = useRef<RawMarkdownEditorHandle>(null);
 
   const isDirtyRef = useRef(isDirty);
   const autoSaveRef = useRef(autoSave);
+  const spellcheckModeRef = useRef<SpellcheckMode>(spellcheckMode);
 
   useEffect(() => {
     filePathRef.current = filePath;
     onOpenFileRef.current = onOpenFile;
     isDirtyRef.current = isDirty;
     autoSaveRef.current = autoSave;
-  }, [filePath, onOpenFile, isDirty, autoSave]);
+    spellcheckModeRef.current = spellcheckMode;
+  }, [filePath, onOpenFile, isDirty, autoSave, spellcheckMode]);
 
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const [linkSelectedText, setLinkSelectedText] = useState('');
@@ -168,9 +192,13 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         },
       }),
       Markdown.configure({
-        html: false,
+        html: true,
         transformPastedText: true,
         transformCopiedText: true,
+      }),
+      HtmlComment,
+      SpellcheckExtension.configure({
+        getMode: () => spellcheckModeRef.current,
       }),
       Table.configure({
         resizable: true,
@@ -217,9 +245,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         },
       }),
     ],
-    content: initialParsed.body,
+    content: preprocessHtmlComments(initialParsed.body),
     editorProps: {
       attributes: {
+        spellcheck: 'false',
         class:
           'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-4 px-6 text-sm leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
       },
@@ -320,43 +349,94 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     handlePasteImageRef.current = handlePasteImage;
   }, [handlePasteImage]);
 
-  const handleRawPaste = useCallback(
-    async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-      const items = e.clipboardData?.items;
-      if (!items) return;
-      for (let i = 0; i < items.length; i++) {
-        if (items[i].type.startsWith('image/')) {
-          const file = items[i].getAsFile();
-          if (file) {
-            e.preventDefault();
-            try {
-              const uploadedPath = await uploadImage(file);
-              const imgMarkdown = `\n![${file.name || 'image'}](${uploadedPath})\n`;
-              const ta = textareaRef.current;
-              if (ta) {
-                const start = ta.selectionStart;
-                const end = ta.selectionEnd;
-                const val = ta.value;
-                const nextVal = val.substring(0, start) + imgMarkdown + val.substring(end);
-                setRawText(nextVal);
-                const { frontmatter: newFm } = parseFrontmatter(nextVal);
-                setFrontmatter(newFm);
-                onContentChange(nextVal);
-                setTimeout(() => {
-                  ta.selectionStart = ta.selectionEnd = start + imgMarkdown.length;
-                  ta.focus();
-                }, 10);
-              }
-            } catch (err) {
-              console.error('Failed to paste image in raw mode', err);
-            }
-            break;
-          }
-        }
-      }
+  // Load EN+DE dictionaries and refresh spellcheck decorations on mode/dictionary changes
+  const refreshSpellcheck = useCallback(() => {
+    if (editorRef.current && !editorRef.current.isDestroyed) {
+      const view = editorRef.current.view;
+      view.dispatch(view.state.tr.setMeta(spellcheckPluginKey, { refresh: true }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (spellcheckMode !== 'off') {
+      spellchecker.ensureLoaded();
+    }
+    const unsub = spellchecker.subscribe(refreshSpellcheck);
+    refreshSpellcheck();
+    return unsub;
+  }, [spellcheckMode, refreshSpellcheck]);
+
+  const handleEditorContextMenu = useCallback(
+    (e: React.MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const spellEl = target?.closest('.spell-error') as HTMLElement | null;
+      if (!spellEl) return;
+
+      const word = spellEl.getAttribute('data-spell-word');
+      const from = Number(spellEl.getAttribute('data-spell-from'));
+      const to = Number(spellEl.getAttribute('data-spell-to'));
+      if (!word || Number.isNaN(from) || Number.isNaN(to)) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const suggestions = spellchecker.getSuggestions(word, spellcheckModeRef.current);
+      setSpellMenu({
+        x: e.clientX,
+        y: e.clientY,
+        word,
+        from,
+        to,
+        suggestions,
+      });
     },
-    [onContentChange]
+    []
   );
+
+  const getSpellMenuItems = (): (ContextMenuItem | 'separator')[] => {
+    if (!spellMenu) return [];
+    const items: (ContextMenuItem | 'separator')[] = [];
+
+    if (spellMenu.suggestions.length > 0) {
+      for (const suggestion of spellMenu.suggestions) {
+        items.push({
+          label: suggestion,
+          icon: <Check className="w-3.5 h-3.5 text-emerald-400" />,
+          onClick: () => {
+            if (editorRef.current && !editorRef.current.isDestroyed) {
+              editorRef.current
+                .chain()
+                .focus()
+                .insertContentAt({ from: spellMenu.from, to: spellMenu.to }, suggestion)
+                .run();
+            }
+          },
+        });
+      }
+    } else {
+      items.push({
+        label: 'No suggestions found',
+        disabled: true,
+        onClick: () => {},
+      });
+    }
+
+    items.push(
+      'separator',
+      {
+        label: `Add "${spellMenu.word}" to Dictionary`,
+        icon: <BookPlus className="w-3.5 h-3.5 text-blue-400" />,
+        onClick: () => spellchecker.addPersonalWord(spellMenu.word),
+      },
+      {
+        label: `Ignore "${spellMenu.word}"`,
+        icon: <EyeOff className="w-3.5 h-3.5 text-zinc-400" />,
+        onClick: () => spellchecker.ignoreWord(spellMenu.word),
+      }
+    );
+
+    return items;
+  };
 
   const handleAddFrontmatter = useCallback(() => {
     const defaultFm = 'tags:\n  - \n';
@@ -390,18 +470,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const handleInsertLink = useCallback(
     (label: string, href: string) => {
       isAtTriggeredRef.current = false;
-      if (isRawMode && textareaRef.current) {
-        const ta = textareaRef.current;
-        const start = ta.selectionStart;
-        const end = ta.selectionEnd;
-        const mdLink = `[${label}](${href})`;
-        const updated = rawText.slice(0, start) + mdLink + rawText.slice(end);
-        setRawText(updated);
-        onContentChange(updated);
-        setTimeout(() => {
-          ta.focus();
-          ta.setSelectionRange(start + mdLink.length, start + mdLink.length);
-        }, 0);
+      if (isRawMode && rawEditorRef.current) {
+        rawEditorRef.current.insertText(`[${label}](${href})`);
         return;
       }
 
@@ -421,29 +491,20 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         })
         .run();
     },
-    [editor, isRawMode, rawText, onContentChange]
+    [editor, isRawMode]
   );
 
   const handleCloseLinkModal = useCallback(() => {
     setIsLinkModalOpen(false);
     if (isAtTriggeredRef.current) {
       isAtTriggeredRef.current = false;
-      if (isRawMode && textareaRef.current) {
-        const ta = textareaRef.current;
-        const start = ta.selectionStart;
-        const end = ta.selectionEnd;
-        const updated = rawText.slice(0, start) + '@' + rawText.slice(end);
-        setRawText(updated);
-        onContentChange(updated);
-        setTimeout(() => {
-          ta.focus();
-          ta.setSelectionRange(start + 1, start + 1);
-        }, 0);
+      if (isRawMode && rawEditorRef.current) {
+        rawEditorRef.current.insertText('@');
       } else if (editor) {
         editor.chain().focus().insertContent('@').run();
       }
     }
-  }, [editor, isRawMode, rawText, onContentChange]);
+  }, [editor, isRawMode]);
 
   // Synchronize file changes or file switching
   useEffect(() => {
@@ -454,7 +515,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     if (editor && !editor.isDestroyed) {
       const currentBody = (editor.storage as any).markdown.getMarkdown();
       if (newBody !== currentBody && !isDirty) {
-        editor.commands.setContent(newBody, { emitUpdate: false });
+        editor.commands.setContent(preprocessHtmlComments(newBody), { emitUpdate: false });
       }
     }
   }, [content, filePath, editor, isDirty]);
@@ -474,13 +535,15 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [triggerSave, handleOpenLinkModal]);
 
-  const handleRawChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const newText = e.target.value;
-    setRawText(newText);
-    const { frontmatter: newFm } = parseFrontmatter(newText);
-    setFrontmatter(newFm);
-    onContentChange(newText);
-  };
+  const handleRawValueChange = useCallback(
+    (newText: string) => {
+      setRawText(newText);
+      const { frontmatter: newFm } = parseFrontmatter(newText);
+      setFrontmatter(newFm);
+      onContentChange(newText);
+    },
+    [onContentChange]
+  );
 
   const handleFrontmatterEdit = (newFm: string) => {
     setFrontmatter(newFm);
@@ -496,7 +559,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       const { frontmatter: parsedFm, body: parsedBody } = parseFrontmatter(rawText);
       setFrontmatter(parsedFm);
       if (editor) {
-        editor.commands.setContent(parsedBody, { emitUpdate: false });
+        editor.commands.setContent(preprocessHtmlComments(parsedBody), { emitUpdate: false });
       }
       setIsRawMode(false);
     } else {
@@ -740,34 +803,23 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       <div className="flex-1 overflow-y-auto">
         {isRawMode ? (
           <div className="h-full p-4">
-            <textarea
-              ref={textareaRef}
+            <RawMarkdownEditor
+              ref={rawEditorRef}
               value={rawText}
-              onChange={handleRawChange}
-              onPaste={handleRawPaste}
+              onChange={handleRawValueChange}
+              onSave={triggerSave}
               onBlur={() => {
                 if (autoSaveRef.current && isDirtyRef.current) {
                   triggerSaveRef.current();
                 }
               }}
-              onKeyDown={(e) => {
-                if (e.key === '@') {
-                  const ta = e.currentTarget;
-                  const pos = ta.selectionStart;
-                  let shouldTrigger = false;
-                  if (pos === 0 || /\s/.test(ta.value.charAt(pos - 1))) {
-                    shouldTrigger = true;
-                  }
-                  if (shouldTrigger) {
-                    e.preventDefault();
-                    isAtTriggeredRef.current = true;
-                    setLinkSelectedText('');
-                    setIsLinkModalOpen(true);
-                  }
-                }
+              onTriggerLinkModal={() => {
+                isAtTriggeredRef.current = true;
+                setLinkSelectedText('');
+                setIsLinkModalOpen(true);
               }}
-              placeholder="Raw Markdown content... Type @ to link notes"
-              className="w-full h-full bg-zinc-950 font-mono text-xs text-zinc-200 border border-zinc-800 rounded-lg p-4 focus:outline-none focus:border-blue-500 resize-none leading-relaxed"
+              showLineNumbers={showLineNumbers}
+              wordWrap={wordWrap}
             />
           </div>
         ) : (
@@ -814,10 +866,21 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
             )}
 
             {/* WYSIWYG Editor Body */}
-            <EditorContent editor={editor} />
+            <div onContextMenu={handleEditorContextMenu}>
+              <EditorContent editor={editor} />
+            </div>
           </div>
         )}
       </div>
+
+      {spellMenu && (
+        <ContextMenu
+          x={spellMenu.x}
+          y={spellMenu.y}
+          items={getSpellMenuItems()}
+          onClose={() => setSpellMenu(null)}
+        />
+      )}
 
       <LinkNoteModal
         isOpen={isLinkModalOpen}

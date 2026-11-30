@@ -54,6 +54,10 @@ export function OpenURL(arg1) {
   return window['go']['main']['App']['OpenURL'](arg1);
 }
 
+export function OpenWithDefaultApp(arg1) {
+  return window['go']['main']['App']['OpenWithDefaultApp'](arg1);
+}
+
 export function QuitApp() {
   return window['go']['main']['App']['QuitApp']();
 }
