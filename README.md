@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.2.0)
+# AGY Markdown Editor (v0.3.0)
 
 A fast, lightweight, offline-first desktop Markdown editor designed for speed, distraction-free writing, and seamless pair-programming with AI coding assistants (Google Antigravity, Claude, Aider) on **Linux** and **Windows**.
 
@@ -19,6 +19,10 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **📂 Workspace File Tree & Multi-Tab Editing**:
   - Open any local repository or notes vault.
   - Multi-tab document management with unsaved indicator (`•`), session persistence across restarts, and middle-click to close.
+  - All folders expanded by default, with toolbar controls to **Expand All** and **Collapse All**, remembering your folder states across restarts.
+- **🖼️ Clipboard Image Pasting**:
+  - Paste screenshots or copied images directly into documents with <kbd>Ctrl+V</kbd>.
+  - Automatically saves images to workspace `assets/image-YYYYMMDD-HHmmss.png` and renders inline live.
 - **📋 Instant Clipboard Copying**:
   - One-click copy options available via Tab context menu, File Tree context menu / hover actions, Menu Bar, and global keyboard shortcuts:
     - **Copy File Name** (<kbd>Ctrl+Alt+N</kbd>)
@@ -28,7 +32,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - **TipTap WYSIWYG Mode**: Visual formatting, live GitHub Flavored Markdown (GFM) tables, interactive task lists (`- [x]`), inline KaTeX math ($E=mc^2$), and Mermaid diagram rendering.
   - **CodeMirror 6 Source Mode**: Clean syntax-highlighted raw markdown editor.
   - **Note Linking & Autocomplete**: Type `@` or press <kbd>Ctrl+K</kbd> to search workspace notes and instantly insert relative markdown links.
-  - **Frontmatter Visual Card**: Formatted card for YAML frontmatter at the top of notes with collapsible key-value tags.
+  - **Frontmatter Visual Card**: Clean YAML frontmatter card rendered only when frontmatter is present, with "+ Properties" button to add on demand.
 - **⚡ Universal Search**:
   - **Quick Open (`Ctrl+P`)**: High-speed fuzzy search across all files in your workspace.
   - **Global Full-Text Search (`Ctrl+Shift+F`)**: Ripgrep-speed workspace search with live line previews.
@@ -36,7 +40,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - Configurable Auto-Save modes: **On Tab Blur** (saves automatically when switching tabs or unfocusing the window) or **Debounced** (timed interval).
   - Customizable font size, line numbers toggle, word wrap toggle, and Git polling interval.
 - **🪟 Dynamic Window Title**:
-  - Live window title displaying: `AGY Markdown Editor v0.2.0 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.3.0 — <Active Note> (<Workspace>)`.
 - **🌿 Built-in Git Source Control**:
   - View unstaged/modified files, stage changes, commit, and push directly from the sidebar.
 

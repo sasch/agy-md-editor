@@ -17,7 +17,7 @@ func main() {
 	app := NewApp()
 
 	err := wails.Run(&options.App{
-		Title:             "AGY Markdown Editor v0.2.0",
+		Title:             "AGY Markdown Editor v0.3.0",
 		Width:             1280,
 		Height:            850,
 		MinWidth:          900,
