@@ -43,7 +43,8 @@ import { FileNode } from '../../types/workspace';
 import { resolveRelativePath } from '../../utils/path';
 import { uploadImage } from '../../utils/api';
 import { spellchecker, SpellcheckMode } from '../../utils/spellchecker';
-import { HtmlComment, preprocessHtmlComments } from './HtmlCommentExtension';
+import { HtmlComment } from './HtmlCommentExtension';
+import { preprocessMarkdown, cleanMarkdownOutput } from '../../utils/markdownClean';
 import { SpellcheckExtension, spellcheckPluginKey } from './SpellcheckExtension';
 import { RawMarkdownEditor, RawMarkdownEditorHandle } from './RawMarkdownEditor';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
@@ -63,6 +64,18 @@ interface WysiwygEditorProps {
   showLineNumbers?: boolean;
   wordWrap?: boolean;
 }
+
+// Extend TaskList with `tight: true` so prosemirror-markdown serializes tight todo lists without blank lines
+const TightTaskList = TaskList.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      tight: {
+        default: true,
+      },
+    };
+  },
+});
 
 // Separate YAML frontmatter (--- ... ---) from Markdown body
 function parseFrontmatter(raw: string): { frontmatter: string | null; body: string } {
@@ -146,7 +159,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     if (isRawMode) {
       return rawText;
     }
-    const bodyMd = editor ? (editor.storage as any).markdown.getMarkdown() : '';
+    const bodyMd = editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
     return combineFrontmatter(frontmatter, bodyMd);
   }, [isRawMode, rawText, frontmatter]);
 
@@ -217,7 +230,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           class: 'border border-zinc-700 px-3 py-2 text-xs text-zinc-300',
         },
       }),
-      TaskList.configure({
+      TightTaskList.configure({
         HTMLAttributes: {
           class: 'space-y-1 my-2 list-none p-0',
         },
@@ -245,7 +258,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         },
       }),
     ],
-    content: preprocessHtmlComments(initialParsed.body),
+    content: preprocessMarkdown(initialParsed.body),
     editorProps: {
       attributes: {
         spellcheck: 'false',
@@ -313,7 +326,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       },
     },
     onUpdate: ({ editor }) => {
-      const bodyMd = (editor.storage as any).markdown.getMarkdown();
+      const bodyMd = cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown());
       const fullDoc = combineFrontmatter(frontmatter, bodyMd);
       setRawText(fullDoc);
       onContentChange(fullDoc);
@@ -442,7 +455,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     const defaultFm = 'tags:\n  - \n';
     setFrontmatter(defaultFm);
     setShowProperties(true);
-    const bodyMd = isRawMode ? rawText : editor ? (editor.storage as any).markdown.getMarkdown() : '';
+    const bodyMd = isRawMode ? rawText : editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
     const fullDoc = combineFrontmatter(defaultFm, bodyMd);
     if (isRawMode) setRawText(fullDoc);
     onContentChange(fullDoc);
@@ -450,7 +463,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
   const handleRemoveFrontmatter = useCallback(() => {
     setFrontmatter(null);
-    const bodyMd = isRawMode ? rawText : editor ? (editor.storage as any).markdown.getMarkdown() : '';
+    const bodyMd = isRawMode ? rawText : editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
     if (isRawMode) setRawText(bodyMd);
     onContentChange(bodyMd);
   }, [isRawMode, rawText, editor, onContentChange]);
@@ -513,9 +526,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     setRawText(content);
 
     if (editor && !editor.isDestroyed) {
-      const currentBody = (editor.storage as any).markdown.getMarkdown();
+      const currentBody = cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown());
       if (newBody !== currentBody && !isDirty) {
-        editor.commands.setContent(preprocessHtmlComments(newBody), { emitUpdate: false });
+        editor.commands.setContent(preprocessMarkdown(newBody), { emitUpdate: false });
       }
     }
   }, [content, filePath, editor, isDirty]);
@@ -547,7 +560,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
   const handleFrontmatterEdit = (newFm: string) => {
     setFrontmatter(newFm);
-    const bodyMd = editor ? (editor.storage as any).markdown.getMarkdown() : '';
+    const bodyMd = editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
     const fullDoc = combineFrontmatter(newFm, bodyMd);
     setRawText(fullDoc);
     onContentChange(fullDoc);
@@ -559,12 +572,12 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       const { frontmatter: parsedFm, body: parsedBody } = parseFrontmatter(rawText);
       setFrontmatter(parsedFm);
       if (editor) {
-        editor.commands.setContent(preprocessHtmlComments(parsedBody), { emitUpdate: false });
+        editor.commands.setContent(preprocessMarkdown(parsedBody), { emitUpdate: false });
       }
       setIsRawMode(false);
     } else {
       // Switching to Raw Markdown
-      const bodyMd = editor ? (editor.storage as any).markdown.getMarkdown() : '';
+      const bodyMd = editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
       const fullDoc = combineFrontmatter(frontmatter, bodyMd);
       setRawText(fullDoc);
       setIsRawMode(true);
