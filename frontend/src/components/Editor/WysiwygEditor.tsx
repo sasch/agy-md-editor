@@ -46,6 +46,7 @@ import { spellchecker, SpellcheckMode } from '../../utils/spellchecker';
 import { HtmlComment } from './HtmlCommentExtension';
 import { preprocessMarkdown, cleanMarkdownOutput } from '../../utils/markdownClean';
 import { SpellcheckExtension, spellcheckPluginKey } from './SpellcheckExtension';
+import { SmartTypographyExtension } from './SmartTypographyExtension';
 import { RawMarkdownEditor, RawMarkdownEditorHandle } from './RawMarkdownEditor';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 import { LinkNoteModal } from './LinkNoteModal';
@@ -61,6 +62,7 @@ interface WysiwygEditorProps {
   onOpenFile?: (path: string) => void;
   autoSave?: boolean;
   spellcheckMode?: SpellcheckMode;
+  smartTypography?: boolean;
   showLineNumbers?: boolean;
   wordWrap?: boolean;
 }
@@ -113,6 +115,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   onOpenFile,
   autoSave = true,
   spellcheckMode = 'both',
+  smartTypography = true,
   showLineNumbers = true,
   wordWrap = true,
 }) => {
@@ -136,6 +139,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const isDirtyRef = useRef(isDirty);
   const autoSaveRef = useRef(autoSave);
   const spellcheckModeRef = useRef<SpellcheckMode>(spellcheckMode);
+  const smartTypographyRef = useRef<boolean>(smartTypography);
 
   useEffect(() => {
     filePathRef.current = filePath;
@@ -143,7 +147,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     isDirtyRef.current = isDirty;
     autoSaveRef.current = autoSave;
     spellcheckModeRef.current = spellcheckMode;
-  }, [filePath, onOpenFile, isDirty, autoSave, spellcheckMode]);
+    smartTypographyRef.current = smartTypography;
+  }, [filePath, onOpenFile, isDirty, autoSave, spellcheckMode, smartTypography]);
 
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const [linkSelectedText, setLinkSelectedText] = useState('');
@@ -212,6 +217,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       HtmlComment,
       SpellcheckExtension.configure({
         getMode: () => spellcheckModeRef.current,
+      }),
+      SmartTypographyExtension.configure({
+        getEnabled: () => smartTypographyRef.current,
       }),
       Table.configure({
         resizable: true,
