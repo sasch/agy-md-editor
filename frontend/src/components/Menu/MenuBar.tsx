@@ -8,6 +8,9 @@ import {
   ExternalLink,
   LogOut,
   FolderTree,
+  Copy,
+  File,
+  Folder,
 } from 'lucide-react';
 
 interface MenuBarProps {
@@ -21,6 +24,10 @@ interface MenuBarProps {
   onOpenAbout: () => void;
   onOpenVersionHistory: () => void;
   onOpenGitHubIssues: () => void;
+  onCopyFileName?: () => void;
+  onCopyRelativePath?: () => void;
+  onCopyFullPath?: () => void;
+  hasActiveTab?: boolean;
 }
 
 export const MenuBar: React.FC<MenuBarProps> = ({
@@ -34,6 +41,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onOpenAbout,
   onOpenVersionHistory,
   onOpenGitHubIssues,
+  onCopyFileName,
+  onCopyRelativePath,
+  onCopyFullPath,
+  hasActiveTab,
 }) => {
   const [openMenu, setOpenMenu] = useState<'file' | 'settings' | 'help' | null>(null);
   const menuBarRef = useRef<HTMLDivElement>(null);
@@ -49,9 +60,9 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleAction = (action: () => void) => {
+  const handleAction = (action?: () => void) => {
     setOpenMenu(null);
-    action();
+    if (action) action();
   };
 
   return (
@@ -116,6 +127,45 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               </span>
               <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Shift+S</kbd>
             </button>
+
+            {hasActiveTab && (
+              <>
+                <div className="my-1 border-t border-zinc-800" />
+
+                <button
+                  onClick={() => handleAction(onCopyFileName)}
+                  className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <File className="w-3.5 h-3.5 text-blue-400" />
+                    <span>Copy File Name</span>
+                  </span>
+                  <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Alt+N</kbd>
+                </button>
+
+                <button
+                  onClick={() => handleAction(onCopyRelativePath)}
+                  className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Folder className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Copy Relative Path</span>
+                  </span>
+                  <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Alt+Shift+C</kbd>
+                </button>
+
+                <button
+                  onClick={() => handleAction(onCopyFullPath)}
+                  className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Copy className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Copy Full Path</span>
+                  </span>
+                  <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Alt+C</kbd>
+                </button>
+              </>
+            )}
 
             <div className="my-1 border-t border-zinc-800" />
 

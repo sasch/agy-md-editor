@@ -31,6 +31,7 @@ import { MenuBar } from './components/Menu/MenuBar';
 import { SettingsModal, EditorSettings, loadSettings } from './components/Modals/SettingsModal';
 import { AboutModal } from './components/Modals/AboutModal';
 import { VersionHistoryModal } from './components/Modals/VersionHistoryModal';
+import { Toast } from './components/Common/Toast';
 import {
   Folder,
   FolderOpen,
@@ -57,6 +58,7 @@ export function App() {
   const [agentSelectedText, setAgentSelectedText] = useState('');
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [autoSave, setAutoSave] = useState<boolean>(() => {
     const saved = localStorage.getItem('agy_autosave');
     return saved !== null ? saved === 'true' : true;
@@ -296,6 +298,47 @@ export function App() {
     }
   };
 
+  // Close all other tabs except target
+  const handleCloseOtherTabs = useCallback((id: string) => {
+    setTabs((prev) => prev.filter((t) => t.id === id));
+    setActiveTabId(id);
+  }, []);
+
+  // Show temporary toast message
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 2000);
+  }, []);
+
+  // Copy note file name
+  const copyFileName = useCallback((path: string) => {
+    const name = path.split('/').pop() || path;
+    navigator.clipboard.writeText(name);
+    showToast(`Copied file name: "${name}"`);
+  }, [showToast]);
+
+  // Copy relative path from workspace root
+  const copyRelativePath = useCallback((path: string) => {
+    const wsRoot = serverInfo?.workspace || '';
+    let relPath = path;
+    if (wsRoot && path.startsWith(wsRoot)) {
+      relPath = path.slice(wsRoot.length).replace(/^[/\\]+/, '');
+    }
+    navigator.clipboard.writeText(relPath);
+    showToast(`Copied relative path: "${relPath}"`);
+  }, [serverInfo?.workspace, showToast]);
+
+  // Copy full absolute path
+  const copyFullPath = useCallback((path: string) => {
+    const wsRoot = serverInfo?.workspace || '';
+    let fullPath = path;
+    if (wsRoot && !path.startsWith('/') && !path.startsWith(wsRoot)) {
+      fullPath = `${wsRoot}/${path}`.replace(/\/+/g, '/');
+    }
+    navigator.clipboard.writeText(fullPath);
+    showToast(`Copied full path to clipboard`);
+  }, [serverInfo?.workspace, showToast]);
+
   // Content change
   const handleContentChange = (newContent: string) => {
     if (!activeTabId) return;
@@ -442,7 +485,17 @@ export function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') {
+      // Copy shortcuts
+      if ((e.ctrlKey || e.metaKey) && e.altKey && e.shiftKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        if (activeTab) copyRelativePath(activeTab.path);
+      } else if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        if (activeTab) copyFullPath(activeTab.path);
+      } else if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        if (activeTab) copyFileName(activeTab.path);
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSaveAs();
       } else if ((e.ctrlKey || e.metaKey) && e.key === 's') {
@@ -471,7 +524,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTabId, tabs, handleSaveFile, handleSaveAs, handleNativeOpenFile]);
+  }, [activeTabId, tabs, activeTab, handleSaveFile, handleSaveAs, handleNativeOpenFile, copyFileName, copyRelativePath, copyFullPath]);
 
   return (
     <div className="flex flex-col h-full bg-workspace-bg text-workspace-text select-none">
@@ -500,6 +553,10 @@ export function App() {
             onOpenAbout={() => setIsAboutModal(true)}
             onOpenVersionHistory={() => setIsVersionHistoryModal(true)}
             onOpenGitHubIssues={() => openURL('https://github.com/sasch/agy-md-editor/issues')}
+            onCopyFileName={() => activeTab && copyFileName(activeTab.path)}
+            onCopyRelativePath={() => activeTab && copyRelativePath(activeTab.path)}
+            onCopyFullPath={() => activeTab && copyFullPath(activeTab.path)}
+            hasActiveTab={Boolean(activeTab)}
           />
 
           <span className="text-zinc-600">|</span>
@@ -618,6 +675,9 @@ export function App() {
               onRenameFile={handleRenameFile}
               onDeleteFile={handleDeleteFile}
               onRefresh={loadWorkspace}
+              onCopyFileName={copyFileName}
+              onCopyRelativePath={copyRelativePath}
+              onCopyFullPath={copyFullPath}
             />
           </div>
         )}
@@ -645,7 +705,11 @@ export function App() {
             activeTabId={activeTabId}
             onSelectTab={handleSelectTab}
             onCloseTab={handleCloseTab}
+            onCloseOtherTabs={handleCloseOtherTabs}
             onNewTab={handleNewTab}
+            onCopyFileName={copyFileName}
+            onCopyRelativePath={copyRelativePath}
+            onCopyFullPath={copyFullPath}
           />
 
           {/* Active Tab View */}
@@ -743,6 +807,8 @@ export function App() {
         isOpen={isVersionHistoryModal}
         onClose={() => setIsVersionHistoryModal(false)}
       />
+
+      <Toast message={toastMessage} />
     </div>
   );
 }
