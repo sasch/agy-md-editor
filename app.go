@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -296,6 +297,40 @@ func (a *App) UploadImage(filename string, base64Data string) (string, error) {
 		return "", fmt.Errorf("failed to decode base64 image: %w", err)
 	}
 	return a.ws.SaveImage(filename, bytes.NewReader(data))
+}
+
+// AssetHandler serves static files from the active workspace (such as images in assets/)
+func (a *App) AssetHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.mu.RLock()
+		wsRoot := ""
+		if a.ws != nil {
+			wsRoot = a.ws.Root
+		}
+		a.mu.RUnlock()
+
+		if wsRoot == "" {
+			http.NotFound(w, r)
+			return
+		}
+
+		cleanPath := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+		targetFile := filepath.Join(wsRoot, cleanPath)
+
+		// Prevent path traversal
+		if !strings.HasPrefix(targetFile, wsRoot) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+
+		fi, err := os.Stat(targetFile)
+		if err != nil || fi.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+
+		http.ServeFile(w, r, targetFile)
+	})
 }
 
 // ExecuteAgent invokes local AI agent CLI or simulation

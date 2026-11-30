@@ -195,9 +195,22 @@ func (w *Workspace) SaveImage(filename string, r io.Reader) (string, error) {
 
 	cleanName := filepath.Base(filename)
 	ext := filepath.Ext(cleanName)
+	if ext == "" {
+		ext = ".png"
+	}
 	base := strings.TrimSuffix(cleanName, ext)
-	uniqueName := fmt.Sprintf("%s-%d%s", base, time.Now().UnixNano()/1e6, ext)
+	if base == "" || base == "image" || strings.HasPrefix(base, "blob") {
+		base = "image"
+	}
+	timestamp := time.Now().Format("20060102-150405")
+	uniqueName := fmt.Sprintf("%s-%s%s", base, timestamp, ext)
 	destPath := filepath.Join(assetsDir, uniqueName)
+
+	// If file exists in same second, append millisecond suffix
+	if _, err := os.Stat(destPath); err == nil {
+		uniqueName = fmt.Sprintf("%s-%s-%d%s", base, timestamp, time.Now().Nanosecond()/1e6, ext)
+		destPath = filepath.Join(assetsDir, uniqueName)
+	}
 
 	out, err := os.Create(destPath)
 	if err != nil {

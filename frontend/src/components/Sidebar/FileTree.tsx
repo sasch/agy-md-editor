@@ -8,6 +8,8 @@ import {
   Image,
   ChevronRight,
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Plus,
   FolderPlus,
   RefreshCw,
@@ -43,6 +45,8 @@ interface TreeNodeProps {
   node: FileNode;
   level: number;
   activeFilePath?: string;
+  collapsedPaths: Set<string>;
+  onToggleFolder: (path: string) => void;
   onOpenFile: (path: string) => void;
   onCreateFile: (parentPath: string, isDir: boolean) => void;
   onRenameFile: (oldPath: string) => void;
@@ -55,6 +59,8 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   node,
   level,
   activeFilePath,
+  collapsedPaths,
+  onToggleFolder,
   onOpenFile,
   onCreateFile,
   onRenameFile,
@@ -62,14 +68,14 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   onNodeContextMenu,
   onCopyFullPath,
 }) => {
-  const [isOpen, setIsOpen] = useState(level < 2); // Auto-expand first 2 levels
+  const isOpen = !collapsedPaths.has(node.path); // By default, all folders are expanded
   const isSelected = activeFilePath === node.path;
 
   if (node.isDir) {
     return (
       <div>
         <div
-          onClick={() => setIsOpen(!isOpen)}
+          onClick={() => onToggleFolder(node.path)}
           onContextMenu={(e) => onNodeContextMenu(e, node)}
           style={{ paddingLeft: `${level * 12 + 8}px` }}
           className="group flex items-center justify-between py-1 pr-2 hover:bg-workspace-surface cursor-pointer text-xs text-workspace-muted hover:text-workspace-text rounded transition-colors"
@@ -127,6 +133,8 @@ const TreeNode: React.FC<TreeNodeProps> = ({
                 node={child}
                 level={level + 1}
                 activeFilePath={activeFilePath}
+                collapsedPaths={collapsedPaths}
+                onToggleFolder={onToggleFolder}
                 onOpenFile={onOpenFile}
                 onCreateFile={onCreateFile}
                 onRenameFile={onRenameFile}
@@ -193,6 +201,21 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   );
 };
 
+const getAllFolderPaths = (node: FileNode | null): string[] => {
+  if (!node) return [];
+  const paths: string[] = [];
+  const traverse = (n: FileNode) => {
+    if (n.isDir) {
+      paths.push(n.path);
+      if (n.children) {
+        n.children.forEach(traverse);
+      }
+    }
+  };
+  traverse(node);
+  return paths;
+};
+
 export const FileTree: React.FC<FileTreeProps> = ({
   root,
   activeFilePath,
@@ -210,6 +233,30 @@ export const FileTree: React.FC<FileTreeProps> = ({
     y: number;
     node: FileNode;
   } | null>(null);
+
+  // Folders collapsed by user; by default empty Set means all folders are expanded
+  const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(new Set());
+
+  const handleToggleFolder = (path: string) => {
+    setCollapsedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) {
+        next.delete(path);
+      } else {
+        next.add(path);
+      }
+      return next;
+    });
+  };
+
+  const handleCollapseAll = () => {
+    const all = getAllFolderPaths(root);
+    setCollapsedPaths(new Set(all));
+  };
+
+  const handleExpandAll = () => {
+    setCollapsedPaths(new Set());
+  };
 
   const handleNodeContextMenu = (e: React.MouseEvent, node: FileNode) => {
     e.preventDefault();
@@ -266,6 +313,20 @@ export const FileTree: React.FC<FileTreeProps> = ({
         </span>
         <div className="flex items-center gap-1">
           <button
+            onClick={handleExpandAll}
+            title="Expand All Folders"
+            className="p-1 hover:bg-workspace-surface text-workspace-muted hover:text-workspace-text rounded transition-colors"
+          >
+            <ChevronsUpDown className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={handleCollapseAll}
+            title="Collapse All Folders"
+            className="p-1 hover:bg-workspace-surface text-workspace-muted hover:text-workspace-text rounded transition-colors"
+          >
+            <ChevronsDownUp className="w-3.5 h-3.5" />
+          </button>
+          <button
             onClick={() => onCreateFile('', false)}
             title="New File (Root)"
             className="p-1 hover:bg-workspace-surface text-workspace-muted hover:text-workspace-text rounded transition-colors"
@@ -296,6 +357,8 @@ export const FileTree: React.FC<FileTreeProps> = ({
             node={child}
             level={0}
             activeFilePath={activeFilePath}
+            collapsedPaths={collapsedPaths}
+            onToggleFolder={handleToggleFolder}
             onOpenFile={onOpenFile}
             onCreateFile={onCreateFile}
             onRenameFile={onRenameFile}

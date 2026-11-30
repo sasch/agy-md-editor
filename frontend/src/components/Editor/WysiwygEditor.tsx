@@ -10,6 +10,7 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
+import Image from '@tiptap/extension-image';
 import {
   Bold,
   Italic,
@@ -33,9 +34,11 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ChevronRight,
+  Trash2,
 } from 'lucide-react';
 import { FileNode } from '../../types/workspace';
 import { resolveRelativePath } from '../../utils/path';
+import { uploadImage } from '../../utils/api';
 import { LinkNoteModal } from './LinkNoteModal';
 
 interface WysiwygEditorProps {
@@ -113,6 +116,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const [frontmatter, setFrontmatter] = useState<string | null>(initialParsed.frontmatter);
   const [showProperties, setShowProperties] = useState(true);
 
+  const handlePasteImageRef = useRef<(file: File) => Promise<void>>(() => Promise.resolve());
+
   const getCurrentDoc = useCallback(() => {
     if (isRawMode) {
       return rawText;
@@ -140,6 +145,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     };
     window.addEventListener('blur', handleBlur);
     window.addEventListener('beforeunload', handleBlur);
+
     return () => {
       window.removeEventListener('blur', handleBlur);
       window.removeEventListener('beforeunload', handleBlur);
@@ -203,12 +209,34 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       Placeholder.configure({
         placeholder: 'Start writing clean Markdown here... Type @ to link notes',
       }),
+      Image.configure({
+        inline: true,
+        allowBase64: true,
+        HTMLAttributes: {
+          class: 'rounded-lg max-w-full my-4 border border-zinc-800 shadow-md',
+        },
+      }),
     ],
     content: initialParsed.body,
     editorProps: {
       attributes: {
         class:
           'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-4 px-6 text-sm leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
+      },
+      handlePaste: (_view, event) => {
+        const items = event.clipboardData?.items;
+        if (!items) return false;
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].type.startsWith('image/')) {
+            const file = items[i].getAsFile();
+            if (file) {
+              event.preventDefault();
+              handlePasteImageRef.current(file);
+              return true;
+            }
+          }
+        }
+        return false;
       },
       handleKeyDown: (view, event) => {
         if (event.key === '@') {
@@ -267,6 +295,85 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       }
     },
   });
+
+  const editorRef = useRef(editor);
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+
+  const handlePasteImage = useCallback(async (file: File) => {
+    try {
+      const uploadedPath = await uploadImage(file);
+      if (editorRef.current) {
+        editorRef.current
+          .chain()
+          .focus()
+          .setImage({ src: uploadedPath, alt: file.name || 'image' })
+          .run();
+      }
+    } catch (err) {
+      console.error('Failed to paste image in WYSIWYG mode', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    handlePasteImageRef.current = handlePasteImage;
+  }, [handlePasteImage]);
+
+  const handleRawPaste = useCallback(
+    async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.startsWith('image/')) {
+          const file = items[i].getAsFile();
+          if (file) {
+            e.preventDefault();
+            try {
+              const uploadedPath = await uploadImage(file);
+              const imgMarkdown = `\n![${file.name || 'image'}](${uploadedPath})\n`;
+              const ta = textareaRef.current;
+              if (ta) {
+                const start = ta.selectionStart;
+                const end = ta.selectionEnd;
+                const val = ta.value;
+                const nextVal = val.substring(0, start) + imgMarkdown + val.substring(end);
+                setRawText(nextVal);
+                const { frontmatter: newFm } = parseFrontmatter(nextVal);
+                setFrontmatter(newFm);
+                onContentChange(nextVal);
+                setTimeout(() => {
+                  ta.selectionStart = ta.selectionEnd = start + imgMarkdown.length;
+                  ta.focus();
+                }, 10);
+              }
+            } catch (err) {
+              console.error('Failed to paste image in raw mode', err);
+            }
+            break;
+          }
+        }
+      }
+    },
+    [onContentChange]
+  );
+
+  const handleAddFrontmatter = useCallback(() => {
+    const defaultFm = 'tags:\n  - \n';
+    setFrontmatter(defaultFm);
+    setShowProperties(true);
+    const bodyMd = isRawMode ? rawText : editor ? (editor.storage as any).markdown.getMarkdown() : '';
+    const fullDoc = combineFrontmatter(defaultFm, bodyMd);
+    if (isRawMode) setRawText(fullDoc);
+    onContentChange(fullDoc);
+  }, [isRawMode, rawText, editor, onContentChange]);
+
+  const handleRemoveFrontmatter = useCallback(() => {
+    setFrontmatter(null);
+    const bodyMd = isRawMode ? rawText : editor ? (editor.storage as any).markdown.getMarkdown() : '';
+    if (isRawMode) setRawText(bodyMd);
+    onContentChange(bodyMd);
+  }, [isRawMode, rawText, editor, onContentChange]);
 
   const handleOpenLinkModal = useCallback(() => {
     let selected = '';
@@ -585,6 +692,18 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
             <span className="hidden sm:inline">Ask AI</span>
           </button>
 
+          {/* Add Properties if none exist */}
+          {frontmatter === null && (
+            <button
+              onClick={handleAddFrontmatter}
+              title="Add YAML Properties / Frontmatter"
+              className="flex items-center gap-1 px-2 py-1 rounded bg-zinc-800/80 hover:bg-zinc-800 text-zinc-300 hover:text-blue-400 border border-zinc-700/60 transition-colors"
+            >
+              <SlidersHorizontal className="w-3 h-3 text-blue-400" />
+              <span className="hidden sm:inline text-[11px] font-medium">+ Properties</span>
+            </button>
+          )}
+
           {/* Save Button */}
           <button
             onClick={() => triggerSave()}
@@ -625,6 +744,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
               ref={textareaRef}
               value={rawText}
               onChange={handleRawChange}
+              onPaste={handleRawPaste}
               onBlur={() => {
                 if (autoSaveRef.current && isDirtyRef.current) {
                   triggerSaveRef.current();
@@ -652,23 +772,30 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           </div>
         ) : (
           <div className="min-h-full py-4">
-            {/* Obsidian-Style YAML Properties / Frontmatter Card */}
-            {(frontmatter !== null || showProperties) && (
+            {/* Obsidian-Style YAML Properties / Frontmatter Card (only when frontmatter exists) */}
+            {frontmatter !== null && (
               <div className="max-w-4xl mx-auto px-6 mb-4">
                 <div className="bg-zinc-900/60 border border-zinc-800 rounded-lg p-3 text-xs">
-                  <div
-                    onClick={() => setShowProperties(!showProperties)}
-                    className="flex items-center justify-between cursor-pointer text-zinc-400 hover:text-zinc-200 select-none"
-                  >
-                    <div className="flex items-center gap-1.5 font-medium">
+                  <div className="flex items-center justify-between text-zinc-400 select-none">
+                    <div
+                      onClick={() => setShowProperties(!showProperties)}
+                      className="flex items-center gap-1.5 font-medium cursor-pointer hover:text-zinc-200"
+                    >
                       <SlidersHorizontal className="w-3.5 h-3.5 text-blue-400" />
                       <span>Properties (YAML Frontmatter)</span>
+                      {showProperties ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+                      )}
                     </div>
-                    {showProperties ? (
-                      <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
-                    ) : (
-                      <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
-                    )}
+                    <button
+                      onClick={handleRemoveFrontmatter}
+                      title="Remove YAML Frontmatter"
+                      className="p-1 hover:bg-zinc-800 text-zinc-500 hover:text-red-400 rounded transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
 
                   {showProperties && (

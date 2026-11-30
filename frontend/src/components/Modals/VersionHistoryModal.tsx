@@ -49,15 +49,19 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({ isOpen
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
-                <span><strong>Application Menu Bar:</strong> File, Settings, and Help dropdown menus with native OS desktop menu integration.</span>
+                <span><strong>Paste Images from Clipboard:</strong> Paste images directly with Ctrl+V; automatically saved to workspace assets and rendered inline.</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
-                <span><strong>Native OS Dialogs:</strong> Native directory chooser ("Browse Window..."), Open File dialog, and Save As dialog.</span>
+                <span><strong>File Explorer Folders:</strong> All folders expanded by default, with new "Collapse All" and "Expand All" toolbar controls.</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
-                <span><strong>Dynamic Versioned Window Title:</strong> Updates to show version, active note, and workspace name.</span>
+                <span><strong>Clean Note Editing:</strong> YAML properties card only displays when frontmatter is present; "+ Properties" button added.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Windows Theme Fix:</strong> Removed native Win32 white menu bar on Windows; dark in-app menu bar now unified across all OSes.</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
