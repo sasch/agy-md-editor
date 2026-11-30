@@ -26,7 +26,6 @@ import {
   Table as TableIcon,
   Link2,
   Save,
-  Sparkles,
   Undo2,
   Redo2,
   Eye,
@@ -38,6 +37,9 @@ import {
   BookPlus,
   EyeOff,
   Check,
+  Search,
+  MoreHorizontal,
+  Type,
 } from 'lucide-react';
 import { FileNode } from '../../types/workspace';
 import { resolveRelativePath } from '../../utils/path';
@@ -47,6 +49,12 @@ import { HtmlComment } from './HtmlCommentExtension';
 import { preprocessMarkdown, cleanMarkdownOutput } from '../../utils/markdownClean';
 import { SpellcheckExtension, spellcheckPluginKey } from './SpellcheckExtension';
 import { SmartTypographyExtension } from './SmartTypographyExtension';
+import {
+  SearchHighlightExtension,
+  searchPluginKey,
+  scrollActiveSearchMatchIntoView,
+} from './SearchHighlightExtension';
+import { FindReplaceBar } from './FindReplaceBar';
 import { RawMarkdownEditor, RawMarkdownEditorHandle } from './RawMarkdownEditor';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 import { LinkNoteModal } from './LinkNoteModal';
@@ -57,7 +65,6 @@ interface WysiwygEditorProps {
   isDirty: boolean;
   onContentChange: (newContent: string) => void;
   onSave: (customContent?: string) => void;
-  onOpenAgent: (selectedText?: string) => void;
   workspaceTree?: FileNode | null;
   onOpenFile?: (path: string) => void;
   autoSave?: boolean;
@@ -110,7 +117,6 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   isDirty,
   onContentChange,
   onSave,
-  onOpenAgent,
   workspaceTree,
   onOpenFile,
   autoSave = true,
@@ -121,6 +127,19 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 }) => {
   const [isRawMode, setIsRawMode] = useState(false);
   const [rawText, setRawText] = useState(content);
+  const [isFindOpen, setIsFindOpen] = useState(false);
+  const [showReplace, setShowReplace] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [matchCount, setMatchCount] = useState(0);
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const [findFocusTrigger, setFindFocusTrigger] = useState(0);
+
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const overflowMenuRef = useRef<HTMLDivElement>(null);
+  const [toolbarWidth, setToolbarWidth] = useState<number>(1000);
+  const [isOverflowOpen, setIsOverflowOpen] = useState(false);
   const [spellMenu, setSpellMenu] = useState<{
     x: number;
     y: number;
@@ -221,6 +240,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       SmartTypographyExtension.configure({
         getEnabled: () => smartTypographyRef.current,
       }),
+      SearchHighlightExtension,
       Table.configure({
         resizable: true,
         HTMLAttributes: {
@@ -541,10 +561,198 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     }
   }, [content, filePath, editor, isDirty]);
 
-  // Handle Ctrl+S and Ctrl+K keyboard shortcuts
+  // Observe toolbar width for strictly single-row responsive layout
+  useEffect(() => {
+    const el = toolbarRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setToolbarWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Close overflow formatting dropdown on outside click
+  useEffect(() => {
+    if (!isOverflowOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (overflowMenuRef.current && !overflowMenuRef.current.contains(e.target as Node)) {
+        setIsOverflowOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [isOverflowOpen]);
+
+  // Apply search query to active editor (WYSIWYG or Raw CodeMirror)
+  const syncSearch = useCallback(
+    (query: string, matchCase: boolean, targetIndex: number, scroll = true) => {
+      if (isRawMode) {
+        if (rawEditorRef.current) {
+          const res = rawEditorRef.current.setSearch(query, matchCase, targetIndex);
+          setMatchCount(res.total);
+          setActiveMatchIndex(res.activeIndex);
+        }
+        return;
+      }
+
+      if (editorRef.current && !editorRef.current.isDestroyed) {
+        const view = editorRef.current.view;
+        view.dispatch(
+          view.state.tr.setMeta(searchPluginKey, {
+            query,
+            caseSensitive: matchCase,
+            activeIndex: targetIndex,
+          })
+        );
+        const st = searchPluginKey.getState(view.state);
+        setMatchCount(st?.matches.length ?? 0);
+        setActiveMatchIndex(st?.activeIndex ?? 0);
+        if (scroll && st && st.matches.length > 0) {
+          scrollActiveSearchMatchIntoView(editorRef.current);
+        }
+      }
+    },
+    [isRawMode]
+  );
+
+  // Re-sync search highlights when toggling WYSIWYG <-> Raw while Find bar is open
+  useEffect(() => {
+    if (isFindOpen) {
+      const timer = setTimeout(() => {
+        syncSearch(findQuery, caseSensitive, activeMatchIndex, false);
+      }, 20);
+      return () => clearTimeout(timer);
+    }
+  }, [isRawMode, isFindOpen, findQuery, caseSensitive, activeMatchIndex, syncSearch]);
+
+  const openFindBar = useCallback(
+    (withReplace: boolean) => {
+      let selected = '';
+      if (isRawMode && rawEditorRef.current) {
+        selected = rawEditorRef.current.getSelectedText();
+      } else if (editorRef.current && !editorRef.current.isDestroyed) {
+        const { from, to, empty } = editorRef.current.state.selection;
+        if (!empty) {
+          selected = editorRef.current.state.doc.textBetween(from, to, ' ');
+        }
+      }
+
+      setIsFindOpen(true);
+      setShowReplace(withReplace);
+      setFindFocusTrigger((n) => n + 1);
+
+      if (selected && !selected.includes('\n') && selected.length <= 120) {
+        setFindQuery(selected);
+        syncSearch(selected, caseSensitive, 0, true);
+      } else if (findQuery) {
+        syncSearch(findQuery, caseSensitive, activeMatchIndex, true);
+      }
+    },
+    [isRawMode, findQuery, caseSensitive, activeMatchIndex, syncSearch]
+  );
+
+  const handleCloseFind = useCallback(() => {
+    setIsFindOpen(false);
+    syncSearch('', caseSensitive, 0, false);
+    if (isRawMode) {
+      rawEditorRef.current?.focus();
+    } else {
+      editorRef.current?.commands.focus();
+    }
+  }, [caseSensitive, isRawMode, syncSearch]);
+
+  const handleFindQueryChange = useCallback(
+    (nextQuery: string) => {
+      setFindQuery(nextQuery);
+      syncSearch(nextQuery, caseSensitive, 0, true);
+    },
+    [caseSensitive, syncSearch]
+  );
+
+  const handleToggleCaseSensitive = useCallback(() => {
+    const nextCase = !caseSensitive;
+    setCaseSensitive(nextCase);
+    syncSearch(findQuery, nextCase, 0, true);
+  }, [caseSensitive, findQuery, syncSearch]);
+
+  const handleFindNext = useCallback(() => {
+    if (!findQuery) return;
+    syncSearch(findQuery, caseSensitive, activeMatchIndex + 1, true);
+  }, [findQuery, caseSensitive, activeMatchIndex, syncSearch]);
+
+  const handleFindPrev = useCallback(() => {
+    if (!findQuery) return;
+    syncSearch(findQuery, caseSensitive, activeMatchIndex - 1, true);
+  }, [findQuery, caseSensitive, activeMatchIndex, syncSearch]);
+
+  const handleReplaceCurrent = useCallback(() => {
+    if (!findQuery) return;
+    if (isRawMode) {
+      if (rawEditorRef.current) {
+        const res = rawEditorRef.current.replaceCurrent(replaceText);
+        setMatchCount(res.total);
+        setActiveMatchIndex(res.activeIndex);
+      }
+      return;
+    }
+
+    if (editorRef.current && !editorRef.current.isDestroyed) {
+      const view = editorRef.current.view;
+      const st = searchPluginKey.getState(view.state);
+      if (!st || st.matches.length === 0) return;
+      const m = st.matches[st.activeIndex];
+      const tr = view.state.tr.insertText(replaceText, m.from, m.to);
+      view.dispatch(tr);
+      const after = searchPluginKey.getState(view.state);
+      setMatchCount(after?.matches.length ?? 0);
+      setActiveMatchIndex(after?.activeIndex ?? 0);
+      if (after && after.matches.length > 0) {
+        scrollActiveSearchMatchIntoView(editorRef.current);
+      }
+    }
+  }, [findQuery, isRawMode, replaceText]);
+
+  const handleReplaceAll = useCallback(() => {
+    if (!findQuery) return;
+    if (isRawMode) {
+      if (rawEditorRef.current) {
+        rawEditorRef.current.replaceAll(replaceText);
+        setMatchCount(0);
+        setActiveMatchIndex(0);
+      }
+      return;
+    }
+
+    if (editorRef.current && !editorRef.current.isDestroyed) {
+      const view = editorRef.current.view;
+      const st = searchPluginKey.getState(view.state);
+      if (!st || st.matches.length === 0) return;
+      const tr = view.state.tr;
+      // Replace in reverse order so earlier offsets stay valid
+      for (let i = st.matches.length - 1; i >= 0; i--) {
+        const m = st.matches[i];
+        tr.insertText(replaceText, m.from, m.to);
+      }
+      view.dispatch(tr);
+      const after = searchPluginKey.getState(view.state);
+      setMatchCount(after?.matches.length ?? 0);
+      setActiveMatchIndex(after?.activeIndex ?? 0);
+    }
+  }, [findQuery, isRawMode, replaceText]);
+
+  // Handle Ctrl+S, Ctrl+K, Ctrl+F (Find), and Ctrl+H (Find & Replace)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        openFindBar(false);
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        openFindBar(true);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
         triggerSave();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -554,7 +762,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [triggerSave, handleOpenLinkModal]);
+  }, [triggerSave, handleOpenLinkModal, openFindBar]);
 
   const handleRawValueChange = useCallback(
     (newText: string) => {
@@ -594,186 +802,362 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
   if (!editor && !isRawMode) return null;
 
+  const isWideToolbar = toolbarWidth >= 860;
+  const isCompactToolbar = toolbarWidth < 620;
+
   return (
     <div className="flex flex-col h-full bg-workspace-bg">
-      {/* Top Header & Toolbar */}
-      <div className="flex flex-wrap items-center justify-between px-3 py-1.5 border-b border-workspace-border bg-workspace-surface/50 text-xs text-workspace-muted gap-2 select-none">
-        {/* Left: File info */}
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-zinc-300 font-medium">{filePath}</span>
+      {/* Top Header & Toolbar — strictly single row, never wraps */}
+      <div
+        ref={toolbarRef}
+        className="h-10 shrink-0 flex flex-nowrap items-center justify-between px-3 border-b border-workspace-border bg-workspace-surface/50 text-xs text-workspace-muted gap-2 select-none"
+      >
+        {/* Left: File info (truncates cleanly on narrow windows) */}
+        <div className="flex items-center gap-1.5 min-w-0 shrink">
+          <span className="font-mono text-zinc-300 font-medium truncate" title={filePath}>
+            {filePath}
+          </span>
           {isDirty && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-400 font-medium">
-              Unsaved
+            <span
+              className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-400 font-medium shrink-0"
+              title="Unsaved changes"
+            >
+              {isCompactToolbar ? '•' : 'Unsaved'}
             </span>
           )}
         </div>
 
-        {/* Center: Formatting Toolbar (WYSIWYG Mode only) */}
+        {/* Center: Formatting Toolbar (WYSIWYG Mode only, adapts smoothly via ResizeObserver) */}
         {!isRawMode && editor && (
-          <div className="flex items-center gap-0.5 bg-workspace-bg/80 border border-workspace-border rounded-lg p-0.5">
-            <button
-              onClick={() => editor.chain().focus().toggleBold().run()}
-              title="Bold (Ctrl+B)"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('bold') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <Bold className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => editor.chain().focus().toggleItalic().run()}
-              title="Italic (Ctrl+I)"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('italic') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <Italic className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => editor.chain().focus().toggleStrike().run()}
-              title="Strikethrough"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('strike') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <Strikethrough className="w-3.5 h-3.5" />
-            </button>
+          <div className="flex items-center gap-0.5 bg-workspace-bg/80 border border-workspace-border rounded-lg p-0.5 shrink-0">
+            {!isCompactToolbar ? (
+              <>
+                <button
+                  onClick={() => editor.chain().focus().toggleBold().run()}
+                  title="Bold (Ctrl+B)"
+                  className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                    editor.isActive('bold') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                  }`}
+                >
+                  <Bold className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => editor.chain().focus().toggleItalic().run()}
+                  title="Italic (Ctrl+I)"
+                  className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                    editor.isActive('italic') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                  }`}
+                >
+                  <Italic className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => editor.chain().focus().toggleStrike().run()}
+                  title="Strikethrough"
+                  className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                    editor.isActive('strike') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                  }`}
+                >
+                  <Strikethrough className="w-3.5 h-3.5" />
+                </button>
 
-            <div className="w-[1px] h-3.5 bg-workspace-border mx-1" />
+                <div className="w-[1px] h-3.5 bg-workspace-border mx-0.5" />
 
-            <button
-              onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-              title="Heading 1 (#)"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('heading', { level: 1 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <Heading1 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-              title="Heading 2 (##)"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('heading', { level: 2 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <Heading2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-              title="Heading 3 (###)"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('heading', { level: 3 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <Heading3 className="w-3.5 h-3.5" />
-            </button>
+                <button
+                  onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+                  title="Heading 1 (#)"
+                  className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                    editor.isActive('heading', { level: 1 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                  }`}
+                >
+                  <Heading1 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+                  title="Heading 2 (##)"
+                  className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                    editor.isActive('heading', { level: 2 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                  }`}
+                >
+                  <Heading2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+                  title="Heading 3 (###)"
+                  className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                    editor.isActive('heading', { level: 3 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                  }`}
+                >
+                  <Heading3 className="w-3.5 h-3.5" />
+                </button>
 
-            <div className="w-[1px] h-3.5 bg-workspace-border mx-1" />
+                <div className="w-[1px] h-3.5 bg-workspace-border mx-0.5" />
 
-            <button
-              onClick={() => editor.chain().focus().toggleBulletList().run()}
-              title="Bullet List (-)"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('bulletList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => editor.chain().focus().toggleOrderedList().run()}
-              title="Numbered List (1.)"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('orderedList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <ListOrdered className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => editor.chain().focus().toggleTaskList().run()}
-              title="Checklist (- [ ])"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('taskList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <CheckSquare className="w-3.5 h-3.5" />
-            </button>
+                <button
+                  onClick={() => editor.chain().focus().toggleBulletList().run()}
+                  title="Bullet List (-)"
+                  className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                    editor.isActive('bulletList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => editor.chain().focus().toggleOrderedList().run()}
+                  title="Numbered List (1.)"
+                  className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                    editor.isActive('orderedList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                  }`}
+                >
+                  <ListOrdered className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => editor.chain().focus().toggleTaskList().run()}
+                  title="Checklist (- [ ])"
+                  className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                    editor.isActive('taskList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                  }`}
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                </button>
 
-            <div className="w-[1px] h-3.5 bg-workspace-border mx-1" />
+                {isWideToolbar && (
+                  <>
+                    <div className="w-[1px] h-3.5 bg-workspace-border mx-0.5" />
 
-            <button
-              onClick={() => editor.chain().focus().toggleBlockquote().run()}
-              title="Quote (>)"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('blockquote') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <Quote className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => editor.chain().focus().toggleCodeBlock().run()}
-              title="Code Block (```)"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('codeBlock') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <Code className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() =>
-                editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-              }
-              title="Insert Table"
-              className="p-1 rounded hover:bg-workspace-surface hover:text-white text-zinc-400 transition-colors"
-            >
-              <TableIcon className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={handleOpenLinkModal}
-              title="Insert Note Link (@ or Ctrl+K)"
-              className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
-                editor.isActive('link') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
-              }`}
-            >
-              <Link2 className="w-3.5 h-3.5" />
-            </button>
+                    <button
+                      onClick={() => editor.chain().focus().toggleBlockquote().run()}
+                      title="Quote (>)"
+                      className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                        editor.isActive('blockquote') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                      }`}
+                    >
+                      <Quote className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => editor.chain().focus().toggleCodeBlock().run()}
+                      title="Code Block (```)"
+                      className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                        editor.isActive('codeBlock') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                      }`}
+                    >
+                      <Code className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() =>
+                        editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+                      }
+                      title="Insert Table"
+                      className="p-1 rounded hover:bg-workspace-surface hover:text-white text-zinc-400 transition-colors"
+                    >
+                      <TableIcon className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={handleOpenLinkModal}
+                      title="Insert Note Link (@ or Ctrl+K)"
+                      className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
+                        editor.isActive('link') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
+                      }`}
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                    </button>
 
-            <div className="w-[1px] h-3.5 bg-workspace-border mx-1" />
+                    <div className="w-[1px] h-3.5 bg-workspace-border mx-0.5" />
 
-            <button
-              onClick={() => editor.chain().focus().undo().run()}
-              title="Undo (Ctrl+Z)"
-              className="p-1 rounded hover:bg-workspace-surface text-zinc-400 hover:text-white transition-colors"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => editor.chain().focus().redo().run()}
-              title="Redo (Ctrl+Y)"
-              className="p-1 rounded hover:bg-workspace-surface text-zinc-400 hover:text-white transition-colors"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
+                    <button
+                      onClick={() => editor.chain().focus().undo().run()}
+                      title="Undo (Ctrl+Z)"
+                      className="p-1 rounded hover:bg-workspace-surface text-zinc-400 hover:text-white transition-colors"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => editor.chain().focus().redo().run()}
+                      title="Redo (Ctrl+Y)"
+                      className="p-1 rounded hover:bg-workspace-surface text-zinc-400 hover:text-white transition-colors"
+                    >
+                      <Redo2 className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+              </>
+            ) : null}
+
+            {/* Overflow / Format Dropdown for Medium & Narrow Windows */}
+            {!isWideToolbar && (
+              <div ref={overflowMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsOverflowOpen((o) => !o)}
+                  title={isCompactToolbar ? 'Formatting Options' : 'More Formatting Options'}
+                  className={`flex items-center gap-1 px-1.5 py-1 rounded hover:bg-workspace-surface transition-colors ${
+                    isOverflowOpen ? 'bg-workspace-surface text-blue-400' : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  {isCompactToolbar ? (
+                    <>
+                      <Type className="w-3.5 h-3.5" />
+                      <ChevronDown className="w-3 h-3 text-zinc-400" />
+                    </>
+                  ) : (
+                    <MoreHorizontal className="w-3.5 h-3.5" />
+                  )}
+                </button>
+
+                {isOverflowOpen && (
+                  <div className="absolute right-0 top-full mt-1.5 w-52 bg-zinc-900 border border-zinc-700/90 rounded-lg shadow-2xl py-1 z-40 text-xs">
+                    {isCompactToolbar && (
+                      <>
+                        <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                          Text &amp; Headings
+                        </div>
+                        <div className="flex items-center gap-0.5 px-2 pb-1.5 border-b border-zinc-800">
+                          <button
+                            onClick={() => { editor.chain().focus().toggleBold().run(); setIsOverflowOpen(false); }}
+                            title="Bold (Ctrl+B)"
+                            className={`p-1.5 rounded hover:bg-zinc-800 ${editor.isActive('bold') ? 'text-blue-400 bg-zinc-800' : 'text-zinc-300'}`}
+                          >
+                            <Bold className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => { editor.chain().focus().toggleItalic().run(); setIsOverflowOpen(false); }}
+                            title="Italic (Ctrl+I)"
+                            className={`p-1.5 rounded hover:bg-zinc-800 ${editor.isActive('italic') ? 'text-blue-400 bg-zinc-800' : 'text-zinc-300'}`}
+                          >
+                            <Italic className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => { editor.chain().focus().toggleStrike().run(); setIsOverflowOpen(false); }}
+                            title="Strikethrough"
+                            className={`p-1.5 rounded hover:bg-zinc-800 ${editor.isActive('strike') ? 'text-blue-400 bg-zinc-800' : 'text-zinc-300'}`}
+                          >
+                            <Strikethrough className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => { editor.chain().focus().toggleHeading({ level: 1 }).run(); setIsOverflowOpen(false); }}
+                            title="Heading 1"
+                            className={`p-1.5 rounded hover:bg-zinc-800 ${editor.isActive('heading', { level: 1 }) ? 'text-blue-400 bg-zinc-800' : 'text-zinc-300'}`}
+                          >
+                            <Heading1 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => { editor.chain().focus().toggleHeading({ level: 2 }).run(); setIsOverflowOpen(false); }}
+                            title="Heading 2"
+                            className={`p-1.5 rounded hover:bg-zinc-800 ${editor.isActive('heading', { level: 2 }) ? 'text-blue-400 bg-zinc-800' : 'text-zinc-300'}`}
+                          >
+                            <Heading2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() => { editor.chain().focus().toggleHeading({ level: 3 }).run(); setIsOverflowOpen(false); }}
+                            title="Heading 3"
+                            className={`p-1.5 rounded hover:bg-zinc-800 ${editor.isActive('heading', { level: 3 }) ? 'text-blue-400 bg-zinc-800' : 'text-zinc-300'}`}
+                          >
+                            <Heading3 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                          Lists
+                        </div>
+                        <button
+                          onClick={() => { editor.chain().focus().toggleBulletList().run(); setIsOverflowOpen(false); }}
+                          className="w-full px-3 py-1.5 flex items-center gap-2 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                        >
+                          <List className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Bullet List</span>
+                        </button>
+                        <button
+                          onClick={() => { editor.chain().focus().toggleOrderedList().run(); setIsOverflowOpen(false); }}
+                          className="w-full px-3 py-1.5 flex items-center gap-2 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                        >
+                          <ListOrdered className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Numbered List</span>
+                        </button>
+                        <button
+                          onClick={() => { editor.chain().focus().toggleTaskList().run(); setIsOverflowOpen(false); }}
+                          className="w-full px-3 py-1.5 flex items-center gap-2 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                        >
+                          <CheckSquare className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Checklist</span>
+                        </button>
+                        <div className="my-1 border-t border-zinc-800" />
+                      </>
+                    )}
+
+                    <button
+                      onClick={() => { editor.chain().focus().toggleBlockquote().run(); setIsOverflowOpen(false); }}
+                      className="w-full px-3 py-1.5 flex items-center gap-2 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                    >
+                      <Quote className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Quote</span>
+                    </button>
+                    <button
+                      onClick={() => { editor.chain().focus().toggleCodeBlock().run(); setIsOverflowOpen(false); }}
+                      className="w-full px-3 py-1.5 flex items-center gap-2 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                    >
+                      <Code className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Code Block</span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+                        setIsOverflowOpen(false);
+                      }}
+                      className="w-full px-3 py-1.5 flex items-center gap-2 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                    >
+                      <TableIcon className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Insert Table</span>
+                    </button>
+                    <button
+                      onClick={() => { handleOpenLinkModal(); setIsOverflowOpen(false); }}
+                      className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Link2 className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>Insert Note Link</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-500">Ctrl+K</span>
+                    </button>
+                    <div className="my-1 border-t border-zinc-800" />
+                    <button
+                      onClick={() => { editor.chain().focus().undo().run(); setIsOverflowOpen(false); }}
+                      className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Undo2 className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>Undo</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-500">Ctrl+Z</span>
+                    </button>
+                    <button
+                      onClick={() => { editor.chain().focus().redo().run(); setIsOverflowOpen(false); }}
+                      className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Redo2 className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>Redo</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-500">Ctrl+Y</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Right: Actions & Mode Toggle */}
-        <div className="flex items-center gap-2">
-          {/* Ask AI Trigger */}
+        {/* Right: Actions & Mode Toggle (shrinks to icons on narrow windows) */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Find in File Trigger */}
           <button
-            onClick={() => {
-              let selection = '';
-              if (!isRawMode && editor) {
-                const { from, to } = editor.state.selection;
-                selection = editor.state.doc.textBetween(from, to, ' ');
-              }
-              onOpenAgent(selection);
-            }}
-            title="Ask Claude / Antigravity"
-            className="flex items-center gap-1 px-2 py-1 rounded bg-purple-600/20 text-purple-300 hover:bg-purple-600/30 transition-colors"
+            onClick={() => openFindBar(false)}
+            title="Find in File (Ctrl+F) / Replace (Ctrl+H)"
+            className={`p-1.5 rounded transition-colors ${
+              isFindOpen
+                ? 'bg-blue-600/20 text-blue-400'
+                : 'text-zinc-400 hover:text-zinc-100 hover:bg-workspace-border'
+            }`}
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Ask AI</span>
+            <Search className="w-3.5 h-3.5" />
           </button>
 
           {/* Add Properties if none exist */}
@@ -783,8 +1167,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
               title="Add YAML Properties / Frontmatter"
               className="flex items-center gap-1 px-2 py-1 rounded bg-zinc-800/80 hover:bg-zinc-800 text-zinc-300 hover:text-blue-400 border border-zinc-700/60 transition-colors"
             >
-              <SlidersHorizontal className="w-3 h-3 text-blue-400" />
-              <span className="hidden sm:inline text-[11px] font-medium">+ Properties</span>
+              <SlidersHorizontal className="w-3 h-3 text-blue-400 shrink-0" />
+              {isWideToolbar && <span className="text-[11px] font-medium">+ Properties</span>}
             </button>
           )}
 
@@ -792,14 +1176,14 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           <button
             onClick={() => triggerSave()}
             title={autoSave ? 'Auto-Save is active (Ctrl+S to save immediately)' : 'Save file (Ctrl+S)'}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded transition-colors ${
+            className={`flex items-center gap-1 px-2 py-1 rounded transition-colors ${
               isDirty
                 ? 'bg-blue-600 text-white hover:bg-blue-500'
                 : 'hover:bg-workspace-border text-zinc-400'
             }`}
           >
-            <Save className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{isDirty ? 'Save' : 'Saved'}</span>
+            <Save className="w-3.5 h-3.5 shrink-0" />
+            {isWideToolbar && <span>{isDirty ? 'Save' : 'Saved'}</span>}
           </button>
 
           {/* Toggle WYSIWYG vs Raw Source Markdown */}
@@ -812,16 +1196,37 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                 : 'bg-workspace-surface hover:bg-workspace-border text-zinc-300'
             }`}
           >
-            {isRawMode ? <Eye className="w-3.5 h-3.5" /> : <FileCode2 className="w-3.5 h-3.5" />}
-            <span className="hidden md:inline font-mono text-[11px]">
-              {isRawMode ? 'WYSIWYG' : 'Raw Markdown'}
-            </span>
+            {isRawMode ? <Eye className="w-3.5 h-3.5 shrink-0" /> : <FileCode2 className="w-3.5 h-3.5 shrink-0" />}
+            {isWideToolbar && (
+              <span className="font-mono text-[11px]">
+                {isRawMode ? 'WYSIWYG' : 'Raw Markdown'}
+              </span>
+            )}
           </button>
         </div>
       </div>
 
-      {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto">
+      {/* Main Content Area (relative for floating Find & Replace bar) */}
+      <div className="relative flex-1 overflow-y-auto">
+        <FindReplaceBar
+          isOpen={isFindOpen}
+          showReplace={showReplace}
+          query={findQuery}
+          replaceText={replaceText}
+          caseSensitive={caseSensitive}
+          matchCount={matchCount}
+          activeMatchIndex={activeMatchIndex}
+          focusTrigger={findFocusTrigger}
+          onQueryChange={handleFindQueryChange}
+          onReplaceTextChange={setReplaceText}
+          onToggleReplace={() => setShowReplace((s) => !s)}
+          onToggleCaseSensitive={handleToggleCaseSensitive}
+          onNext={handleFindNext}
+          onPrev={handleFindPrev}
+          onReplaceCurrent={handleReplaceCurrent}
+          onReplaceAll={handleReplaceAll}
+          onClose={handleCloseFind}
+        />
         {isRawMode ? (
           <div className="h-full p-4">
             <RawMarkdownEditor

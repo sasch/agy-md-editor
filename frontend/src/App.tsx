@@ -26,7 +26,6 @@ import { WysiwygEditor } from './components/Editor/WysiwygEditor';
 import { QuickOpenModal } from './components/Search/QuickOpenModal';
 import { GlobalSearchPanel } from './components/Search/GlobalSearchPanel';
 import { GitSidebar } from './components/Git/GitSidebar';
-import { AgentDrawer } from './components/Agent/AgentDrawer';
 import { WorkspaceModal } from './components/Sidebar/WorkspaceModal';
 import { MenuBar } from './components/Menu/MenuBar';
 import { SettingsModal, EditorSettings, loadSettings } from './components/Modals/SettingsModal';
@@ -39,7 +38,6 @@ import {
   ChevronDown,
   Search,
   GitBranch,
-  Sparkles,
   Plus,
   FileText,
 } from 'lucide-react';
@@ -55,8 +53,6 @@ export function App() {
   const [isAboutModal, setIsAboutModal] = useState(false);
   const [isVersionHistoryModal, setIsVersionHistoryModal] = useState(false);
   const [editorSettings, setEditorSettings] = useState<EditorSettings>(loadSettings);
-  const [isAgentDrawer, setIsAgentDrawer] = useState(false);
-  const [agentSelectedText, setAgentSelectedText] = useState('');
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -491,17 +487,17 @@ export function App() {
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
 
-  // Dynamic Window Title with Version v0.4.3
+  // Dynamic Window Title with Version v0.4.4
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = serverInfo?.workspace
       ? serverInfo.workspace.split('/').pop() || serverInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.4.3';
+    let title = 'AGY Markdown Editor v0.4.4';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.4.3 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.4.4 — ${activeName} (${wsName})`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.4.3 — ${wsName}`;
+      title = `AGY Markdown Editor v0.4.4 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, serverInfo?.workspace]);
@@ -576,7 +572,7 @@ export function App() {
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />
             <span>AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.4.3
+              v0.4.4
             </span>
           </div>
 
@@ -689,20 +685,6 @@ export function App() {
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-orange-500" />
             )}
           </button>
-
-          <div className="mt-auto">
-            <button
-              onClick={() => setIsAgentDrawer(!isAgentDrawer)}
-              title="Toggle Claude / Antigravity Agent Drawer"
-              className={`p-2 rounded-lg transition-colors ${
-                isAgentDrawer
-                  ? 'bg-purple-600/30 text-purple-300'
-                  : 'text-zinc-400 hover:text-purple-300 hover:bg-workspace-surface'
-              }`}
-            >
-              <Sparkles className="w-5 h-5" />
-            </button>
-          </div>
         </nav>
 
         {/* Dynamic Sidebar Panel */}
@@ -772,10 +754,6 @@ export function App() {
                 onOpenFile={handleOpenFile}
                 onContentChange={handleContentChange}
                 onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
-                onOpenAgent={(sel) => {
-                  setAgentSelectedText(sel || '');
-                  setIsAgentDrawer(true);
-                }}
               />
             </div>
           ) : (
@@ -801,20 +779,6 @@ export function App() {
             </div>
           )}
         </div>
-
-        {/* Right Agent Drawer */}
-        <AgentDrawer
-          isOpen={isAgentDrawer}
-          onClose={() => setIsAgentDrawer(false)}
-          activeFilePath={activeTab?.path}
-          selectedText={agentSelectedText}
-          onInsertText={(text) => {
-            if (activeTab) {
-              const updated = activeTab.content + '\n\n' + text;
-              handleContentChange(updated);
-            }
-          }}
-        />
       </div>
 
       {/* Modals */}

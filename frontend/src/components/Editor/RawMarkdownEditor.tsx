@@ -1,5 +1,5 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
-import { EditorState } from '@codemirror/state';
+import { EditorState, StateEffect, StateField } from '@codemirror/state';
 import {
   EditorView,
   keymap,
@@ -16,10 +16,112 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 import { uploadImage } from '../../utils/api';
 
+export interface RawSearchResult {
+  total: number;
+  activeIndex: number;
+}
+
 export interface RawMarkdownEditorHandle {
   insertText: (text: string) => void;
   focus: () => void;
+  getSelectedText: () => string;
+  setSearch: (query: string, caseSensitive: boolean, activeIndex: number) => RawSearchResult;
+  replaceCurrent: (replaceText: string) => RawSearchResult;
+  replaceAll: (replaceText: string) => number;
 }
+
+interface RawSearchState {
+  query: string;
+  caseSensitive: boolean;
+  activeIndex: number;
+  matches: Array<{ from: number; to: number }>;
+  decorations: DecorationSet;
+}
+
+const setRawSearchEffect = StateEffect.define<{
+  query: string;
+  caseSensitive: boolean;
+  activeIndex: number;
+}>();
+
+const searchMatchMark = Decoration.mark({ class: 'cm-search-match' });
+const searchActiveMatchMark = Decoration.mark({ class: 'cm-search-match-active' });
+
+function computeRawSearchState(
+  docText: string,
+  query: string,
+  caseSensitive: boolean,
+  requestedIndex: number
+): RawSearchState {
+  if (!query) {
+    return {
+      query: '',
+      caseSensitive,
+      activeIndex: 0,
+      matches: [],
+      decorations: Decoration.none,
+    };
+  }
+
+  const matches: Array<{ from: number; to: number }> = [];
+  const haystack = caseSensitive ? docText : docText.toLowerCase();
+  const needle = caseSensitive ? query : query.toLowerCase();
+
+  let idx = haystack.indexOf(needle);
+  while (idx !== -1) {
+    matches.push({ from: idx, to: idx + query.length });
+    idx = haystack.indexOf(needle, idx + Math.max(1, needle.length));
+  }
+
+  const activeIndex =
+    matches.length > 0 ? ((requestedIndex % matches.length) + matches.length) % matches.length : 0;
+
+  const ranges = matches.map((m, i) =>
+    (i === activeIndex ? searchActiveMatchMark : searchMatchMark).range(m.from, m.to)
+  );
+
+  return {
+    query,
+    caseSensitive,
+    activeIndex,
+    matches,
+    decorations: Decoration.set(ranges, true),
+  };
+}
+
+const rawSearchField = StateField.define<RawSearchState>({
+  create() {
+    return {
+      query: '',
+      caseSensitive: false,
+      activeIndex: 0,
+      matches: [],
+      decorations: Decoration.none,
+    };
+  },
+  update(prev, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setRawSearchEffect)) {
+        return computeRawSearchState(
+          tr.newDoc.toString(),
+          effect.value.query,
+          effect.value.caseSensitive,
+          effect.value.activeIndex
+        );
+      }
+    }
+    if (tr.docChanged && prev.query) {
+      return computeRawSearchState(
+        tr.newDoc.toString(),
+        prev.query,
+        prev.caseSensitive,
+        prev.activeIndex
+      );
+    }
+    return prev;
+  },
+  provide: (f) => EditorView.decorations.from(f, (s) => s.decorations),
+});
 
 interface RawMarkdownEditorProps {
   value: string;
@@ -162,6 +264,59 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       focus: () => {
         viewRef.current?.focus();
       },
+      getSelectedText: () => {
+        const view = viewRef.current;
+        if (!view) return '';
+        const { from, to } = view.state.selection.main;
+        return from !== to ? view.state.doc.sliceString(from, to) : '';
+      },
+      setSearch: (query: string, caseSensitive: boolean, activeIndex: number) => {
+        const view = viewRef.current;
+        if (!view) return { total: 0, activeIndex: 0 };
+        view.dispatch({
+          effects: setRawSearchEffect.of({ query, caseSensitive, activeIndex }),
+        });
+        const next = view.state.field(rawSearchField);
+        if (next.matches.length > 0) {
+          const m = next.matches[next.activeIndex];
+          view.dispatch({
+            effects: EditorView.scrollIntoView(m.from, { y: 'center' }),
+          });
+        }
+        return { total: next.matches.length, activeIndex: next.activeIndex };
+      },
+      replaceCurrent: (replaceText: string) => {
+        const view = viewRef.current;
+        if (!view) return { total: 0, activeIndex: 0 };
+        const st = view.state.field(rawSearchField);
+        if (st.matches.length === 0) return { total: 0, activeIndex: 0 };
+        const m = st.matches[st.activeIndex];
+        view.dispatch({
+          changes: { from: m.from, to: m.to, insert: replaceText },
+        });
+        const after = view.state.field(rawSearchField);
+        if (after.matches.length > 0) {
+          const nextMatch = after.matches[after.activeIndex];
+          view.dispatch({
+            effects: EditorView.scrollIntoView(nextMatch.from, { y: 'center' }),
+          });
+        }
+        return { total: after.matches.length, activeIndex: after.activeIndex };
+      },
+      replaceAll: (replaceText: string) => {
+        const view = viewRef.current;
+        if (!view) return 0;
+        const st = view.state.field(rawSearchField);
+        if (st.matches.length === 0) return 0;
+        const count = st.matches.length;
+        const changes = st.matches.map((m) => ({
+          from: m.from,
+          to: m.to,
+          insert: replaceText,
+        }));
+        view.dispatch({ changes });
+        return count;
+      },
     }));
 
     useEffect(() => {
@@ -173,6 +328,7 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
         syntaxHighlighting(agyMarkdownHighlight),
         agyEditorTheme,
         htmlCommentDecorator,
+        rawSearchField,
         keymap.of([
           {
             key: 'Mod-s',

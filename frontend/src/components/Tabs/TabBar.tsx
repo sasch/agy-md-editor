@@ -1,6 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import { TabItem } from '../../types/workspace';
-import { X, FileText, Plus, Copy, File, Folder, ChevronDown } from 'lucide-react';
+import { X, FileText, Plus, Copy, File, Folder } from 'lucide-react';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 
 interface TabBarProps {
@@ -31,21 +31,6 @@ export const TabBar: React.FC<TabBarProps> = ({
     y: number;
     tab: TabItem;
   } | null>(null);
-
-  const [isQuickCopyOpen, setIsQuickCopyOpen] = useState(false);
-  const quickCopyRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (quickCopyRef.current && !quickCopyRef.current.contains(e.target as Node)) {
-        setIsQuickCopyOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const activeTab = tabs.find((t) => t.id === activeTabId);
 
   const handleTabContextMenu = (e: React.MouseEvent, tab: TabItem) => {
     e.preventDefault();
@@ -152,66 +137,6 @@ export const TabBar: React.FC<TabBarProps> = ({
 
       {/* Right Tab Bar Actions */}
       <div className="flex items-center h-full border-l border-workspace-border shrink-0">
-        {/* Quick Copy Dropdown for Active Tab */}
-        {activeTab && (
-          <div ref={quickCopyRef} className="relative h-full">
-            <button
-              onClick={() => setIsQuickCopyOpen(!isQuickCopyOpen)}
-              title="Copy active note path or file name"
-              className="flex items-center gap-1 h-full px-2 text-zinc-400 hover:text-zinc-200 hover:bg-workspace-surface transition-colors border-r border-workspace-border"
-            >
-              <Copy className="w-3.5 h-3.5 text-blue-400" />
-              <ChevronDown className="w-3 h-3" />
-            </button>
-
-            {isQuickCopyOpen && (
-              <div className="absolute right-0 top-full mt-1 w-56 bg-zinc-900 border border-zinc-700/80 rounded-lg shadow-2xl py-1 z-50 animate-in fade-in zoom-in-95 duration-100 text-xs">
-                <div className="px-3 py-1 text-[10px] text-zinc-500 font-medium uppercase tracking-wider border-b border-zinc-800">
-                  Copy Note Info
-                </div>
-                <button
-                  onClick={() => {
-                    setIsQuickCopyOpen(false);
-                    onCopyFileName(activeTab.path);
-                  }}
-                  className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
-                >
-                  <span className="flex items-center gap-2">
-                    <File className="w-3.5 h-3.5 text-blue-400" />
-                    <span>Copy File Name</span>
-                  </span>
-                  <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Alt+N</kbd>
-                </button>
-                <button
-                  onClick={() => {
-                    setIsQuickCopyOpen(false);
-                    onCopyRelativePath(activeTab.path);
-                  }}
-                  className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
-                >
-                  <span className="flex items-center gap-2">
-                    <Folder className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Copy Relative Path</span>
-                  </span>
-                </button>
-                <button
-                  onClick={() => {
-                    setIsQuickCopyOpen(false);
-                    onCopyFullPath(activeTab.path);
-                  }}
-                  className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
-                >
-                  <span className="flex items-center gap-2">
-                    <Copy className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Copy Full Path</span>
-                  </span>
-                  <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Alt+C</kbd>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
         {/* New Tab Button */}
         <button
           onClick={onNewTab}

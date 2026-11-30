@@ -224,6 +224,21 @@
   cursor: context-menu;
 }
 
+/* In-file Find & Replace Match Highlights */
+.search-match,
+.cm-search-match {
+  background-color: rgba(250, 204, 21, 0.28);
+  border-radius: 2px;
+}
+
+.search-match-active,
+.cm-search-match-active {
+  background-color: rgba(249, 115, 22, 0.55);
+  color: #ffffff;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.85);
+}
+
 /* Task lists in TipTap */
 ul[data-type="taskList"] {
   list-style: none;
