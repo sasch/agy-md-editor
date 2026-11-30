@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.4.0)
+# AGY Markdown Editor (v0.4.1)
 
 A fast, lightweight, offline-first desktop Markdown editor designed for speed, distraction-free writing, and seamless pair-programming with AI coding assistants (Google Antigravity, Claude, Aider) on **Linux** and **Windows**.
 
@@ -42,7 +42,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🔤 Simultaneous English + German Spellcheck**:
   - Built-in 100% offline dual-language spell checking (EN + DE simultaneously) with red wavy underlines, right-click suggestions, personal dictionary, and language selector in Settings.
 - **🪟 Dynamic Window Title**:
-  - Live window title displaying: `AGY Markdown Editor v0.4.0 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.4.1 — <Active Note> (<Workspace>)`.
 - **🌿 Built-in Git Source Control**:
   - View unstaged/modified files, stage changes, commit, and push directly from the sidebar.
 
