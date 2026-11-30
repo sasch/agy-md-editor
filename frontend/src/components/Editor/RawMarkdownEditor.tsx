@@ -12,7 +12,14 @@ import {
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import {
+  HighlightStyle,
+  syntaxHighlighting,
+  foldGutter,
+  foldKeymap,
+  foldAll,
+  unfoldAll,
+} from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 import { uploadImage } from '../../utils/api';
 
@@ -28,6 +35,8 @@ export interface RawMarkdownEditorHandle {
   setSearch: (query: string, caseSensitive: boolean, activeIndex: number) => RawSearchResult;
   replaceCurrent: (replaceText: string) => RawSearchResult;
   replaceAll: (replaceText: string) => number;
+  foldAll: () => void;
+  unfoldAll: () => void;
 }
 
 interface RawSearchState {
@@ -317,6 +326,12 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
         view.dispatch({ changes });
         return count;
       },
+      foldAll: () => {
+        if (viewRef.current) foldAll(viewRef.current);
+      },
+      unfoldAll: () => {
+        if (viewRef.current) unfoldAll(viewRef.current);
+      },
     }));
 
     useEffect(() => {
@@ -329,6 +344,10 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
         agyEditorTheme,
         htmlCommentDecorator,
         rawSearchField,
+        foldGutter({
+          openText: '▾',
+          closedText: '▸',
+        }),
         keymap.of([
           {
             key: 'Mod-s',
@@ -337,6 +356,7 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
               return true;
             },
           },
+          ...foldKeymap,
           ...defaultKeymap,
           ...historyKeymap,
         ]),

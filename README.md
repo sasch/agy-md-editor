@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.4.5)
+# AGY Markdown Editor (v0.4.6)
 
 A fast, lightweight, offline-first desktop Markdown editor designed for speed, distraction-free writing, and seamless pair-programming with AI coding assistants (Google Antigravity, Claude, Aider) on **Linux** and **Windows**.
 
@@ -29,9 +29,10 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
     - **Copy Relative Path** (<kbd>Ctrl+Alt+C</kbd>)
     - **Copy Full Path** (<kbd>Ctrl+Alt+Shift+C</kbd>)
 - **🎨 Modern Dual Editor (WYSIWYG & Raw Source)**:
-  - **TipTap WYSIWYG Mode**: Visual formatting, live GitHub Flavored Markdown (GFM) tables, interactive task lists (`- [x]`), inline KaTeX math ($E=mc^2$), and Mermaid diagram rendering.
-  - **CodeMirror 6 Source Mode**: Clean syntax-highlighted raw markdown editor.
-  - **Note Linking & Autocomplete**: Type `@` or press <kbd>Ctrl+K</kbd> to search workspace notes and instantly insert relative markdown links.
+  - **TipTap WYSIWYG Mode**: Visual formatting with Obsidian/One Dark color hierarchy, collapsible headlines/chapters (remembered per file across restarts), live GitHub Flavored Markdown (GFM) tables, nested interactive task lists (`- [x]`), Smart Typography (`-->` → `→`, `=>` → `⇒`, dashes, math & symbols), and lossless HTML comment styling (`<!-- gtid:... -->` as subtle badges).
+  - **CodeMirror 6 Source Mode**: Clean syntax-highlighted raw markdown editor with native fold gutter, `@` linking, and `Ctrl+V` image paste.
+  - **In-File Find & Replace**: Floating VS Code-style bar (`Ctrl+F` / `Ctrl+H`) in both WYSIWYG and Raw modes with live match highlighting and case-sensitive toggle.
+  - **Note Linking & Autocomplete**: Type `@` or press <kbd>Ctrl+K</kbd> to search workspace notes and instantly insert relative markdown links. External URLs open in your OS default browser.
   - **Frontmatter Visual Card**: Clean YAML frontmatter card rendered only when frontmatter is present, with "+ Properties" button to add on demand.
 - **⚡ Universal Search**:
   - **Quick Open (`Ctrl+P`)**: High-speed fuzzy search across all files in your workspace.
@@ -42,7 +43,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🔤 Simultaneous English + German Spellcheck**:
   - Built-in 100% offline dual-language spell checking (EN + DE simultaneously) with red wavy underlines, right-click suggestions, personal dictionary, and language selector in Settings.
 - **🪟 Dynamic Window Title**:
-  - Live window title displaying: `AGY Markdown Editor v0.4.5 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.4.6 — <Active Note> (<Workspace>)`.
 - **🌿 Built-in Git Source Control**:
   - View unstaged/modified files, stage changes, commit, and push directly from the sidebar.
 

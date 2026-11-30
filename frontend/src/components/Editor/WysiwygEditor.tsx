@@ -40,6 +40,8 @@ import {
   Search,
   MoreHorizontal,
   Type,
+  ChevronsDownUp,
+  ChevronsUpDown,
 } from 'lucide-react';
 import { FileNode } from '../../types/workspace';
 import { resolveRelativePath } from '../../utils/path';
@@ -54,6 +56,12 @@ import {
   searchPluginKey,
   scrollActiveSearchMatchIntoView,
 } from './SearchHighlightExtension';
+import {
+  HeadingFoldExtension,
+  foldAllHeadings,
+  unfoldAllHeadings,
+  unfoldHeadingContainingPos,
+} from './HeadingFoldExtension';
 import { FindReplaceBar } from './FindReplaceBar';
 import { RawMarkdownEditor, RawMarkdownEditorHandle } from './RawMarkdownEditor';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
@@ -140,6 +148,15 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const overflowMenuRef = useRef<HTMLDivElement>(null);
   const [toolbarWidth, setToolbarWidth] = useState<number>(1000);
   const [isOverflowOpen, setIsOverflowOpen] = useState(false);
+  const [foldSummary, setFoldSummary] = useState<{ total: number; folded: number }>({
+    total: 0,
+    folded: 0,
+  });
+  const [rawFoldedAll, setRawFoldedAll] = useState(false);
+
+  const foldStorageKey = `agy_folded_headings_${filePath}`;
+  const foldStorageKeyRef = useRef(foldStorageKey);
+  foldStorageKeyRef.current = foldStorageKey;
   const [spellMenu, setSpellMenu] = useState<{
     x: number;
     y: number;
@@ -242,6 +259,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         getEnabled: () => smartTypographyRef.current,
       }),
       SearchHighlightExtension,
+      HeadingFoldExtension.configure({
+        getStorageKey: () => foldStorageKeyRef.current,
+        onFoldStateChange: (summary) => setFoldSummary(summary),
+      }),
       Table.configure({
         resizable: true,
         HTMLAttributes: {
@@ -293,7 +314,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       attributes: {
         spellcheck: 'false',
         class:
-          'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-4 px-6 text-sm leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
+          'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-4 pl-8 pr-6 text-sm leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
       },
       handlePaste: (_view, event) => {
         const items = event.clipboardData?.items;
@@ -619,6 +640,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         setMatchCount(st?.matches.length ?? 0);
         setActiveMatchIndex(st?.activeIndex ?? 0);
         if (scroll && st && st.matches.length > 0) {
+          const activeMatch = st.matches[st.activeIndex];
+          if (activeMatch) {
+            unfoldHeadingContainingPos(editorRef.current, activeMatch.from, foldStorageKeyRef.current);
+          }
           scrollActiveSearchMatchIntoView(editorRef.current);
         }
       }
@@ -1155,6 +1180,45 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
         {/* Right: Actions & Mode Toggle (shrinks to icons on narrow windows) */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {/* Fold / Unfold All Chapters */}
+          {(isRawMode || foldSummary.total > 0) && (
+            <button
+              onClick={() => {
+                if (isRawMode) {
+                  if (rawFoldedAll) {
+                    rawEditorRef.current?.unfoldAll();
+                    setRawFoldedAll(false);
+                  } else {
+                    rawEditorRef.current?.foldAll();
+                    setRawFoldedAll(true);
+                  }
+                } else if (editor) {
+                  if (foldSummary.folded > 0) {
+                    unfoldAllHeadings(editor, foldStorageKey);
+                  } else {
+                    foldAllHeadings(editor, foldStorageKey);
+                  }
+                }
+              }}
+              title={
+                (isRawMode ? rawFoldedAll : foldSummary.folded > 0)
+                  ? 'Expand All Chapters'
+                  : 'Collapse All Chapters'
+              }
+              className={`p-1.5 rounded transition-colors ${
+                (isRawMode ? rawFoldedAll : foldSummary.folded > 0)
+                  ? 'bg-blue-600/20 text-blue-400'
+                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-workspace-border'
+              }`}
+            >
+              {(isRawMode ? rawFoldedAll : foldSummary.folded > 0) ? (
+                <ChevronsUpDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronsDownUp className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+
           {/* Find in File Trigger */}
           <button
             onClick={() => openFindBar(false)}
