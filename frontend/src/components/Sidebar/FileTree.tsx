@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { FileNode } from '../../types/workspace';
 import {
   Folder,
@@ -22,6 +22,7 @@ import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 
 interface FileTreeProps {
   root: FileNode | null;
+  workspaceRoot?: string;
   activeFilePath?: string;
   onOpenFile: (path: string) => void;
   onCreateFile: (parentPath: string, isDir: boolean) => void;
@@ -218,6 +219,7 @@ const getAllFolderPaths = (node: FileNode | null): string[] => {
 
 export const FileTree: React.FC<FileTreeProps> = ({
   root,
+  workspaceRoot,
   activeFilePath,
   onOpenFile,
   onCreateFile,
@@ -234,8 +236,53 @@ export const FileTree: React.FC<FileTreeProps> = ({
     node: FileNode;
   } | null>(null);
 
-  // Folders collapsed by user; by default empty Set means all folders are expanded
-  const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(new Set());
+  const storageKey = useMemo(() => {
+    const ws = workspaceRoot || root?.path || 'default';
+    return `agy_collapsed_folders_${ws}`;
+  }, [workspaceRoot, root?.path]);
+
+  // Load persisted collapsed paths from localStorage; default empty means all folders expanded
+  const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(() => {
+    try {
+      const ws = workspaceRoot || root?.path || 'default';
+      const saved = localStorage.getItem(`agy_collapsed_folders_${ws}`);
+      if (saved) {
+        const arr = JSON.parse(saved);
+        if (Array.isArray(arr)) return new Set<string>(arr);
+      }
+    } catch (e) {
+      console.warn('Failed to load collapsed folders', e);
+    }
+    return new Set<string>();
+  });
+
+  // Reload persisted state when workspace changes
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        const arr = JSON.parse(saved);
+        if (Array.isArray(arr)) {
+          setCollapsedPaths(new Set<string>(arr));
+          return;
+        }
+      }
+      setCollapsedPaths(new Set<string>());
+    } catch (e) {
+      console.warn('Failed to reload collapsed folders on workspace change', e);
+    }
+  }, [storageKey]);
+
+  const persistCollapsedPaths = useCallback(
+    (paths: Set<string>) => {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(Array.from(paths)));
+      } catch (e) {
+        console.warn('Failed to save collapsed folders to localStorage', e);
+      }
+    },
+    [storageKey]
+  );
 
   const handleToggleFolder = (path: string) => {
     setCollapsedPaths((prev) => {
@@ -245,17 +292,22 @@ export const FileTree: React.FC<FileTreeProps> = ({
       } else {
         next.add(path);
       }
+      persistCollapsedPaths(next);
       return next;
     });
   };
 
   const handleCollapseAll = () => {
     const all = getAllFolderPaths(root);
-    setCollapsedPaths(new Set(all));
+    const next = new Set(all);
+    setCollapsedPaths(next);
+    persistCollapsedPaths(next);
   };
 
   const handleExpandAll = () => {
-    setCollapsedPaths(new Set());
+    const next = new Set<string>();
+    setCollapsedPaths(next);
+    persistCollapsedPaths(next);
   };
 
   const handleNodeContextMenu = (e: React.MouseEvent, node: FileNode) => {

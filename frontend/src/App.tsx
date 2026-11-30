@@ -669,6 +669,7 @@ export function App() {
           <div className="w-64 h-full shrink-0">
             <FileTree
               root={tree}
+              workspaceRoot={serverInfo?.workspace}
               activeFilePath={activeTab?.path}
               onOpenFile={handleOpenFile}
               onCreateFile={handleCreateFile}
