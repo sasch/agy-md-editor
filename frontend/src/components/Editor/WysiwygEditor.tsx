@@ -43,7 +43,7 @@ import {
 } from 'lucide-react';
 import { FileNode } from '../../types/workspace';
 import { resolveRelativePath } from '../../utils/path';
-import { uploadImage } from '../../utils/api';
+import { uploadImage, openURL } from '../../utils/api';
 import { spellchecker, SpellcheckMode } from '../../utils/spellchecker';
 import { HtmlComment } from './HtmlCommentExtension';
 import { preprocessMarkdown, cleanMarkdownOutput } from '../../utils/markdownClean';
@@ -230,6 +230,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       }),
       Markdown.configure({
         html: true,
+        linkify: true,
         transformPastedText: true,
         transformCopiedText: true,
       }),
@@ -271,8 +272,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       }),
       Link.configure({
         openOnClick: false,
+        autolink: true,
         HTMLAttributes: {
-          class: 'text-blue-400 underline cursor-pointer hover:text-blue-300',
+          class: 'text-sky-400 underline cursor-pointer hover:text-sky-300',
         },
       }),
       Placeholder.configure({
@@ -341,8 +343,14 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           const href = anchor.getAttribute('href');
           if (href) {
             event.preventDefault();
-            if (href.startsWith('http://') || href.startsWith('https://')) {
-              window.open(href, '_blank', 'noopener,noreferrer');
+            if (
+              href.startsWith('http://') ||
+              href.startsWith('https://') ||
+              href.startsWith('mailto:')
+            ) {
+              openURL(href);
+            } else if (href.startsWith('www.')) {
+              openURL(`https://${href}`);
             } else if (onOpenFileRef.current) {
               const resolved = resolveRelativePath(filePathRef.current, href);
               onOpenFileRef.current(resolved);
