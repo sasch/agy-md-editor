@@ -1,0 +1,124 @@
+import * as App from '../../wailsjs/go/main/App';
+import * as runtime from '../../wailsjs/runtime/runtime';
+import { FileNode, GitStatus, SearchResult, ServerInfo } from '../types/workspace';
+
+export async function fetchServerInfo(): Promise<ServerInfo> {
+  try {
+    const info = await App.GetWorkspaceInfo();
+    return {
+      workspace: info.root || 'Workspace',
+      port: 0,
+      token: '',
+    };
+  } catch (err) {
+    return {
+      workspace: 'Workspace',
+      port: 0,
+      token: '',
+    };
+  }
+}
+
+export async function fetchWorkspaceTree(): Promise<FileNode> {
+  const tree = await App.GetTree();
+  return tree as unknown as FileNode;
+}
+
+export async function readFile(path: string): Promise<string> {
+  return App.ReadFile(path);
+}
+
+export async function saveFile(path: string, content: string): Promise<void> {
+  return App.SaveFile(path, content);
+}
+
+export async function createFile(path: string, isDir: boolean): Promise<void> {
+  return App.CreateItem(path, isDir);
+}
+
+export async function renameFile(oldPath: string, newPath: string): Promise<void> {
+  return App.RenameItem(oldPath, newPath);
+}
+
+export async function deleteFile(path: string): Promise<void> {
+  return App.DeleteItem(path);
+}
+
+export async function selectWorkspaceDialog(): Promise<string> {
+  return App.SelectWorkspaceDialog();
+}
+
+export async function switchWorkspace(path: string): Promise<string> {
+  await App.SwitchWorkspace(path);
+  const info = await App.GetWorkspaceInfo();
+  return info.root || path;
+}
+
+export async function fetchRecentWorkspaces(): Promise<string[]> {
+  return App.GetRecentWorkspaces();
+}
+
+export async function searchFiles(query: string): Promise<SearchResult[]> {
+  const res = await App.Search(query);
+  return res as unknown as SearchResult[];
+}
+
+export const searchWorkspace = searchFiles;
+
+export async function uploadImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const base64Data = (reader.result as string).split(',')[1] || '';
+        const path = await App.UploadImage(file.name, base64Data);
+        resolve(path);
+      } catch (err) {
+        reject(err);
+      }
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function executeAgent(req: {
+  prompt: string;
+  filePath?: string;
+  selection?: string;
+  target?: string;
+}): Promise<string> {
+  return App.ExecuteAgent(req.prompt, req.filePath || '', req.selection || '', req.target || 'claude');
+}
+
+export async function fetchGitStatus(): Promise<GitStatus> {
+  const status = await App.GetGitStatus();
+  return status as unknown as GitStatus;
+}
+
+export async function gitCommit(message: string): Promise<void> {
+  return App.GitCommit(message);
+}
+
+export async function gitPush(): Promise<void> {
+  return App.GitPush();
+}
+
+export async function gitPull(): Promise<void> {
+  return App.GitPull();
+}
+
+// Real-time filesystem events emitted from Go watcher
+export function onFileChanged(callback: (path: string) => void): () => void {
+  runtime.EventsOn('file_changed', (path: string) => callback(path));
+  return () => {
+    runtime.EventsOff('file_changed');
+  };
+}
+
+export function onTreeChanged(callback: () => void): () => void {
+  runtime.EventsOn('tree_changed', () => callback());
+  return () => {
+    runtime.EventsOff('tree_changed');
+  };
+}

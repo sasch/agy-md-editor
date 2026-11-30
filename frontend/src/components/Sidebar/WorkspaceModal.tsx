@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { fetchRecentWorkspaces, switchWorkspace } from '../../utils/api';
-import { FolderOpen, X, Clock, ArrowRight, AlertCircle, Check } from 'lucide-react';
+import { fetchRecentWorkspaces, switchWorkspace, selectWorkspaceDialog } from '../../utils/api';
+import { FolderOpen, X, Clock, ArrowRight, AlertCircle, Check, FolderSearch } from 'lucide-react';
 
 interface WorkspaceModalProps {
   isOpen: boolean;
@@ -49,6 +49,18 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
     }
   };
 
+  const handleBrowse = async () => {
+    try {
+      const selected = await selectWorkspaceDialog();
+      if (selected) {
+        setPathInput(selected);
+        await handleOpen(selected);
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to open directory dialog');
+    }
+  };
+
   return (
     <div
       onClick={onClose}
@@ -64,7 +76,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
             <FolderOpen className="w-4 h-4 text-blue-400" />
             <span>Open Workspace / Folder</span>
           </div>
-          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-300 p-1">
+          <button onClick={onClose} className="text-zinc-500 hover:text-zinc-300 p-1 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -97,9 +109,18 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
               className="flex-1 bg-workspace-bg border border-workspace-border rounded-lg px-3 py-2 text-xs text-workspace-text focus:outline-none focus:border-blue-500 font-mono"
             />
             <button
+              type="button"
+              onClick={handleBrowse}
+              title="Open System Folder Chooser Window"
+              className="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 border border-zinc-700 cursor-pointer"
+            >
+              <FolderSearch className="w-3.5 h-3.5 text-blue-400" />
+              <span>Browse Window...</span>
+            </button>
+            <button
               type="submit"
               disabled={loading || !pathInput.trim()}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0"
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
             >
               <span>Open</span>
               <ArrowRight className="w-3.5 h-3.5" />

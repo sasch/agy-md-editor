@@ -9,8 +9,8 @@ import {
   deleteFile,
   fetchGitStatus,
   fetchServerInfo,
-  setAuthToken,
-  syncOfflineChanges,
+  onFileChanged,
+  onTreeChanged,
 } from './utils/api';
 import { TabBar } from './components/Tabs/TabBar';
 import { FileTree } from './components/Sidebar/FileTree';
@@ -19,7 +19,6 @@ import { QuickOpenModal } from './components/Search/QuickOpenModal';
 import { GlobalSearchPanel } from './components/Search/GlobalSearchPanel';
 import { GitSidebar } from './components/Git/GitSidebar';
 import { AgentDrawer } from './components/Agent/AgentDrawer';
-import { QRCodeModal } from './components/Pairing/QRCodeModal';
 import { WorkspaceModal } from './components/Sidebar/WorkspaceModal';
 import {
   Folder,
@@ -28,10 +27,8 @@ import {
   Search,
   GitBranch,
   Sparkles,
-  Smartphone,
   Plus,
   FileText,
-  WifiOff,
 } from 'lucide-react';
 
 export function App() {
@@ -41,12 +38,10 @@ export function App() {
   const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | null>('explorer');
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isWorkspaceModal, setIsWorkspaceModal] = useState(false);
-  const [isQRModal, setIsQRModal] = useState(false);
   const [isAgentDrawer, setIsAgentDrawer] = useState(false);
   const [agentSelectedText, setAgentSelectedText] = useState('');
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [autoSave, setAutoSave] = useState<boolean>(() => {
     const saved = localStorage.getItem('agy_autosave');
     return saved !== null ? saved === 'true' : true;
@@ -59,15 +54,6 @@ export function App() {
       return next;
     });
   };
-
-  // Check URL token for mobile pairing
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('token');
-    if (token) {
-      setAuthToken(token);
-    }
-  }, []);
 
   const [restoredWorkspace, setRestoredWorkspace] = useState<string | null>(null);
 
@@ -161,77 +147,35 @@ export function App() {
     );
   }, [tabs, activeTabId, serverInfo?.workspace, restoredWorkspace]);
 
-  // Online / Offline listener with auto-sync
+  // Real-time filesystem events from native Wails backend watcher
   useEffect(() => {
-    const handleOnline = async () => {
-      setIsOnline(true);
-      const count = await syncOfflineChanges();
-      if (count > 0) {
-        loadWorkspace();
-      }
-    };
-    const handleOffline = () => setIsOnline(false);
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, [loadWorkspace]);
-
-  // WebSocket for real-time live sync with Go daemon & Claude CLI
-  useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
-    let ws: WebSocket | null = null;
-    let reconnectTimeout: any = null;
-
-    function connect() {
-      ws = new WebSocket(wsUrl);
-
-      ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-          if (msg.type === 'file_changed') {
-            // Live-sync file if open in tab
-            const changedPath = msg.path;
-            setTabs((prevTabs) =>
-              prevTabs.map((t) => {
-                if (t.path === changedPath && !t.isDirty) {
-                  // Reload updated content from disk
-                  readFile(changedPath).then((content) => {
-                    setTabs((currentTabs) =>
-                      currentTabs.map((ct) =>
-                        ct.path === changedPath && !ct.isDirty
-                          ? { ...ct, content, originalContent: content }
-                          : ct
-                      )
-                    );
-                  });
-                }
-                return t;
-              })
-            );
-          } else if (msg.type === 'tree_changed') {
-            fetchWorkspaceTree().then(setTree).catch(console.error);
-            fetchGitStatus().then(setGitStatus).catch(console.error);
+    const unsubFile = onFileChanged((changedPath) => {
+      setTabs((prevTabs) =>
+        prevTabs.map((t) => {
+          if (t.path === changedPath && !t.isDirty) {
+            readFile(changedPath).then((content) => {
+              setTabs((currentTabs) =>
+                currentTabs.map((ct) =>
+                  ct.path === changedPath && !ct.isDirty
+                    ? { ...ct, content, originalContent: content }
+                    : ct
+                )
+              );
+            });
           }
-        } catch (e) {
-          console.error('WS parse error', e);
-        }
-      };
+          return t;
+        })
+      );
+    });
 
-      ws.onclose = () => {
-        reconnectTimeout = setTimeout(connect, 3000);
-      };
-    }
-
-    connect();
+    const unsubTree = onTreeChanged(() => {
+      fetchWorkspaceTree().then(setTree).catch(console.error);
+      fetchGitStatus().then(setGitStatus).catch(console.error);
+    });
 
     return () => {
-      if (ws) ws.close();
-      if (reconnectTimeout) clearTimeout(reconnectTimeout);
+      unsubFile();
+      unsubTree();
     };
   }, []);
 
@@ -461,16 +405,6 @@ export function App() {
 
         {/* Global Quick Actions */}
         <div className="flex items-center gap-1.5">
-          {!isOnline && (
-            <div
-              title="You are in offline mode. Changes are saved locally on your device and will auto-sync when reconnected to your workspace."
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 text-xs font-medium"
-            >
-              <WifiOff className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Offline</span>
-            </div>
-          )}
-
           <button
             onClick={toggleAutoSave}
             title={autoSave ? 'Auto-Save is ON (saves automatically when tab loses focus)' : 'Auto-Save is OFF'}
@@ -495,15 +429,6 @@ export function App() {
             <kbd className="hidden md:inline px-1 py-0.2 rounded bg-zinc-800 text-[10px] text-zinc-400 border border-zinc-700">
               Ctrl+P
             </kbd>
-          </button>
-
-          <button
-            onClick={() => setIsQRModal(true)}
-            title="Pair Android Device"
-            className="flex items-center gap-1 px-2 py-1 rounded bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30 text-xs transition-colors"
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Mobile</span>
           </button>
         </div>
       </header>
@@ -671,12 +596,6 @@ export function App() {
         onClose={() => setIsQuickOpen(false)}
         root={tree}
         onOpenFile={handleOpenFile}
-      />
-
-      <QRCodeModal
-        isOpen={isQRModal}
-        onClose={() => setIsQRModal(false)}
-        serverInfo={serverInfo}
       />
 
       <WorkspaceModal

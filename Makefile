@@ -1,28 +1,17 @@
-.PHONY: all dev build-frontend build-backend build run clean release
+.PHONY: all dev build build-linux build-windows run
 
 all: build
 
 dev:
-	cd web && npm run dev
+	wails dev
 
-build-frontend:
-	cd web && npm run build
+build-linux:
+	wails build -tags webkit2_41
 
-build-backend:
-	mkdir -p bin
-	cd server && go build -o ../bin/agy-md-editor main.go
+build-windows:
+	wails build -platform windows/amd64
 
-build: build-frontend build-backend
+build: build-linux
 
-run: build
-	./bin/agy-md-editor .
-
-release: build-frontend
-	mkdir -p bin
-	# Build Linux 64-bit binary
-	cd server && GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o ../bin/agy-md-editor-linux-amd64 main.go
-	# Build Windows 64-bit executable
-	cd server && GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o ../bin/agy-md-editor-windows-amd64.exe main.go
-
-clean:
-	rm -rf bin/ server/dist/ web/dist/
+run: build-linux
+	./build/bin/agy-md-editor

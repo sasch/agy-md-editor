@@ -1,0 +1,322 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/sasch/agy-md-editor/internal/config"
+	"github.com/sasch/agy-md-editor/internal/git"
+	"github.com/sasch/agy-md-editor/internal/search"
+	"github.com/sasch/agy-md-editor/internal/watcher"
+	"github.com/sasch/agy-md-editor/internal/workspace"
+	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+// App struct manages the core desktop application lifecycle and backend API
+type App struct {
+	ctx       context.Context
+	mu        sync.RWMutex
+	ws        *workspace.Workspace
+	wt        *watcher.Watcher
+	gm        *git.Manager
+	appConfig *config.AppConfig
+}
+
+// NewApp creates a new App application struct
+func NewApp() *App {
+	return &App{}
+}
+
+// startup is called when the app starts. The context is saved
+// so we can call the runtime methods.
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+
+	cfg, _ := config.LoadConfig()
+	a.appConfig = cfg
+
+	// Initial workspace: CLI arg > LastWorkspace > current working dir
+	workspacePath := ""
+	for _, arg := range os.Args[1:] {
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		if fi, err := os.Stat(arg); err == nil {
+			if fi.IsDir() {
+				workspacePath = arg
+				break
+			} else {
+				workspacePath = filepath.Dir(arg)
+				break
+			}
+		}
+	}
+
+	if workspacePath == "" {
+		if cfg != nil && cfg.LastWorkspace != "" {
+			if fi, err := os.Stat(cfg.LastWorkspace); err == nil && fi.IsDir() {
+				workspacePath = cfg.LastWorkspace
+			}
+		}
+		if workspacePath == "" {
+			workspacePath = "."
+		}
+	}
+
+	ws, err := workspace.New(workspacePath)
+	if err != nil {
+		log.Printf("Error initializing workspace at %s: %v", workspacePath, err)
+		ws, _ = workspace.New(".")
+	}
+	a.ws = ws
+	a.gm = git.New(ws)
+
+	// Persist last opened workspace
+	if a.appConfig != nil {
+		_ = a.appConfig.SetLastWorkspace(ws.Root)
+	}
+
+	// Start filesystem watcher
+	wt, err := watcher.New(ws)
+	if err != nil {
+		log.Printf("Warning: failed to start filesystem watcher: %v", err)
+	} else {
+		a.wt = wt
+		go a.watchEvents()
+	}
+}
+
+func (a *App) watchEvents() {
+	if a.wt == nil {
+		return
+	}
+	for evt := range a.wt.Events() {
+		if a.ctx == nil {
+			continue
+		}
+		if evt.Type == watcher.FileChanged {
+			wailsRuntime.EventsEmit(a.ctx, "file_changed", evt.Path)
+		} else if evt.Type == watcher.TreeChanged {
+			wailsRuntime.EventsEmit(a.ctx, "tree_changed")
+		}
+	}
+}
+
+// GetWorkspaceInfo returns metadata about the currently opened workspace
+func (a *App) GetWorkspaceInfo() map[string]string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return map[string]string{
+		"root": a.ws.Root,
+		"name": filepath.Base(a.ws.Root),
+	}
+}
+
+// GetTree returns the recursive FileNode hierarchy
+func (a *App) GetTree() (*workspace.FileNode, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.ws.BuildTree()
+}
+
+// ReadFile returns the text content of a file
+func (a *App) ReadFile(path string) (string, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.ws.ReadFile(path)
+}
+
+// SaveFile writes content to a file inside the workspace
+func (a *App) SaveFile(path string, content string) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.ws.WriteFile(path, content)
+}
+
+// CreateItem creates a new file or directory inside the workspace
+func (a *App) CreateItem(path string, isDir bool) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.ws.CreateItem(path, isDir)
+}
+
+// RenameItem renames a file or directory inside the workspace
+func (a *App) RenameItem(oldPath string, newPath string) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.ws.RenameItem(oldPath, newPath)
+}
+
+// DeleteItem moves a file or directory to system trash
+func (a *App) DeleteItem(path string) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.ws.DeleteItem(path)
+}
+
+// SelectWorkspaceDialog opens the native OS directory chooser window
+func (a *App) SelectWorkspaceDialog() (string, error) {
+	a.mu.RLock()
+	defaultDir := a.ws.Root
+	a.mu.RUnlock()
+
+	dir, err := wailsRuntime.OpenDirectoryDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+		Title:            "Select Workspace Folder",
+		DefaultDirectory: defaultDir,
+	})
+	if err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// SwitchWorkspace switches the active workspace and re-initializes watcher & git
+func (a *App) SwitchWorkspace(targetPath string) (*workspace.FileNode, error) {
+	cleanPath := strings.TrimSpace(targetPath)
+	if strings.HasPrefix(cleanPath, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			cleanPath = filepath.Join(home, cleanPath[2:])
+		}
+	}
+
+	absPath, err := filepath.Abs(cleanPath)
+	if err != nil {
+		return nil, fmt.Errorf("invalid path: %w", err)
+	}
+
+	fi, err := os.Stat(absPath)
+	if err != nil || !fi.IsDir() {
+		return nil, fmt.Errorf("directory does not exist: %s", absPath)
+	}
+
+	newWs, err := workspace.New(absPath)
+	if err != nil {
+		return nil, err
+	}
+
+	newWatcher, err := watcher.New(newWs)
+	if err != nil {
+		log.Printf("Warning: failed to start watcher on %s: %v", absPath, err)
+	}
+
+	newGit := git.New(newWs)
+
+	a.mu.Lock()
+	if a.wt != nil {
+		_ = a.wt.Close()
+	}
+	a.ws = newWs
+	a.wt = newWatcher
+	a.gm = newGit
+	if a.appConfig != nil {
+		_ = a.appConfig.SetLastWorkspace(absPath)
+	}
+	a.mu.Unlock()
+
+	if newWatcher != nil {
+		go a.watchEvents()
+	}
+
+	wailsRuntime.EventsEmit(a.ctx, "tree_changed")
+
+	return newWs.BuildTree()
+}
+
+// GetRecentWorkspaces returns previously opened workspaces
+func (a *App) GetRecentWorkspaces() []string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.appConfig != nil {
+		return a.appConfig.RecentWorkspaces
+	}
+	return []string{}
+}
+
+// Search scans text files in the workspace for query string
+func (a *App) Search(query string) ([]search.SearchResult, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return search.SearchContent(a.ws, query)
+}
+
+// GetGitStatus returns git repository status for active workspace
+func (a *App) GetGitStatus() (*git.GitStatus, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.gm == nil {
+		return &git.GitStatus{IsRepo: false}, nil
+	}
+	return a.gm.Status()
+}
+
+// GitCommit creates a commit with the staged changes
+func (a *App) GitCommit(message string) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.gm == nil {
+		return fmt.Errorf("git not initialized")
+	}
+	return a.gm.Commit(message)
+}
+
+// GitPush pushes committed changes to remote
+func (a *App) GitPush() error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.gm == nil {
+		return fmt.Errorf("git not initialized")
+	}
+	return a.gm.Push()
+}
+
+// GitPull pulls changes from remote
+func (a *App) GitPull() error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.gm == nil {
+		return fmt.Errorf("git not initialized")
+	}
+	return a.gm.Pull()
+}
+
+// UploadImage saves a base64 encoded image to the assets folder
+func (a *App) UploadImage(filename string, base64Data string) (string, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	data, err := base64.StdEncoding.DecodeString(base64Data)
+	if err != nil {
+		return "", fmt.Errorf("failed to decode base64 image: %w", err)
+	}
+	return a.ws.SaveImage(filename, bytes.NewReader(data))
+}
+
+// ExecuteAgent invokes local AI agent CLI or simulation
+func (a *App) ExecuteAgent(prompt, filePath, selection, target string) (string, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+
+	fullPrompt := prompt
+	if selection != "" {
+		fullPrompt = fmt.Sprintf("Context from %s:\n```\n%s\n```\n\nTask: %s", filePath, selection, prompt)
+	}
+
+	if claudePath, err := exec.LookPath("claude"); err == nil && target == "claude" {
+		cmd := exec.Command(claudePath, "-p", fullPrompt)
+		cmd.Dir = a.ws.Root
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Sprintf("Claude CLI returned error: %v\n%s", err, string(out)), nil
+		}
+		return string(out), nil
+	}
+
+	return fmt.Sprintf("Simulated AI response for note '%s':\n\nPrompt: %s\n\n(Tip: When 'claude' CLI is installed in PATH, this drawer directly streams live Claude CLI completions into your note!)", filePath, prompt), nil
+}
