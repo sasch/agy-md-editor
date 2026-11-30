@@ -42,6 +42,18 @@ export function GitPush() {
   return window['go']['main']['App']['GitPush']();
 }
 
+export function OpenFileDialog(arg1) {
+  return window['go']['main']['App']['OpenFileDialog'](arg1);
+}
+
+export function OpenURL(arg1) {
+  return window['go']['main']['App']['OpenURL'](arg1);
+}
+
+export function QuitApp() {
+  return window['go']['main']['App']['QuitApp']();
+}
+
 export function ReadFile(arg1) {
   return window['go']['main']['App']['ReadFile'](arg1);
 }
@@ -54,12 +66,24 @@ export function SaveFile(arg1, arg2) {
   return window['go']['main']['App']['SaveFile'](arg1, arg2);
 }
 
+export function SaveFileAs(arg1, arg2) {
+  return window['go']['main']['App']['SaveFileAs'](arg1, arg2);
+}
+
+export function SaveFileDialog(arg1, arg2) {
+  return window['go']['main']['App']['SaveFileDialog'](arg1, arg2);
+}
+
 export function Search(arg1) {
   return window['go']['main']['App']['Search'](arg1);
 }
 
 export function SelectWorkspaceDialog() {
   return window['go']['main']['App']['SelectWorkspaceDialog']();
+}
+
+export function SetWindowTitle(arg1) {
+  return window['go']['main']['App']['SetWindowTitle'](arg1);
 }
 
 export function SwitchWorkspace(arg1) {

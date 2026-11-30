@@ -24,15 +24,27 @@ export function GitPull():Promise<void>;
 
 export function GitPush():Promise<void>;
 
+export function OpenFileDialog(arg1:string):Promise<string>;
+
+export function OpenURL(arg1:string):Promise<void>;
+
+export function QuitApp():Promise<void>;
+
 export function ReadFile(arg1:string):Promise<string>;
 
 export function RenameItem(arg1:string,arg2:string):Promise<void>;
 
 export function SaveFile(arg1:string,arg2:string):Promise<void>;
 
+export function SaveFileAs(arg1:string,arg2:string):Promise<void>;
+
+export function SaveFileDialog(arg1:string,arg2:string):Promise<string>;
+
 export function Search(arg1:string):Promise<Array<search.SearchResult>>;
 
 export function SelectWorkspaceDialog():Promise<string>;
+
+export function SetWindowTitle(arg1:string):Promise<void>;
 
 export function SwitchWorkspace(arg1:string):Promise<workspace.FileNode>;
 

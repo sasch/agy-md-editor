@@ -44,6 +44,37 @@ export async function deleteFile(path: string): Promise<void> {
   return App.DeleteItem(path);
 }
 
+export async function openFileDialog(title?: string): Promise<string> {
+  return App.OpenFileDialog(title || '');
+}
+
+export async function saveFileDialog(title?: string, defaultFilename?: string): Promise<string> {
+  return App.SaveFileDialog(title || '', defaultFilename || '');
+}
+
+export async function saveFileAs(path: string, content: string): Promise<void> {
+  return App.SaveFileAs(path, content);
+}
+
+export async function setWindowTitle(title: string): Promise<void> {
+  return App.SetWindowTitle(title);
+}
+
+export async function openURL(url: string): Promise<void> {
+  return App.OpenURL(url);
+}
+
+export async function quitApp(): Promise<void> {
+  return App.QuitApp();
+}
+
+export function onMenuAction(action: string, callback: () => void): () => void {
+  runtime.EventsOn(`menu:${action}`, callback);
+  return () => {
+    runtime.EventsOff(`menu:${action}`);
+  };
+}
+
 export async function selectWorkspaceDialog(): Promise<string> {
   return App.SelectWorkspaceDialog();
 }

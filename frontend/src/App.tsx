@@ -11,6 +11,13 @@ import {
   fetchServerInfo,
   onFileChanged,
   onTreeChanged,
+  openFileDialog,
+  saveFileDialog,
+  saveFileAs,
+  setWindowTitle,
+  openURL,
+  quitApp,
+  onMenuAction,
 } from './utils/api';
 import { TabBar } from './components/Tabs/TabBar';
 import { FileTree } from './components/Sidebar/FileTree';
@@ -20,6 +27,10 @@ import { GlobalSearchPanel } from './components/Search/GlobalSearchPanel';
 import { GitSidebar } from './components/Git/GitSidebar';
 import { AgentDrawer } from './components/Agent/AgentDrawer';
 import { WorkspaceModal } from './components/Sidebar/WorkspaceModal';
+import { MenuBar } from './components/Menu/MenuBar';
+import { SettingsModal, EditorSettings, loadSettings } from './components/Modals/SettingsModal';
+import { AboutModal } from './components/Modals/AboutModal';
+import { VersionHistoryModal } from './components/Modals/VersionHistoryModal';
 import {
   Folder,
   FolderOpen,
@@ -38,6 +49,10 @@ export function App() {
   const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | null>('explorer');
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isWorkspaceModal, setIsWorkspaceModal] = useState(false);
+  const [isSettingsModal, setIsSettingsModal] = useState(false);
+  const [isAboutModal, setIsAboutModal] = useState(false);
+  const [isVersionHistoryModal, setIsVersionHistoryModal] = useState(false);
+  const [editorSettings, setEditorSettings] = useState<EditorSettings>(loadSettings);
   const [isAgentDrawer, setIsAgentDrawer] = useState(false);
   const [agentSelectedText, setAgentSelectedText] = useState('');
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
@@ -351,10 +366,89 @@ export function App() {
     }
   };
 
+  // Open file via native OS dialog
+  const handleNativeOpenFile = useCallback(async () => {
+    try {
+      const selectedPath = await openFileDialog('Open Markdown File');
+      if (selectedPath) {
+        const wsRoot = serverInfo?.workspace || '';
+        let tabPath = selectedPath;
+        if (wsRoot && selectedPath.startsWith(wsRoot)) {
+          tabPath = selectedPath.slice(wsRoot.length).replace(/^[/\\]+/, '');
+        }
+        handleOpenFile(tabPath);
+      }
+    } catch (err) {
+      console.error('Failed to open file dialog', err);
+    }
+  }, [serverInfo?.workspace, handleOpenFile]);
+
+  // Save As via native OS dialog
+  const handleSaveAs = useCallback(async () => {
+    const currentTab = tabs.find((t) => t.id === activeTabId);
+    if (!currentTab) return;
+    try {
+      const defaultName = currentTab.name || 'note.md';
+      const destPath = await saveFileDialog('Save Note As', defaultName);
+      if (destPath) {
+        await saveFileAs(destPath, currentTab.content);
+        await loadWorkspace();
+        const wsRoot = serverInfo?.workspace || '';
+        let tabPath = destPath;
+        if (wsRoot && destPath.startsWith(wsRoot)) {
+          tabPath = destPath.slice(wsRoot.length).replace(/^[/\\]+/, '');
+        }
+        handleOpenFile(tabPath);
+      }
+    } catch (err) {
+      console.error('Failed to save file as', err);
+    }
+  }, [activeTabId, tabs, serverInfo?.workspace, loadWorkspace, handleOpenFile]);
+
+  const activeTab = tabs.find((t) => t.id === activeTabId);
+
+  // Dynamic Window Title with Version v0.2.0
+  useEffect(() => {
+    const activeName = activeTab ? activeTab.name : '';
+    const wsName = serverInfo?.workspace
+      ? serverInfo.workspace.split('/').pop() || serverInfo.workspace
+      : '';
+    let title = 'AGY Markdown Editor v0.2.0';
+    if (activeName && wsName) {
+      title = `AGY Markdown Editor v0.2.0 — ${activeName} (${wsName})`;
+    } else if (wsName) {
+      title = `AGY Markdown Editor v0.2.0 — ${wsName}`;
+    }
+    setWindowTitle(title);
+  }, [activeTab?.name, serverInfo?.workspace]);
+
+  // Listen to native desktop OS menu events
+  useEffect(() => {
+    const unsubs = [
+      onMenuAction('open_file', handleNativeOpenFile),
+      onMenuAction('quick_open', () => setIsQuickOpen(true)),
+      onMenuAction('save', () => handleSaveFile()),
+      onMenuAction('save_as', handleSaveAs),
+      onMenuAction('open_workspace', () => setIsWorkspaceModal(true)),
+      onMenuAction('settings', () => setIsSettingsModal(true)),
+      onMenuAction('about', () => setIsAboutModal(true)),
+      onMenuAction('version_history', () => setIsVersionHistoryModal(true)),
+    ];
+    return () => {
+      unsubs.forEach((unsub) => unsub());
+    };
+  }, [handleNativeOpenFile, handleSaveFile, handleSaveAs]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSaveAs();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault();
+        handleSaveFile();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
         e.preventDefault();
         setIsQuickOpen(true);
       } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
@@ -362,7 +456,10 @@ export function App() {
         setActiveSidebar((prev) => (prev === 'search' ? null : 'search'));
       } else if ((e.ctrlKey || e.metaKey) && e.key === 'o') {
         e.preventDefault();
-        setIsWorkspaceModal(true);
+        handleNativeOpenFile();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+        e.preventDefault();
+        setIsSettingsModal(true);
       } else if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
         e.preventDefault();
         handleNewTab();
@@ -374,9 +471,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTabId, tabs]);
-
-  const activeTab = tabs.find((t) => t.id === activeTabId);
+  }, [activeTabId, tabs, handleSaveFile, handleSaveAs, handleNativeOpenFile]);
 
   return (
     <div className="flex flex-col h-full bg-workspace-bg text-workspace-text select-none">
@@ -386,11 +481,32 @@ export function App() {
           <div className="flex items-center gap-1.5 font-semibold text-xs tracking-wider text-workspace-text">
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />
             <span>AGY MD EDITOR</span>
+            <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
+              v0.2.0
+            </span>
           </div>
-          <span className="text-zinc-600">/</span>
+
+          <span className="text-zinc-600">|</span>
+
+          {/* Menu Bar (File, Settings, Help) */}
+          <MenuBar
+            onOpenFile={handleNativeOpenFile}
+            onQuickOpen={() => setIsQuickOpen(true)}
+            onSave={() => handleSaveFile()}
+            onSaveAs={handleSaveAs}
+            onOpenWorkspace={() => setIsWorkspaceModal(true)}
+            onExit={quitApp}
+            onOpenSettings={() => setIsSettingsModal(true)}
+            onOpenAbout={() => setIsAboutModal(true)}
+            onOpenVersionHistory={() => setIsVersionHistoryModal(true)}
+            onOpenGitHubIssues={() => openURL('https://github.com/sasch/agy-md-editor/issues')}
+          />
+
+          <span className="text-zinc-600">|</span>
+
           <button
             onClick={() => setIsWorkspaceModal(true)}
-            title="Switch Workspace Folder (Ctrl+O)"
+            title="Switch Workspace Folder"
             className="group flex items-center gap-1.5 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-300 font-mono truncate max-w-sm border border-transparent hover:border-zinc-700 transition-colors cursor-pointer"
           >
             <FolderOpen className="w-3.5 h-3.5 text-blue-400 shrink-0" />
@@ -534,7 +650,7 @@ export function App() {
 
           {/* Active Tab View */}
           {activeTab ? (
-            <div className="flex-1 min-h-0">
+            <div className="flex-1 min-h-0" style={{ fontSize: `${editorSettings.fontSize}px` }}>
               <WysiwygEditor
                 key={activeTab.id}
                 content={activeTab.content}
@@ -607,6 +723,25 @@ export function App() {
           setActiveTabId(null);
           loadWorkspace();
         }}
+      />
+
+      <SettingsModal
+        isOpen={isSettingsModal}
+        onClose={() => setIsSettingsModal(false)}
+        onSettingsChanged={(newSettings) => {
+          setEditorSettings(newSettings);
+          setAutoSave(newSettings.autoSave);
+        }}
+      />
+
+      <AboutModal
+        isOpen={isAboutModal}
+        onClose={() => setIsAboutModal(false)}
+      />
+
+      <VersionHistoryModal
+        isOpen={isVersionHistoryModal}
+        onClose={() => setIsVersionHistoryModal(false)}
       />
     </div>
   );

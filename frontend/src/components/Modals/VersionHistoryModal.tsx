@@ -1,0 +1,120 @@
+import React from 'react';
+import { X, History, Sparkles, CheckCircle2 } from 'lucide-react';
+
+interface VersionHistoryModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({ isOpen, onClose }) => {
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in duration-100">
+      <div className="bg-zinc-900 border border-zinc-700 w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800 bg-zinc-950/60">
+          <div className="flex items-center gap-2.5 text-zinc-100 font-semibold text-sm">
+            <History className="w-4 h-4 text-purple-400" />
+            <span>Version History & Release Notes</span>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1 rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Changelog Timeline */}
+        <div className="flex-1 p-6 overflow-y-auto space-y-6 text-xs text-zinc-300">
+          {/* v0.2.0 */}
+          <div className="relative pl-6 border-l-2 border-purple-500/50 space-y-2">
+            <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-purple-600 flex items-center justify-center ring-4 ring-zinc-900">
+              <Sparkles className="w-2.5 h-2.5 text-white" />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-white">v0.2.0</h3>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-mono font-medium">
+                Current Release
+              </span>
+            </div>
+            <p className="text-zinc-400 text-[11px]">November 2026</p>
+
+            <ul className="space-y-1.5 pt-1 text-zinc-300">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Pure Standalone Desktop App:</strong> Replaced HTTP server and browser dependence with Wails v2 (WebKitGTK on Linux, WebView2 on Windows) running with 0 network ports.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Application Menu Bar:</strong> File, Settings, and Help dropdown menus with native OS desktop menu integration.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Native OS Dialogs:</strong> Native directory chooser ("Browse Window..."), Open File dialog, and Save As dialog.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Dynamic Versioned Window Title:</strong> Updates to show version, active note, and workspace name.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Full Preferences Modal:</strong> Configurable Auto-Save mode, editor font size, line numbers, and Git settings.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Auto-Save on Blur:</strong> Automatically saves tabs when losing focus with manual toggle switch.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Note Linking:</strong> Quick insert internal note links using <code>@</code> or <kbd>Ctrl+K</kbd>.</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* v0.1.0 */}
+          <div className="relative pl-6 border-l-2 border-zinc-700 space-y-2">
+            <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-zinc-700 ring-4 ring-zinc-900" />
+
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-zinc-300">v0.1.0</h3>
+              <span className="text-zinc-500 text-[10px] font-mono">Initial Prototype</span>
+            </div>
+            <p className="text-zinc-500 text-[11px]">November 2026</p>
+
+            <ul className="space-y-1.5 pt-1 text-zinc-400">
+              <li className="flex items-start gap-2">
+                <span className="text-zinc-500">•</span>
+                <span>WYSIWYG TipTap Markdown editor with YAML frontmatter visual card.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="text-zinc-500">•</span>
+                <span>Workspace file tree with live file-system watcher.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="text-zinc-500">•</span>
+                <span>Quick Open fuzzy file search (<kbd>Ctrl+P</kbd>).</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="text-zinc-500">•</span>
+                <span>Git sidebar with status, commit, push, and pull actions.</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-3.5 bg-zinc-950/60 border-t border-zinc-800 flex justify-end">
+          <button
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition-colors"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

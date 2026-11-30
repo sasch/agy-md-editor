@@ -320,3 +320,94 @@ func (a *App) ExecuteAgent(prompt, filePath, selection, target string) (string, 
 
 	return fmt.Sprintf("Simulated AI response for note '%s':\n\nPrompt: %s\n\n(Tip: When 'claude' CLI is installed in PATH, this drawer directly streams live Claude CLI completions into your note!)", filePath, prompt), nil
 }
+
+// OpenFileDialog prompts the user to select an existing file
+func (a *App) OpenFileDialog(title string) (string, error) {
+	if a.ctx == nil {
+		return "", fmt.Errorf("app context not initialized")
+	}
+	defaultDir := ""
+	if a.ws != nil {
+		defaultDir = a.ws.Root
+	}
+	if title == "" {
+		title = "Open Markdown File"
+	}
+	return wailsRuntime.OpenFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+		Title:            title,
+		DefaultDirectory: defaultDir,
+		Filters: []wailsRuntime.FileFilter{
+			{
+				DisplayName: "Markdown Files (*.md;*.markdown;*.txt)",
+				Pattern:     "*.md;*.markdown;*.txt",
+			},
+			{
+				DisplayName: "All Files (*.*)",
+				Pattern:     "*.*",
+			},
+		},
+	})
+}
+
+// SaveFileDialog prompts the user to pick a location and name to save a file
+func (a *App) SaveFileDialog(title, defaultFilename string) (string, error) {
+	if a.ctx == nil {
+		return "", fmt.Errorf("app context not initialized")
+	}
+	defaultDir := ""
+	if a.ws != nil {
+		defaultDir = a.ws.Root
+	}
+	if title == "" {
+		title = "Save Note As"
+	}
+	return wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:            title,
+		DefaultDirectory: defaultDir,
+		DefaultFilename:  defaultFilename,
+		Filters: []wailsRuntime.FileFilter{
+			{
+				DisplayName: "Markdown Files (*.md)",
+				Pattern:     "*.md",
+			},
+			{
+				DisplayName: "All Files (*.*)",
+				Pattern:     "*.*",
+			},
+		},
+	})
+}
+
+// SaveFileAs writes content to any destination path chosen by the user
+func (a *App) SaveFileAs(targetPath, content string) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+
+	dir := filepath.Dir(targetPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	return os.WriteFile(targetPath, []byte(content), 0644)
+}
+
+// SetWindowTitle dynamically updates the native desktop window title
+func (a *App) SetWindowTitle(title string) {
+	if a.ctx != nil {
+		wailsRuntime.WindowSetTitle(a.ctx, title)
+	}
+}
+
+// OpenURL opens a URL in the user's default browser
+func (a *App) OpenURL(targetURL string) {
+	if a.ctx != nil {
+		wailsRuntime.BrowserOpenURL(a.ctx, targetURL)
+	}
+}
+
+// QuitApp closes the desktop application
+func (a *App) QuitApp() {
+	if a.ctx != nil {
+		wailsRuntime.Quit(a.ctx)
+	}
+}
+

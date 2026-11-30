@@ -1,0 +1,213 @@
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  FileText,
+  Save,
+  Search,
+  Info,
+  History,
+  ExternalLink,
+  LogOut,
+  FolderTree,
+} from 'lucide-react';
+
+interface MenuBarProps {
+  onOpenFile: () => void;
+  onQuickOpen: () => void;
+  onSave: () => void;
+  onSaveAs: () => void;
+  onOpenWorkspace: () => void;
+  onExit: () => void;
+  onOpenSettings: () => void;
+  onOpenAbout: () => void;
+  onOpenVersionHistory: () => void;
+  onOpenGitHubIssues: () => void;
+}
+
+export const MenuBar: React.FC<MenuBarProps> = ({
+  onOpenFile,
+  onQuickOpen,
+  onSave,
+  onSaveAs,
+  onOpenWorkspace,
+  onExit,
+  onOpenSettings,
+  onOpenAbout,
+  onOpenVersionHistory,
+  onOpenGitHubIssues,
+}) => {
+  const [openMenu, setOpenMenu] = useState<'file' | 'settings' | 'help' | null>(null);
+  const menuBarRef = useRef<HTMLDivElement>(null);
+
+  // Close menus on click outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuBarRef.current && !menuBarRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleAction = (action: () => void) => {
+    setOpenMenu(null);
+    action();
+  };
+
+  return (
+    <div ref={menuBarRef} className="relative flex items-center text-xs select-none">
+      {/* File Menu */}
+      <div className="relative">
+        <button
+          onClick={() => setOpenMenu(openMenu === 'file' ? null : 'file')}
+          className={`px-2 py-1 rounded transition-colors ${
+            openMenu === 'file'
+              ? 'bg-zinc-800 text-white'
+              : 'text-zinc-300 hover:text-white hover:bg-zinc-800/60'
+          }`}
+        >
+          File
+        </button>
+
+        {openMenu === 'file' && (
+          <div className="absolute left-0 top-full mt-1 w-64 bg-zinc-900 border border-zinc-700/80 rounded-md shadow-2xl py-1 z-50 animate-in fade-in zoom-in-95 duration-100">
+            <button
+              onClick={() => handleAction(onOpenFile)}
+              className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <FileText className="w-3.5 h-3.5 text-blue-400" />
+                <span>Open File...</span>
+              </span>
+              <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+O</kbd>
+            </button>
+
+            <button
+              onClick={() => handleAction(onQuickOpen)}
+              className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <Search className="w-3.5 h-3.5 text-zinc-400" />
+                <span>Quick Open...</span>
+              </span>
+              <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+P</kbd>
+            </button>
+
+            <div className="my-1 border-t border-zinc-800" />
+
+            <button
+              onClick={() => handleAction(onSave)}
+              className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <Save className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Save</span>
+              </span>
+              <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+S</kbd>
+            </button>
+
+            <button
+              onClick={() => handleAction(onSaveAs)}
+              className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <Save className="w-3.5 h-3.5 text-emerald-500" />
+                <span>Save As...</span>
+              </span>
+              <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Shift+S</kbd>
+            </button>
+
+            <div className="my-1 border-t border-zinc-800" />
+
+            <button
+              onClick={() => handleAction(onOpenWorkspace)}
+              className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <FolderTree className="w-3.5 h-3.5 text-amber-400" />
+                <span>Open Directory / Workspace...</span>
+              </span>
+            </button>
+
+            <div className="my-1 border-t border-zinc-800" />
+
+            <button
+              onClick={() => handleAction(onExit)}
+              className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-red-400 hover:bg-zinc-800 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Exit</span>
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Settings Menu */}
+      <div className="relative">
+        <button
+          onClick={() => handleAction(onOpenSettings)}
+          className={`px-2 py-1 rounded transition-colors ${
+            openMenu === 'settings'
+              ? 'bg-zinc-800 text-white'
+              : 'text-zinc-300 hover:text-white hover:bg-zinc-800/60'
+          }`}
+        >
+          Settings
+        </button>
+      </div>
+
+      {/* Help Menu */}
+      <div className="relative">
+        <button
+          onClick={() => setOpenMenu(openMenu === 'help' ? null : 'help')}
+          className={`px-2 py-1 rounded transition-colors ${
+            openMenu === 'help'
+              ? 'bg-zinc-800 text-white'
+              : 'text-zinc-300 hover:text-white hover:bg-zinc-800/60'
+          }`}
+        >
+          Help
+        </button>
+
+        {openMenu === 'help' && (
+          <div className="absolute left-0 top-full mt-1 w-56 bg-zinc-900 border border-zinc-700/80 rounded-md shadow-2xl py-1 z-50 animate-in fade-in zoom-in-95 duration-100">
+            <button
+              onClick={() => handleAction(onOpenAbout)}
+              className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <Info className="w-3.5 h-3.5 text-blue-400" />
+                <span>About</span>
+              </span>
+            </button>
+
+            <button
+              onClick={() => handleAction(onOpenVersionHistory)}
+              className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <History className="w-3.5 h-3.5 text-purple-400" />
+                <span>Version History</span>
+              </span>
+              <span className="text-[10px] text-zinc-500 font-mono">v0.2.0</span>
+            </button>
+
+            <div className="my-1 border-t border-zinc-800" />
+
+            <button
+              onClick={() => handleAction(onOpenGitHubIssues)}
+              className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+                <span>GitHub Issues</span>
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
