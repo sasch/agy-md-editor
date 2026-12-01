@@ -88,6 +88,31 @@ func (m *Manager) goGitClone(url, targetDir string) error {
 	return nil
 }
 
+func (m *Manager) goGitPull() error {
+	repo, err := gogit.PlainOpen(m.ws.Root)
+	if err != nil {
+		return fmt.Errorf("not a git repository")
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		return err
+	}
+	err = wt.Pull(&gogit.PullOptions{
+		RemoteName: "origin",
+	})
+	if err == gogit.NoErrAlreadyUpToDate {
+		return nil
+	}
+	if err != nil {
+		msg := err.Error()
+		if strings.Contains(strings.ToLower(msg), "authentication required") {
+			return fmt.Errorf("authentication required — without local Git CLI installed, only public HTTPS repositories can be pulled")
+		}
+		return err
+	}
+	return nil
+}
+
 func (m *Manager) goGitSetRemoteURL(url string) error {
 	repo, err := gogit.PlainOpen(m.ws.Root)
 	if err != nil {

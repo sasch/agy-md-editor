@@ -133,17 +133,31 @@ func (a *App) GetTree() (*workspace.FileNode, error) {
 	return a.ws.BuildTree()
 }
 
-// ReadFile returns the text content of a file
+// ReadFile returns the text content of a file (supports workspace-relative and absolute paths)
 func (a *App) ReadFile(path string) (string, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if filepath.IsAbs(path) {
+		data, err := os.ReadFile(filepath.Clean(path))
+		if err != nil {
+			return "", err
+		}
+		return string(data), nil
+	}
 	return a.ws.ReadFile(path)
 }
 
-// SaveFile writes content to a file inside the workspace
+// SaveFile writes content to a file (supports workspace-relative and absolute paths)
 func (a *App) SaveFile(path string, content string) error {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if filepath.IsAbs(path) {
+		clean := filepath.Clean(path)
+		if err := os.MkdirAll(filepath.Dir(clean), 0755); err != nil {
+			return err
+		}
+		return os.WriteFile(clean, []byte(content), 0644)
+	}
 	return a.ws.WriteFile(path, content)
 }
 
@@ -286,11 +300,18 @@ func (a *App) GitPush() error {
 // GitPull pulls changes from remote
 func (a *App) GitPull() error {
 	a.mu.RLock()
-	defer a.mu.RUnlock()
-	if a.gm == nil {
+	gm := a.gm
+	a.mu.RUnlock()
+	if gm == nil {
 		return fmt.Errorf("git not initialized")
 	}
-	return a.gm.Pull()
+	if err := gm.Pull(); err != nil {
+		return err
+	}
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "tree_changed")
+	}
+	return nil
 }
 
 // GitClone clones a repository URL into the open workspace folder or a subfolder

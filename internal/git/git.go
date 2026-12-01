@@ -527,7 +527,7 @@ func (m *Manager) Commit(message string) error {
 		return fmt.Errorf("not a git repository")
 	}
 	if m.findGitBinary() == "" {
-		return fmt.Errorf("Git CLI is not installed — local Git is required to commit, pull, or push")
+		return fmt.Errorf("Git CLI is not installed — local Git is required to commit or push")
 	}
 	if _, err := m.run("add", "-A"); err != nil {
 		return err
@@ -541,7 +541,7 @@ func (m *Manager) Push() error {
 		return fmt.Errorf("not a git repository")
 	}
 	if m.findGitBinary() == "" {
-		return fmt.Errorf("Git CLI is not installed — local Git is required to commit, pull, or push")
+		return fmt.Errorf("Git CLI is not installed — local Git is required to commit or push")
 	}
 	_, err := m.run("push")
 	return err
@@ -552,7 +552,7 @@ func (m *Manager) Pull() error {
 		return fmt.Errorf("not a git repository")
 	}
 	if m.findGitBinary() == "" {
-		return fmt.Errorf("Git CLI is not installed — local Git is required to commit, pull, or push")
+		return m.goGitPull()
 	}
 	_, err := m.run("pull")
 	return err

@@ -1,9 +1,13 @@
 package git
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	gogit "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/sasch/agy-md-editor/internal/workspace"
 )
 
@@ -77,5 +81,68 @@ func TestGoGitFallbackWithoutPATH(t *testing.T) {
 	}
 	if detail.Body == "" {
 		t.Fatalf("expected non-empty commit body")
+	}
+}
+
+func TestGoGitPullWithoutPATH(t *testing.T) {
+	tmp := t.TempDir()
+	originDir := filepath.Join(tmp, "origin")
+	cloneDir := filepath.Join(tmp, "clone")
+
+	// Create an origin repo with an initial commit
+	originRepo, err := gogit.PlainInit(originDir, false)
+	if err != nil {
+		t.Fatalf("init origin: %v", err)
+	}
+	originWT, err := originRepo.Worktree()
+	if err != nil {
+		t.Fatalf("origin worktree: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(originDir, "a.md"), []byte("# Hello\n"), 0644); err != nil {
+		t.Fatalf("write a.md: %v", err)
+	}
+	if _, err := originWT.Add("a.md"); err != nil {
+		t.Fatalf("add a.md: %v", err)
+	}
+	sig := &object.Signature{Name: "Test", Email: "test@example.com", When: time.Now()}
+	if _, err := originWT.Commit("initial", &gogit.CommitOptions{Author: sig}); err != nil {
+		t.Fatalf("commit initial: %v", err)
+	}
+
+	// Clone into cloneDir using pure-Go goGitClone
+	if err := os.MkdirAll(cloneDir, 0755); err != nil {
+		t.Fatalf("mkdir cloneDir: %v", err)
+	}
+	ws, err := workspace.New(cloneDir)
+	if err != nil {
+		t.Fatalf("workspace.New: %v", err)
+	}
+	gm := New(ws)
+	if err := gm.goGitClone(originDir, cloneDir); err != nil {
+		t.Fatalf("goGitClone() failed: %v", err)
+	}
+
+	// Add a second commit to origin
+	if err := os.WriteFile(filepath.Join(originDir, "b.md"), []byte("# Second\n"), 0644); err != nil {
+		t.Fatalf("write b.md: %v", err)
+	}
+	if _, err := originWT.Add("b.md"); err != nil {
+		t.Fatalf("add b.md: %v", err)
+	}
+	if _, err := originWT.Commit("add b.md", &gogit.CommitOptions{Author: sig}); err != nil {
+		t.Fatalf("commit second: %v", err)
+	}
+
+	// Pull using pure-Go goGitPull
+	if err := gm.goGitPull(); err != nil {
+		t.Fatalf("goGitPull() failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(cloneDir, "b.md")); err != nil {
+		t.Fatalf("expected b.md after goGitPull(): %v", err)
+	}
+
+	// Second goGitPull() should succeed cleanly (NoErrAlreadyUpToDate)
+	if err := gm.goGitPull(); err != nil {
+		t.Fatalf("second goGitPull() (already up to date) should not fail: %v", err)
 	}
 }

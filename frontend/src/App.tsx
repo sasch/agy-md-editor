@@ -298,7 +298,7 @@ export function App() {
 
     try {
       const content = await readFile(filePath);
-      const name = filePath.split('/').pop() || filePath;
+      const name = filePath.split(/[/\\]/).pop() || filePath;
       const newTab: TabItem = {
         id: filePath,
         path: filePath,
@@ -500,16 +500,27 @@ export function App() {
     }
   };
 
+  // Normalize a native OS file path relative to the active workspace when inside it
+  const resolveTabPath = (selectedPath: string, wsRoot: string): string => {
+    if (!wsRoot) return selectedPath;
+    const normSel = selectedPath.replace(/\\/g, '/');
+    const normRoot = wsRoot.replace(/\\/g, '/').replace(/\/+$/, '');
+    const isWindows = /^[a-zA-Z]:\//.test(normRoot) || /^[a-zA-Z]:\//.test(normSel);
+    const cmpSel = isWindows ? normSel.toLowerCase() : normSel;
+    const cmpRoot = isWindows ? normRoot.toLowerCase() : normRoot;
+    if (cmpSel.startsWith(cmpRoot + '/')) {
+      return normSel.slice(normRoot.length + 1);
+    }
+    return selectedPath;
+  };
+
   // Open file via native OS dialog
   const handleNativeOpenFile = useCallback(async () => {
     try {
       const selectedPath = await openFileDialog('Open Markdown File');
       if (selectedPath) {
         const wsRoot = serverInfo?.workspace || '';
-        let tabPath = selectedPath;
-        if (wsRoot && selectedPath.startsWith(wsRoot)) {
-          tabPath = selectedPath.slice(wsRoot.length).replace(/^[/\\]+/, '');
-        }
+        const tabPath = resolveTabPath(selectedPath, wsRoot);
         handleOpenFile(tabPath);
       }
     } catch (err) {
@@ -528,10 +539,7 @@ export function App() {
         await saveFileAs(destPath, currentTab.content);
         await loadWorkspace();
         const wsRoot = serverInfo?.workspace || '';
-        let tabPath = destPath;
-        if (wsRoot && destPath.startsWith(wsRoot)) {
-          tabPath = destPath.slice(wsRoot.length).replace(/^[/\\]+/, '');
-        }
+        const tabPath = resolveTabPath(destPath, wsRoot);
         handleOpenFile(tabPath);
       }
     } catch (err) {
@@ -541,17 +549,17 @@ export function App() {
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
 
-  // Dynamic Window Title with Version v0.6.2
+  // Dynamic Window Title with Version v0.6.3
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = serverInfo?.workspace
       ? serverInfo.workspace.split('/').pop() || serverInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.6.2';
+    let title = 'AGY Markdown Editor v0.6.3';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.6.2 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.6.3 — ${activeName} (${wsName})`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.6.2 — ${wsName}`;
+      title = `AGY Markdown Editor v0.6.3 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, serverInfo?.workspace]);
@@ -626,7 +634,7 @@ export function App() {
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />
             <span>AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.6.2
+              v0.6.3
             </span>
           </div>
 
