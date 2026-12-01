@@ -1,6 +1,8 @@
 package updater
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,7 +16,7 @@ import (
 )
 
 const (
-	AppVersion       = "0.6.3"
+	AppVersion       = "0.6.4"
 	GitHubRepo       = "sasch/agy-md-editor"
 	LatestReleaseAPI = "https://api.github.com/repos/" + GitHubRepo + "/releases/latest"
 	AllowedPrefix    = "https://github.com/" + GitHubRepo + "/releases/download/"
@@ -153,6 +155,7 @@ func DownloadAndInstall(downloadURL string, onProgress func(percent int, downloa
 
 	total := resp.ContentLength
 	var downloaded int64
+	hasher := sha256.New()
 	buf := make([]byte, 32*1024)
 	lastPercent := -1
 
@@ -164,6 +167,7 @@ func DownloadAndInstall(downloadURL string, onProgress func(percent int, downloa
 				_ = os.Remove(tmpPath)
 				return "", fmt.Errorf("write error during download: %w", wErr)
 			}
+			_, _ = hasher.Write(buf[:n])
 			downloaded += int64(n)
 			if total > 0 && onProgress != nil {
 				pct := int((downloaded * 100) / total)
@@ -184,6 +188,13 @@ func DownloadAndInstall(downloadURL string, onProgress func(percent int, downloa
 	}
 
 	if err := out.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+
+	// Verify SHA-256 against sibling checksums.txt when published with the release
+	actualSHA := hex.EncodeToString(hasher.Sum(nil))
+	if err := verifyReleaseChecksum(client, downloadURL, actualSHA); err != nil {
 		_ = os.Remove(tmpPath)
 		return "", err
 	}
@@ -218,6 +229,57 @@ func DownloadAndInstall(downloadURL string, onProgress func(percent int, downloa
 	}
 
 	return exePath, nil
+}
+
+// verifyReleaseChecksum fetches checksums.txt from the same release URL directory (if present)
+// and verifies the downloaded binary's SHA-256 digest before installation.
+func verifyReleaseChecksum(client *http.Client, downloadURL, actualSHA string) error {
+	lastSlash := strings.LastIndex(downloadURL, "/")
+	if lastSlash <= 0 {
+		return nil
+	}
+	assetName := downloadURL[lastSlash+1:]
+	checksumURL := downloadURL[:lastSlash+1] + "checksums.txt"
+
+	req, err := http.NewRequest("GET", checksumURL, nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("User-Agent", "agy-md-editor/"+AppVersion)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+
+	// Older releases without checksums.txt remain installable
+	if resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("failed to fetch checksums.txt (status %d)", resp.StatusCode)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil {
+		return fmt.Errorf("failed to read checksums.txt: %w", err)
+	}
+
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 {
+			expectedHash := strings.ToLower(fields[0])
+			name := filepath.Base(strings.TrimPrefix(fields[1], "*"))
+			if name == assetName {
+				if expectedHash != strings.ToLower(actualSHA) {
+					return fmt.Errorf("checksum mismatch for %s: expected %s, got %s", assetName, expectedHash, actualSHA)
+				}
+				return nil
+			}
+		}
+	}
+	return nil
 }
 
 // isNewerVersion compares semantic versions like "0.5.0" > "0.4.6".

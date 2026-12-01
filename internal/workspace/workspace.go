@@ -37,12 +37,10 @@ func New(root string) (*Workspace, error) {
 // ResolvePath safely resolves relative paths inside the workspace root
 func (w *Workspace) ResolvePath(rel string) (string, error) {
 	cleanRel := filepath.Clean(rel)
-	if strings.HasPrefix(cleanRel, "..") {
-		return "", fmt.Errorf("access denied: path escapes workspace")
-	}
 	target := filepath.Join(w.Root, cleanRel)
-	if !strings.HasPrefix(target, w.Root) {
-		return "", fmt.Errorf("access denied: invalid path")
+	relCheck, err := filepath.Rel(w.Root, target)
+	if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("access denied: path escapes workspace")
 	}
 	return target, nil
 }

@@ -25,12 +25,13 @@ type WatchEvent struct {
 }
 
 type Watcher struct {
-	ws      *workspace.Workspace
-	fsw     *fsnotify.Watcher
-	events  chan WatchEvent
-	closeCh chan struct{}
-	mu      sync.Mutex
-	lastMap map[string]time.Time
+	ws        *workspace.Workspace
+	fsw       *fsnotify.Watcher
+	events    chan WatchEvent
+	closeCh   chan struct{}
+	closeOnce sync.Once
+	mu        sync.Mutex
+	lastMap   map[string]time.Time
 }
 
 func New(ws *workspace.Workspace) (*Watcher, error) {
@@ -62,8 +63,12 @@ func (w *Watcher) Events() <-chan WatchEvent {
 }
 
 func (w *Watcher) Close() error {
-	close(w.closeCh)
-	return w.fsw.Close()
+	var err error
+	w.closeOnce.Do(func() {
+		close(w.closeCh)
+		err = w.fsw.Close()
+	})
+	return err
 }
 
 func (w *Watcher) watchRecursive(root string) error {
@@ -86,6 +91,7 @@ func (w *Watcher) watchRecursive(root string) error {
 }
 
 func (w *Watcher) loop() {
+	defer close(w.events)
 	for {
 		select {
 		case <-w.closeCh:

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -96,15 +97,15 @@ func (a *App) startup(ctx context.Context) {
 		log.Printf("Warning: failed to start filesystem watcher: %v", err)
 	} else {
 		a.wt = wt
-		go a.watchEvents()
+		go a.watchEvents(wt)
 	}
 }
 
-func (a *App) watchEvents() {
-	if a.wt == nil {
+func (a *App) watchEvents(wt *watcher.Watcher) {
+	if wt == nil {
 		return
 	}
-	for evt := range a.wt.Events() {
+	for evt := range wt.Events() {
 		if a.ctx == nil {
 			continue
 		}
@@ -242,7 +243,7 @@ func (a *App) SwitchWorkspace(targetPath string) (*workspace.FileNode, error) {
 	a.mu.Unlock()
 
 	if newWatcher != nil {
-		go a.watchEvents()
+		go a.watchEvents(newWatcher)
 	}
 
 	wailsRuntime.EventsEmit(a.ctx, "tree_changed")
@@ -406,8 +407,9 @@ func (a *App) AssetHandler() http.Handler {
 		cleanPath := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
 		targetFile := filepath.Join(wsRoot, cleanPath)
 
-		// Prevent path traversal
-		if !strings.HasPrefix(targetFile, wsRoot) {
+		// Prevent path traversal (including sibling-prefix directories)
+		relCheck, err := filepath.Rel(wsRoot, targetFile)
+		if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(os.PathSeparator)) {
 			http.Error(w, "Forbidden", http.StatusForbidden)
 			return
 		}
@@ -521,10 +523,18 @@ func (a *App) SetWindowTitle(title string) {
 	}
 }
 
-// OpenURL opens a URL in the user's default browser
+// OpenURL opens a validated http/https/mailto URL in the user's default browser
 func (a *App) OpenURL(targetURL string) {
-	if a.ctx != nil {
-		wailsRuntime.BrowserOpenURL(a.ctx, targetURL)
+	if a.ctx == nil {
+		return
+	}
+	u, err := url.Parse(strings.TrimSpace(targetURL))
+	if err != nil {
+		return
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "mailto":
+		wailsRuntime.BrowserOpenURL(a.ctx, u.String())
 	}
 }
 
