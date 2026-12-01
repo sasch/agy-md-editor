@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
+import { wrappingInputRule } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
+import OrderedList from '@tiptap/extension-ordered-list';
 import { Markdown } from 'tiptap-markdown';
 import { Table } from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
@@ -42,6 +44,12 @@ import {
   Type,
   ChevronsDownUp,
   ChevronsUpDown,
+  Copy,
+  Scissors,
+  ClipboardPaste,
+  ExternalLink,
+  Unlink,
+  TextSelect,
 } from 'lucide-react';
 import { FileNode } from '../../types/workspace';
 import { resolveRelativePath } from '../../utils/path';
@@ -91,6 +99,28 @@ const TightTaskList = TaskList.extend({
         default: true,
       },
     };
+  },
+});
+
+// Custom OrderedList that only auto-triggers on `1. ` (never leading-zero dates like `01. ` or `15. `)
+// and never wraps headings (e.g. `# 1. Dez 2026` or `# 01. Dez 2026`).
+const SafeOrderedList = OrderedList.extend({
+  addInputRules() {
+    const baseRule = wrappingInputRule({
+      find: /^(1)\.\s$/,
+      type: this.type,
+      getAttributes: () => ({ start: 1 }),
+      joinPredicate: (match, node) =>
+        node.childCount + node.attrs.start === Number(match[1]),
+    });
+    const origHandler = baseRule.handler;
+    baseRule.handler = (props) => {
+      if (props.state.selection.$from.parent.type.name === 'heading') {
+        return null;
+      }
+      return origHandler(props);
+    };
+    return [baseRule];
   },
 });
 
@@ -157,13 +187,23 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const foldStorageKey = `agy_folded_headings_${filePath}`;
   const foldStorageKeyRef = useRef(foldStorageKey);
   foldStorageKeyRef.current = foldStorageKey;
-  const [spellMenu, setSpellMenu] = useState<{
+  const [editorMenu, setEditorMenu] = useState<{
     x: number;
     y: number;
-    word: string;
-    from: number;
-    to: number;
-    suggestions: string[];
+    spell?: {
+      word: string;
+      from: number;
+      to: number;
+      suggestions: string[];
+    };
+    link?: {
+      href: string;
+      text: string;
+      isExternal: boolean;
+      pos: number | null;
+    };
+    hasSelection: boolean;
+    selectedText: string;
   } | null>(null);
 
   const filePathRef = useRef(filePath);
@@ -236,6 +276,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
+        orderedList: false,
         heading: {
           levels: [1, 2, 3],
         },
@@ -245,6 +286,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           },
         },
       }),
+      SafeOrderedList,
       Markdown.configure({
         html: true,
         linkify: true,
@@ -438,70 +480,226 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
   const handleEditorContextMenu = useCallback(
     (e: React.MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      const spellEl = target?.closest('.spell-error') as HTMLElement | null;
-      if (!spellEl) return;
-
-      const word = spellEl.getAttribute('data-spell-word');
-      const from = Number(spellEl.getAttribute('data-spell-from'));
-      const to = Number(spellEl.getAttribute('data-spell-to'));
-      if (!word || Number.isNaN(from) || Number.isNaN(to)) return;
-
       e.preventDefault();
       e.stopPropagation();
 
-      const suggestions = spellchecker.getSuggestions(word, spellcheckModeRef.current);
-      setSpellMenu({
+      const target = e.target as HTMLElement | null;
+      const ed = editorRef.current;
+
+      // 1. Check for misspelled word under cursor
+      let spell:
+        | { word: string; from: number; to: number; suggestions: string[] }
+        | undefined;
+      const spellEl = target?.closest('.spell-error') as HTMLElement | null;
+      if (spellEl) {
+        const word = spellEl.getAttribute('data-spell-word');
+        const from = Number(spellEl.getAttribute('data-spell-from'));
+        const to = Number(spellEl.getAttribute('data-spell-to'));
+        if (word && !Number.isNaN(from) && !Number.isNaN(to)) {
+          spell = {
+            word,
+            from,
+            to,
+            suggestions: spellchecker.getSuggestions(word, spellcheckModeRef.current),
+          };
+        }
+      }
+
+      // 2. Check for link under cursor
+      let link:
+        | { href: string; text: string; isExternal: boolean; pos: number | null }
+        | undefined;
+      const anchorEl = target?.closest('a') as HTMLAnchorElement | null;
+      if (anchorEl) {
+        const href = anchorEl.getAttribute('href') || '';
+        if (href) {
+          let pos: number | null = null;
+          if (ed && !ed.isDestroyed) {
+            const coords = ed.view.posAtCoords({ left: e.clientX, top: e.clientY });
+            if (coords) pos = coords.pos;
+          }
+          link = {
+            href,
+            text: (anchorEl.textContent || '').trim(),
+            isExternal: /^(https?:\/\/|mailto:|www\.)/i.test(href),
+            pos,
+          };
+        }
+      }
+
+      // 3. Read current text selection
+      let hasSelection = false;
+      let selectedText = '';
+      if (ed && !ed.isDestroyed) {
+        const { from, to } = ed.state.selection;
+        if (from !== to) {
+          hasSelection = true;
+          selectedText = ed.state.doc.textBetween(from, to, '\n');
+        }
+      }
+
+      setEditorMenu({
         x: e.clientX,
         y: e.clientY,
-        word,
-        from,
-        to,
-        suggestions,
+        spell,
+        link,
+        hasSelection,
+        selectedText,
       });
     },
     []
   );
 
-  const getSpellMenuItems = (): (ContextMenuItem | 'separator')[] => {
-    if (!spellMenu) return [];
+  const getEditorMenuItems = (): (ContextMenuItem | 'separator')[] => {
+    if (!editorMenu) return [];
     const items: (ContextMenuItem | 'separator')[] = [];
 
-    if (spellMenu.suggestions.length > 0) {
-      for (const suggestion of spellMenu.suggestions) {
+    if (editorMenu.spell) {
+      const sp = editorMenu.spell;
+      if (sp.suggestions.length > 0) {
+        for (const suggestion of sp.suggestions) {
+          items.push({
+            label: suggestion,
+            icon: <Check className="w-3.5 h-3.5 text-emerald-400" />,
+            onClick: () => {
+              if (editorRef.current && !editorRef.current.isDestroyed) {
+                editorRef.current
+                  .chain()
+                  .focus()
+                  .insertContentAt({ from: sp.from, to: sp.to }, suggestion)
+                  .run();
+              }
+            },
+          });
+        }
+      } else {
         items.push({
-          label: suggestion,
-          icon: <Check className="w-3.5 h-3.5 text-emerald-400" />,
+          label: 'No suggestions found',
+          disabled: true,
+          onClick: () => {},
+        });
+      }
+
+      items.push(
+        'separator',
+        {
+          label: `Add "${sp.word}" to Dictionary`,
+          icon: <BookPlus className="w-3.5 h-3.5 text-blue-400" />,
+          onClick: () => spellchecker.addPersonalWord(sp.word),
+        },
+        {
+          label: `Ignore "${sp.word}"`,
+          icon: <EyeOff className="w-3.5 h-3.5 text-zinc-400" />,
+          onClick: () => spellchecker.ignoreWord(sp.word),
+        },
+        'separator'
+      );
+    }
+
+    if (editorMenu.link) {
+      const lk = editorMenu.link;
+      items.push(
+        {
+          label: 'Open Link',
+          icon: <ExternalLink className="w-3.5 h-3.5 text-blue-400" />,
           onClick: () => {
-            if (editorRef.current && !editorRef.current.isDestroyed) {
-              editorRef.current
-                .chain()
-                .focus()
-                .insertContentAt({ from: spellMenu.from, to: spellMenu.to }, suggestion)
-                .run();
+            if (lk.isExternal) {
+              const url = lk.href.startsWith('www.') ? `https://${lk.href}` : lk.href;
+              openURL(url);
+            } else if (onOpenFileRef.current) {
+              const resolved = resolveRelativePath(filePathRef.current, decodeURIComponent(lk.href));
+              onOpenFileRef.current(resolved);
             }
+          },
+        },
+        {
+          label: 'Copy Link URL',
+          icon: <Copy className="w-3.5 h-3.5 text-emerald-400" />,
+          onClick: () => {
+            navigator.clipboard.writeText(lk.href).catch(() => {});
+          },
+        }
+      );
+
+      if (lk.text) {
+        items.push({
+          label: 'Copy Link Text',
+          icon: <Link2 className="w-3.5 h-3.5 text-zinc-300" />,
+          onClick: () => {
+            navigator.clipboard.writeText(lk.text).catch(() => {});
           },
         });
       }
-    } else {
-      items.push({
-        label: 'No suggestions found',
-        disabled: true,
-        onClick: () => {},
-      });
+
+      items.push(
+        {
+          label: 'Remove Link',
+          icon: <Unlink className="w-3.5 h-3.5 text-amber-400" />,
+          onClick: () => {
+            const ed = editorRef.current;
+            if (!ed || ed.isDestroyed) return;
+            const chain = ed.chain().focus();
+            if (lk.pos !== null) {
+              chain.setTextSelection(lk.pos).extendMarkRange('link').unsetLink().run();
+            } else {
+              chain.extendMarkRange('link').unsetLink().run();
+            }
+          },
+        },
+        'separator'
+      );
     }
 
     items.push(
-      'separator',
       {
-        label: `Add "${spellMenu.word}" to Dictionary`,
-        icon: <BookPlus className="w-3.5 h-3.5 text-blue-400" />,
-        onClick: () => spellchecker.addPersonalWord(spellMenu.word),
+        label: 'Cut',
+        icon: <Scissors className="w-3.5 h-3.5" />,
+        shortcut: 'Ctrl+X',
+        disabled: !editorMenu.hasSelection,
+        onClick: () => {
+          const ed = editorRef.current;
+          if (!ed || ed.isDestroyed || !editorMenu.hasSelection) return;
+          navigator.clipboard.writeText(editorMenu.selectedText).catch(() => {});
+          ed.chain().focus().deleteSelection().run();
+        },
       },
       {
-        label: `Ignore "${spellMenu.word}"`,
-        icon: <EyeOff className="w-3.5 h-3.5 text-zinc-400" />,
-        onClick: () => spellchecker.ignoreWord(spellMenu.word),
+        label: 'Copy',
+        icon: <Copy className="w-3.5 h-3.5" />,
+        shortcut: 'Ctrl+C',
+        disabled: !editorMenu.hasSelection,
+        onClick: () => {
+          if (!editorMenu.hasSelection) return;
+          navigator.clipboard.writeText(editorMenu.selectedText).catch(() => {});
+        },
+      },
+      {
+        label: 'Paste',
+        icon: <ClipboardPaste className="w-3.5 h-3.5" />,
+        shortcut: 'Ctrl+V',
+        onClick: () => {
+          const ed = editorRef.current;
+          if (!ed || ed.isDestroyed) return;
+          navigator.clipboard
+            .readText()
+            .then((text) => {
+              if (text) {
+                ed.chain().focus().insertContent(text).run();
+              }
+            })
+            .catch(() => {});
+        },
+      },
+      'separator',
+      {
+        label: 'Select All',
+        icon: <TextSelect className="w-3.5 h-3.5" />,
+        shortcut: 'Ctrl+A',
+        onClick: () => {
+          if (editorRef.current && !editorRef.current.isDestroyed) {
+            editorRef.current.chain().focus().selectAll().run();
+          }
+        },
       }
     );
 
@@ -1371,12 +1569,12 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         )}
       </div>
 
-      {spellMenu && (
+      {editorMenu && (
         <ContextMenu
-          x={spellMenu.x}
-          y={spellMenu.y}
-          items={getSpellMenuItems()}
-          onClose={() => setSpellMenu(null)}
+          x={editorMenu.x}
+          y={editorMenu.y}
+          items={getEditorMenuItems()}
+          onClose={() => setEditorMenu(null)}
         />
       )}
 

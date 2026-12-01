@@ -1,4 +1,4 @@
-import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
+import React, { useEffect, useRef, useState, useImperativeHandle, forwardRef } from 'react';
 import { EditorState, StateEffect, StateField } from '@codemirror/state';
 import {
   EditorView,
@@ -21,7 +21,9 @@ import {
   unfoldAll,
 } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
-import { uploadImage } from '../../utils/api';
+import { Copy, Scissors, ClipboardPaste, ExternalLink, TextSelect } from 'lucide-react';
+import { uploadImage, openURL } from '../../utils/api';
+import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 
 export interface RawSearchResult {
   total: number;
@@ -444,7 +446,154 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       }
     }, [value]);
 
-    return <div ref={containerRef} className="w-full h-full overflow-hidden" />;
+    const [rawMenu, setRawMenu] = useState<{
+      x: number;
+      y: number;
+      url?: string;
+      hasSelection: boolean;
+      selectedText: string;
+    } | null>(null);
+
+    const handleRawContextMenu = (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const view = viewRef.current;
+      if (!view) return;
+
+      const { from, to } = view.state.selection.main;
+      const hasSelection = from !== to;
+      const selectedText = hasSelection ? view.state.doc.sliceString(from, to) : '';
+
+      // Detect URL under right-click coordinates (either bare https://... or [text](url))
+      let url: string | undefined;
+      const clickPos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+      if (clickPos !== null) {
+        const line = view.state.doc.lineAt(clickPos);
+        const offset = clickPos - line.from;
+        const urlRegex = /https?:\/\/[^\s)>\]]+/g;
+        let match: RegExpExecArray | null;
+        while ((match = urlRegex.exec(line.text)) !== null) {
+          if (offset >= match.index && offset <= match.index + match[0].length) {
+            url = match[0];
+            break;
+          }
+        }
+      }
+
+      setRawMenu({
+        x: e.clientX,
+        y: e.clientY,
+        url,
+        hasSelection,
+        selectedText,
+      });
+    };
+
+    const getRawMenuItems = (): (ContextMenuItem | 'separator')[] => {
+      if (!rawMenu) return [];
+      const items: (ContextMenuItem | 'separator')[] = [];
+
+      if (rawMenu.url) {
+        const detectedUrl = rawMenu.url;
+        items.push(
+          {
+            label: 'Open Link',
+            icon: <ExternalLink className="w-3.5 h-3.5 text-blue-400" />,
+            onClick: () => openURL(detectedUrl),
+          },
+          {
+            label: 'Copy Link URL',
+            icon: <Copy className="w-3.5 h-3.5 text-emerald-400" />,
+            onClick: () => {
+              navigator.clipboard.writeText(detectedUrl).catch(() => {});
+            },
+          },
+          'separator'
+        );
+      }
+
+      items.push(
+        {
+          label: 'Cut',
+          icon: <Scissors className="w-3.5 h-3.5" />,
+          shortcut: 'Ctrl+X',
+          disabled: !rawMenu.hasSelection,
+          onClick: () => {
+            const view = viewRef.current;
+            if (!view || !rawMenu.hasSelection) return;
+            const { from, to } = view.state.selection.main;
+            navigator.clipboard.writeText(rawMenu.selectedText).catch(() => {});
+            view.dispatch({ changes: { from, to, insert: '' } });
+            view.focus();
+          },
+        },
+        {
+          label: 'Copy',
+          icon: <Copy className="w-3.5 h-3.5" />,
+          shortcut: 'Ctrl+C',
+          disabled: !rawMenu.hasSelection,
+          onClick: () => {
+            if (!rawMenu.hasSelection) return;
+            navigator.clipboard.writeText(rawMenu.selectedText).catch(() => {});
+          },
+        },
+        {
+          label: 'Paste',
+          icon: <ClipboardPaste className="w-3.5 h-3.5" />,
+          shortcut: 'Ctrl+V',
+          onClick: () => {
+            const view = viewRef.current;
+            if (!view) return;
+            navigator.clipboard
+              .readText()
+              .then((text) => {
+                if (!text) return;
+                const { from, to } = view.state.selection.main;
+                view.dispatch({
+                  changes: { from, to, insert: text },
+                  selection: { anchor: from + text.length },
+                });
+                view.focus();
+              })
+              .catch(() => {});
+          },
+        },
+        'separator',
+        {
+          label: 'Select All',
+          icon: <TextSelect className="w-3.5 h-3.5" />,
+          shortcut: 'Ctrl+A',
+          onClick: () => {
+            const view = viewRef.current;
+            if (!view) return;
+            view.dispatch({
+              selection: { anchor: 0, head: view.state.doc.length },
+            });
+            view.focus();
+          },
+        }
+      );
+
+      return items;
+    };
+
+    return (
+      <div
+        ref={containerRef}
+        onContextMenu={handleRawContextMenu}
+        className="w-full h-full overflow-hidden"
+      >
+        {rawMenu && (
+          <ContextMenu
+            x={rawMenu.x}
+            y={rawMenu.y}
+            items={getRawMenuItems()}
+            onClose={() => setRawMenu(null)}
+          />
+        )}
+      </div>
+    );
   }
 );
 
