@@ -22,6 +22,14 @@ export function ExecuteAgent(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['ExecuteAgent'](arg1, arg2, arg3, arg4);
 }
 
+export function GetGitCommitDetail(arg1) {
+  return window['go']['main']['App']['GetGitCommitDetail'](arg1);
+}
+
+export function GetGitHistory(arg1) {
+  return window['go']['main']['App']['GetGitHistory'](arg1);
+}
+
 export function GetGitStatus() {
   return window['go']['main']['App']['GetGitStatus']();
 }
@@ -38,6 +46,10 @@ export function GetWorkspaceInfo() {
   return window['go']['main']['App']['GetWorkspaceInfo']();
 }
 
+export function GitClone(arg1, arg2) {
+  return window['go']['main']['App']['GitClone'](arg1, arg2);
+}
+
 export function GitCommit(arg1) {
   return window['go']['main']['App']['GitCommit'](arg1);
 }
@@ -48,6 +60,10 @@ export function GitPull() {
 
 export function GitPush() {
   return window['go']['main']['App']['GitPush']();
+}
+
+export function GitSetRemote(arg1) {
+  return window['go']['main']['App']['GitSetRemote'](arg1);
 }
 
 export function InstallUpdate(arg1) {

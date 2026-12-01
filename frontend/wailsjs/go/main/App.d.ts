@@ -16,6 +16,10 @@ export function DeleteItem(arg1:string):Promise<void>;
 
 export function ExecuteAgent(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
 
+export function GetGitCommitDetail(arg1:string):Promise<git.GitCommitDetail>;
+
+export function GetGitHistory(arg1:number):Promise<git.GitHistory>;
+
 export function GetGitStatus():Promise<git.GitStatus>;
 
 export function GetRecentWorkspaces():Promise<Array<string>>;
@@ -24,11 +28,15 @@ export function GetTree():Promise<workspace.FileNode>;
 
 export function GetWorkspaceInfo():Promise<Record<string, string>>;
 
+export function GitClone(arg1:string,arg2:boolean):Promise<string>;
+
 export function GitCommit(arg1:string):Promise<void>;
 
 export function GitPull():Promise<void>;
 
 export function GitPush():Promise<void>;
+
+export function GitSetRemote(arg1:string):Promise<void>;
 
 export function InstallUpdate(arg1:string):Promise<void>;
 

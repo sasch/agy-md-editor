@@ -1,6 +1,13 @@
 import * as App from '../../wailsjs/go/main/App';
 import * as runtime from '../../wailsjs/runtime/runtime';
-import { FileNode, GitStatus, SearchResult, ServerInfo } from '../types/workspace';
+import {
+  FileNode,
+  GitCommitDetail,
+  GitHistory,
+  GitStatus,
+  SearchResult,
+  ServerInfo,
+} from '../types/workspace';
 
 export async function fetchServerInfo(): Promise<ServerInfo> {
   try {
@@ -137,6 +144,24 @@ export async function gitPush(): Promise<void> {
 
 export async function gitPull(): Promise<void> {
   return App.GitPull();
+}
+
+export async function gitClone(repoUrl: string, intoSubfolder = false): Promise<string> {
+  return App.GitClone(repoUrl, intoSubfolder);
+}
+
+export async function gitSetRemote(remoteUrl: string): Promise<void> {
+  return App.GitSetRemote(remoteUrl);
+}
+
+export async function fetchGitHistory(limit = 50): Promise<GitHistory> {
+  const history = await App.GetGitHistory(limit);
+  return history as unknown as GitHistory;
+}
+
+export async function fetchGitCommitDetail(hash: string): Promise<GitCommitDetail> {
+  const detail = await App.GetGitCommitDetail(hash);
+  return detail as unknown as GitCommitDetail;
 }
 
 export async function openWithDefaultApp(path: string): Promise<void> {

@@ -1,8 +1,125 @@
 export namespace git {
 	
+	export class GitCommitFile {
+	    status: string;
+	    path: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitCommitFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.path = source["path"];
+	    }
+	}
+	export class GitCommitDetail {
+	    hash: string;
+	    body: string;
+	    files: GitCommitFile[];
+	
+	    static createFrom(source: any = {}) {
+	        return new GitCommitDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hash = source["hash"];
+	        this.body = source["body"];
+	        this.files = this.convertValues(source["files"], GitCommitFile);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class GitCommitNode {
+	    hash: string;
+	    shortHash: string;
+	    parents: string[];
+	    author: string;
+	    date: string;
+	    relDate: string;
+	    subject: string;
+	    branches: string[];
+	    tags: string[];
+	    isHead: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new GitCommitNode(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hash = source["hash"];
+	        this.shortHash = source["shortHash"];
+	        this.parents = source["parents"];
+	        this.author = source["author"];
+	        this.date = source["date"];
+	        this.relDate = source["relDate"];
+	        this.subject = source["subject"];
+	        this.branches = source["branches"];
+	        this.tags = source["tags"];
+	        this.isHead = source["isHead"];
+	    }
+	}
+	export class GitHistory {
+	    commits: GitCommitNode[];
+	    hasMore: boolean;
+	    branches: string[];
+	    tags: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new GitHistory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.commits = this.convertValues(source["commits"], GitCommitNode);
+	        this.hasMore = source["hasMore"];
+	        this.branches = source["branches"];
+	        this.tags = source["tags"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class GitStatus {
 	    isRepo: boolean;
 	    branch: string;
+	    remoteUrl: string;
+	    workspaceEmpty: boolean;
 	    clean: boolean;
 	    modified: string[];
 	    staged: string[];
@@ -18,6 +135,8 @@ export namespace git {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.isRepo = source["isRepo"];
 	        this.branch = source["branch"];
+	        this.remoteUrl = source["remoteUrl"];
+	        this.workspaceEmpty = source["workspaceEmpty"];
 	        this.clean = source["clean"];
 	        this.modified = source["modified"];
 	        this.staged = source["staged"];

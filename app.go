@@ -293,6 +293,69 @@ func (a *App) GitPull() error {
 	return a.gm.Pull()
 }
 
+// GitClone clones a repository URL into the open workspace folder or a subfolder
+func (a *App) GitClone(repoURL string, intoSubfolder bool) (string, error) {
+	a.mu.RLock()
+	gm := a.gm
+	currentRoot := ""
+	if a.ws != nil {
+		currentRoot = a.ws.Root
+	}
+	a.mu.RUnlock()
+
+	if gm == nil {
+		return "", fmt.Errorf("git not initialized")
+	}
+
+	clonedDir, err := gm.Clone(repoURL, intoSubfolder)
+	if err != nil {
+		return "", err
+	}
+
+	if clonedDir != currentRoot {
+		if _, err := a.SwitchWorkspace(clonedDir); err != nil {
+			return clonedDir, err
+		}
+	} else if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "tree_changed")
+	}
+	return clonedDir, nil
+}
+
+// GitSetRemote sets or adds the origin remote URL for the active repository
+func (a *App) GitSetRemote(remoteURL string) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.gm == nil {
+		return fmt.Errorf("git not initialized")
+	}
+	return a.gm.SetRemoteURL(remoteURL)
+}
+
+// GetGitHistory returns the read-only commit graph, branches, and tags
+func (a *App) GetGitHistory(limit int) (*git.GitHistory, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.gm == nil {
+		return &git.GitHistory{
+			Commits:  []git.GitCommitNode{},
+			Branches: []string{},
+			Tags:     []string{},
+		}, nil
+	}
+	return a.gm.History(limit)
+}
+
+// GetGitCommitDetail returns full commit message and changed files for a commit hash
+func (a *App) GetGitCommitDetail(hash string) (*git.GitCommitDetail, error) {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.gm == nil {
+		return nil, fmt.Errorf("git not initialized")
+	}
+	return a.gm.CommitDetail(hash)
+}
+
 // UploadImage saves a base64 encoded image to the assets folder
 func (a *App) UploadImage(filename string, base64Data string) (string, error) {
 	a.mu.RLock()

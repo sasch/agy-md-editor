@@ -31,12 +31,45 @@ export interface SearchResult {
 export interface GitStatus {
   isRepo: boolean;
   branch: string;
+  remoteUrl?: string;
+  workspaceEmpty?: boolean;
   clean: boolean;
   modified: string[];
   staged: string[];
   untracked: string[];
   ahead: number;
   behind: number;
+}
+
+export interface GitCommitNode {
+  hash: string;
+  shortHash: string;
+  parents: string[];
+  author: string;
+  date: string;
+  relDate: string;
+  subject: string;
+  branches: string[];
+  tags: string[];
+  isHead: boolean;
+}
+
+export interface GitHistory {
+  commits: GitCommitNode[];
+  hasMore: boolean;
+  branches: string[];
+  tags: string[];
+}
+
+export interface GitCommitFile {
+  status: string;
+  path: string;
+}
+
+export interface GitCommitDetail {
+  hash: string;
+  body: string;
+  files: GitCommitFile[];
 }
 
 export interface ServerInfo {
