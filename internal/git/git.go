@@ -3,9 +3,11 @@ package git
 import (
 	"bytes"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -78,8 +80,34 @@ func (m *Manager) isWorkspaceEmpty() bool {
 	return len(entries) == 0
 }
 
+func (m *Manager) findGitBinary() string {
+	if p, err := exec.LookPath("git"); err == nil {
+		return p
+	}
+	if runtime.GOOS == "windows" {
+		candidates := []string{
+			`C:\Program Files\Git\cmd\git.exe`,
+			`C:\Program Files (x86)\Git\cmd\git.exe`,
+			filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Git", "cmd", "git.exe"),
+			filepath.Join(os.Getenv("USERPROFILE"), "scoop", "shims", "git.exe"),
+		}
+		for _, c := range candidates {
+			if c != "" {
+				if fi, err := os.Stat(c); err == nil && !fi.IsDir() {
+					return c
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func (m *Manager) run(args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
+	gitBin := m.findGitBinary()
+	if gitBin == "" {
+		return "", fmt.Errorf("git executable not found")
+	}
+	cmd := exec.Command(gitBin, args...)
 	cmd.Dir = m.ws.Root
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
@@ -103,6 +131,10 @@ func (m *Manager) Status() (*GitStatus, error) {
 			Staged:         []string{},
 			Untracked:      []string{},
 		}, nil
+	}
+
+	if m.findGitBinary() == "" {
+		return m.goGitStatus()
 	}
 
 	out, err := m.run("status", "--porcelain=v1", "-b")
@@ -175,9 +207,40 @@ func (m *Manager) Status() (*GitStatus, error) {
 	return status, nil
 }
 
+// NormalizeRepoURL cleans a pasted repository URL so bare GitHub URLs
+// (without .git, or with /tree/..., /blob/..., /issues..., trailing slashes)
+// clone reliably with both git CLI and go-git.
+func NormalizeRepoURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "http://") || strings.HasPrefix(trimmed, "https://") {
+		if u, err := url.Parse(trimmed); err == nil && u.Host != "" {
+			u.RawQuery = ""
+			u.Fragment = ""
+			parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+			if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
+				// Strip browser navigation segments like /tree/main, /blob/..., /issues/...
+				if len(parts) > 2 {
+					switch parts[2] {
+					case "tree", "blob", "issues", "pull", "pulls", "releases", "commits", "commit", "actions", "wiki", "settings":
+						parts = parts[:2]
+					}
+				}
+				u.Path = "/" + strings.Join(parts, "/")
+				return u.String()
+			}
+			u.Path = strings.TrimRight(u.Path, "/")
+			return u.String()
+		}
+	}
+	return strings.TrimRight(trimmed, "/")
+}
+
 // RepoNameFromURL extracts the repository folder name from an HTTPS or SSH Git URL.
 func RepoNameFromURL(repoURL string) string {
-	trimmed := strings.TrimSpace(repoURL)
+	trimmed := NormalizeRepoURL(repoURL)
 	trimmed = strings.TrimRight(trimmed, "/")
 	trimmed = strings.TrimSuffix(trimmed, ".git")
 	if idx := strings.LastIndexAny(trimmed, "/:"); idx != -1 {
@@ -191,29 +254,42 @@ func RepoNameFromURL(repoURL string) string {
 
 // Clone clones repoURL either directly into the open workspace root (when empty)
 // or into a `<repo-name>/` subfolder inside the workspace root.
+// Falls back to pure-Go go-git when no git CLI is available on the system.
 // Returns the directory path of the cloned repository.
 func (m *Manager) Clone(repoURL string, intoSubfolder bool) (string, error) {
-	url := strings.TrimSpace(repoURL)
-	if url == "" {
+	cleaned := NormalizeRepoURL(repoURL)
+	if cleaned == "" {
 		return "", fmt.Errorf("repository URL cannot be empty")
 	}
 
+	var targetDir string
 	if !intoSubfolder {
 		if !m.isWorkspaceEmpty() {
 			return "", fmt.Errorf("workspace folder is not empty")
 		}
-		if _, err := m.run("clone", url, "."); err != nil {
+		targetDir = m.ws.Root
+	} else {
+		repoName := RepoNameFromURL(cleaned)
+		targetDir = filepath.Join(m.ws.Root, repoName)
+		if _, err := os.Stat(targetDir); err == nil {
+			return "", fmt.Errorf("subfolder %q already exists", repoName)
+		}
+	}
+
+	if m.findGitBinary() == "" {
+		if err := m.goGitClone(cleaned, targetDir); err != nil {
+			return "", err
+		}
+		return targetDir, nil
+	}
+
+	if !intoSubfolder {
+		if _, err := m.run("clone", cleaned, "."); err != nil {
 			return "", err
 		}
 		return m.ws.Root, nil
 	}
-
-	repoName := RepoNameFromURL(url)
-	targetDir := filepath.Join(m.ws.Root, repoName)
-	if _, err := os.Stat(targetDir); err == nil {
-		return "", fmt.Errorf("subfolder %q already exists", repoName)
-	}
-	if _, err := m.run("clone", url, targetDir); err != nil {
+	if _, err := m.run("clone", cleaned, targetDir); err != nil {
 		return "", err
 	}
 	return targetDir, nil
@@ -224,16 +300,20 @@ func (m *Manager) SetRemoteURL(remoteURL string) error {
 	if !m.isGitRepo() {
 		return fmt.Errorf("not a git repository")
 	}
-	url := strings.TrimSpace(remoteURL)
-	if url == "" {
+	cleaned := NormalizeRepoURL(remoteURL)
+	if cleaned == "" {
 		return fmt.Errorf("remote URL cannot be empty")
 	}
 
+	if m.findGitBinary() == "" {
+		return m.goGitSetRemoteURL(cleaned)
+	}
+
 	if _, err := m.run("remote", "get-url", "origin"); err == nil {
-		_, err = m.run("remote", "set-url", "origin", url)
+		_, err = m.run("remote", "set-url", "origin", cleaned)
 		return err
 	}
-	_, err := m.run("remote", "add", "origin", url)
+	_, err := m.run("remote", "add", "origin", cleaned)
 	return err
 }
 
@@ -245,6 +325,9 @@ func (m *Manager) History(limit int) (*GitHistory, error) {
 			Branches: []string{},
 			Tags:     []string{},
 		}, nil
+	}
+	if m.findGitBinary() == "" {
+		return m.goGitHistory(limit)
 	}
 	if limit <= 0 {
 		limit = 50
@@ -403,6 +486,9 @@ func (m *Manager) CommitDetail(hash string) (*GitCommitDetail, error) {
 	if h == "" {
 		return nil, fmt.Errorf("commit hash cannot be empty")
 	}
+	if m.findGitBinary() == "" {
+		return m.goGitCommitDetail(h)
+	}
 
 	body, err := m.run("show", "-s", "--format=%B", h)
 	if err != nil {
@@ -440,6 +526,9 @@ func (m *Manager) Commit(message string) error {
 	if !m.isGitRepo() {
 		return fmt.Errorf("not a git repository")
 	}
+	if m.findGitBinary() == "" {
+		return fmt.Errorf("Git CLI is not installed — local Git is required to commit, pull, or push")
+	}
 	if _, err := m.run("add", "-A"); err != nil {
 		return err
 	}
@@ -451,6 +540,9 @@ func (m *Manager) Push() error {
 	if !m.isGitRepo() {
 		return fmt.Errorf("not a git repository")
 	}
+	if m.findGitBinary() == "" {
+		return fmt.Errorf("Git CLI is not installed — local Git is required to commit, pull, or push")
+	}
 	_, err := m.run("push")
 	return err
 }
@@ -458,6 +550,9 @@ func (m *Manager) Push() error {
 func (m *Manager) Pull() error {
 	if !m.isGitRepo() {
 		return fmt.Errorf("not a git repository")
+	}
+	if m.findGitBinary() == "" {
+		return fmt.Errorf("Git CLI is not installed — local Git is required to commit, pull, or push")
 	}
 	_, err := m.run("pull")
 	return err

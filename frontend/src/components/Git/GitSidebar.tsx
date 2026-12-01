@@ -236,7 +236,7 @@ export const GitSidebar: React.FC<GitSidebarProps> = ({
           <div className="space-y-1">
             <div className="text-zinc-200 font-medium">Clone a GitHub Repository</div>
             <p className="text-[11px] text-zinc-400 leading-relaxed">
-              This folder is not a Git repository yet. Enter a GitHub URL (HTTPS or SSH) to clone it.
+              This folder is not a Git repository yet. Paste any public GitHub URL to clone it — no local Git installation required.
             </p>
           </div>
 
@@ -254,7 +254,7 @@ export const GitSidebar: React.FC<GitSidebarProps> = ({
                   handleClone(!isEmpty);
                 }
               }}
-              placeholder="https://github.com/user/repo.git"
+              placeholder="https://github.com/user/repo"
               className="w-full bg-workspace-surface border border-workspace-border rounded px-2.5 py-1.5 text-xs font-mono text-workspace-text focus:outline-none focus:border-blue-500 placeholder:text-zinc-500"
             />
 
