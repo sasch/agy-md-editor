@@ -80,10 +80,11 @@ const TreeNode: React.FC<TreeNodeProps> = ({
         <div
           onClick={() => onToggleFolder(node.path)}
           onContextMenu={(e) => onNodeContextMenu(e, node)}
+          title={node.name}
           style={{ paddingLeft: `${level * 12 + 8}px` }}
-          className="group flex items-center justify-between py-1 pr-2 hover:bg-workspace-surface cursor-pointer text-xs text-workspace-muted hover:text-workspace-text rounded transition-colors"
+          className="flex items-center py-1 pr-2 hover:bg-workspace-surface cursor-pointer text-xs text-workspace-muted hover:text-workspace-text rounded transition-colors"
         >
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
             {isOpen ? (
               <ChevronDown className="w-3.5 h-3.5 shrink-0 text-zinc-500" />
             ) : (
@@ -95,36 +96,6 @@ const TreeNode: React.FC<TreeNodeProps> = ({
               <Folder className="w-4 h-4 text-amber-400 shrink-0" />
             )}
             <span className="truncate font-medium">{node.name}</span>
-          </div>
-
-          <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5">
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onCreateFile(node.path, false);
-              }}
-              title="New File Inside"
-              className="p-1 hover:bg-workspace-border rounded text-zinc-400 hover:text-zinc-200"
-            >
-              <Plus className="w-3 h-3" />
-            </button>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onCreateFile(node.path, true);
-              }}
-              title="New Folder Inside"
-              className="p-1 hover:bg-workspace-border rounded text-zinc-400 hover:text-zinc-200"
-            >
-              <FolderPlus className="w-3 h-3" />
-            </button>
-            <button
-              onClick={(e) => onNodeContextMenu(e, node)}
-              title="More Options"
-              className="p-1 hover:bg-workspace-border rounded text-zinc-400 hover:text-zinc-200"
-            >
-              <Copy className="w-3 h-3" />
-            </button>
           </div>
         </div>
 
@@ -156,49 +127,17 @@ const TreeNode: React.FC<TreeNodeProps> = ({
     <div
       onClick={() => onOpenFile(node.path)}
       onContextMenu={(e) => onNodeContextMenu(e, node)}
+      title={node.name}
       style={{ paddingLeft: `${level * 12 + 20}px` }}
-      className={`group flex items-center justify-between py-1 pr-2 cursor-pointer text-xs rounded transition-colors ${
+      className={`flex items-center py-1 pr-2 cursor-pointer text-xs rounded transition-colors ${
         isSelected
           ? 'bg-workspace-accent/20 text-blue-400 font-medium'
           : 'text-workspace-muted hover:text-workspace-text hover:bg-workspace-surface'
       }`}
     >
-      <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex items-center gap-1.5 min-w-0 flex-1">
         {getFileIcon(node.name)}
         <span className="truncate">{node.name}</span>
-      </div>
-
-      <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5">
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onCopyFullPath(node.path);
-          }}
-          title="Copy Full Path"
-          className="p-1 hover:bg-workspace-border rounded text-zinc-400 hover:text-zinc-200"
-        >
-          <Copy className="w-3 h-3 text-emerald-400" />
-        </button>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onRenameFile(node.path);
-          }}
-          title="Rename"
-          className="p-1 hover:bg-workspace-border rounded text-zinc-400 hover:text-zinc-200"
-        >
-          <FileEdit className="w-3 h-3" />
-        </button>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onDeleteFile(node.path);
-          }}
-          title="Delete"
-          className="p-1 hover:bg-workspace-border rounded text-zinc-400 hover:text-red-400"
-        >
-          <Trash2 className="w-3 h-3" />
-        </button>
       </div>
     </div>
   );
