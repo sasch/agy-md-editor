@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/pkg/browser"
 	"github.com/sasch/agy-md-editor/internal/config"
 	"github.com/sasch/agy-md-editor/internal/git"
 	"github.com/sasch/agy-md-editor/internal/search"
@@ -523,18 +524,34 @@ func (a *App) SetWindowTitle(title string) {
 	}
 }
 
-// OpenURL opens a validated http/https/mailto URL in the user's default browser
+// OpenURL opens a validated http/https/mailto URL in the user's default browser.
+// Uses pkg/browser directly (ShellExecute on Windows, xdg-open on Linux — no shell)
+// so valid URLs containing $, (), ~, or ; (e.g. Workday, Wikipedia) open cleanly.
 func (a *App) OpenURL(targetURL string) {
-	if a.ctx == nil {
+	raw := strings.TrimSpace(targetURL)
+	if raw == "" || strings.ContainsAny(raw, "\x00\r\n") {
 		return
 	}
-	u, err := url.Parse(strings.TrimSpace(targetURL))
+	u, err := url.Parse(raw)
 	if err != nil {
 		return
 	}
-	switch strings.ToLower(u.Scheme) {
-	case "http", "https", "mailto":
-		wailsRuntime.BrowserOpenURL(a.ctx, u.String())
+	scheme := strings.ToLower(u.Scheme)
+	switch scheme {
+	case "http", "https":
+		if u.Host == "" {
+			return
+		}
+	case "mailto":
+		if u.Opaque == "" && u.Path == "" {
+			return
+		}
+	default:
+		return
+	}
+
+	if err := browser.OpenURL(u.String()); err != nil {
+		log.Printf("OpenURL failed for %s: %v", u.String(), err)
 	}
 }
 
