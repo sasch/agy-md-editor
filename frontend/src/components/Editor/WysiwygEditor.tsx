@@ -57,7 +57,7 @@ import { resolveRelativePath } from '../../utils/path';
 import { uploadImage, openURL } from '../../utils/api';
 import { spellchecker, SpellcheckMode } from '../../utils/spellchecker';
 import { HtmlComment } from './HtmlCommentExtension';
-import { preprocessMarkdown, cleanMarkdownOutput } from '../../utils/markdownClean';
+import { preprocessMarkdown, cleanMarkdownOutput, isDateText } from '../../utils/markdownClean';
 import { SpellcheckExtension, spellcheckPluginKey } from './SpellcheckExtension';
 import { SmartTypographyExtension } from './SmartTypographyExtension';
 import {
@@ -395,18 +395,27 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         class:
           'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-4 pl-8 pr-6 text-sm leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
       },
-      handlePaste: (_view, event) => {
+      handlePaste: (view, event) => {
         const items = event.clipboardData?.items;
-        if (!items) return false;
-        for (let i = 0; i < items.length; i++) {
-          if (items[i].type.startsWith('image/')) {
-            const file = items[i].getAsFile();
-            if (file) {
-              event.preventDefault();
-              handlePasteImageRef.current(file);
-              return true;
+        if (items) {
+          for (let i = 0; i < items.length; i++) {
+            if (items[i].type.startsWith('image/')) {
+              const file = items[i].getAsFile();
+              if (file) {
+                event.preventDefault();
+                handlePasteImageRef.current(file);
+                return true;
+              }
             }
           }
+        }
+        // Prevent tiptap-markdown's transformPastedText from turning pasted dates
+        // (e.g. "02. Dez 2026") into an ordered list item that drops the day prefix in bullet lists
+        const plainText = event.clipboardData?.getData('text/plain');
+        if (plainText && isDateText(plainText)) {
+          event.preventDefault();
+          view.dispatch(view.state.tr.insertText(plainText));
+          return true;
         }
         return false;
       },
@@ -901,7 +910,11 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           navigator.clipboard
             .readText()
             .then((text) => {
-              if (text) {
+              if (!text) return;
+              if (isDateText(text)) {
+                ed.view.dispatch(ed.view.state.tr.insertText(text));
+                ed.commands.focus();
+              } else {
                 ed.chain().focus().insertContent(text).run();
               }
             })
