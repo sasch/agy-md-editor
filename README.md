@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.6.6)
+# AGY Markdown Editor (v0.7.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -35,7 +35,8 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🎨 Modern Dual Editor (WYSIWYG & Raw Source)**:
   - **TipTap WYSIWYG Mode**: Visual formatting with Obsidian/One Dark color hierarchy, collapsible headlines/chapters (remembered per file across restarts), date-safe ordered list handling (`01. Dez 2026` stays plain text), right-click context menu for links & text (Open Link, Copy Link URL/Text, Cut/Copy/Paste, Spellcheck), live GitHub Flavored Markdown (GFM) tables, nested interactive task lists (`- [x]`), Smart Typography (`-->` → `→`, `=>` → `⇒`, dashes, math & symbols), and lossless HTML comment styling (`<!-- gtid:... -->` as subtle badges).
   - **CodeMirror 6 Source Mode**: Clean syntax-highlighted raw markdown editor with native fold gutter, `@` linking, and `Ctrl+V` image paste.
-  - **In-File Find & Replace**: Floating VS Code-style bar (`Ctrl+F` / `Ctrl+H`) in both WYSIWYG and Raw modes with live match highlighting and case-sensitive toggle.
+  - **In-File Find & Replace + Search Overview Ruler**: Floating VS Code-style bar (`Ctrl+F` / `Ctrl+H`) in both WYSIWYG and Raw modes with live match highlighting, case-sensitive toggle, and a right-edge vertical overview ruler showing clickable proportional tick marks for every match in the note.
+  - **Right-Side Outline Sidebar (`Ctrl+Alt+O`)**: Collapsible Obsidian-style heading outline working live in both WYSIWYG and Raw modes with quick keyword filtering, active-heading scroll tracking, and click-to-jump (auto-unfolding collapsed chapters).
   - **Note Linking & Autocomplete**: Type `@` or press <kbd>Ctrl+K</kbd> to search workspace notes and instantly insert relative markdown links. Hover any external URL or internal note link to preview the full URL/path in a dark floating tooltip; external URLs open in your OS default browser.
   - **Frontmatter Visual Card**: Clean YAML frontmatter card rendered only when frontmatter is present (collapsed by default when opening notes), with "+ Properties" button to add on demand.
 - **⚡ Universal Search**:
@@ -47,7 +48,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🔤 Simultaneous English + German Spellcheck**:
   - Built-in 100% offline dual-language spell checking (EN + DE simultaneously) with red wavy underlines, right-click suggestions, personal dictionary, and language selector in Settings.
 - **🪟 Dynamic Window Title**:
-  - Live window title displaying: `AGY Markdown Editor v0.6.6 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.7.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **🌿 Built-in Git Source Control & Graph**:
@@ -73,6 +74,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd> | Copy File Name to Clipboard |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | Copy Relative Path to Clipboard |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> | Copy Full Absolute Path to Clipboard |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>O</kbd> | Toggle Outline Sidebar |
 | <kbd>Ctrl</kbd> + <kbd>Q</kbd> | Quit Application |
 
 ---
