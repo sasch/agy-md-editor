@@ -44,6 +44,7 @@ import {
   Plus,
   FileText,
   ArrowUpCircle,
+  ListTree,
 } from 'lucide-react';
 
 export function App() {
@@ -69,6 +70,22 @@ export function App() {
     const saved = localStorage.getItem('agy_autosave');
     return saved !== null ? saved === 'true' : true;
   });
+  const [isOutlineOpen, setIsOutlineOpen] = useState<boolean>(() => {
+    return localStorage.getItem('agy_outline_open') === 'true';
+  });
+
+  const setOutlineOpen = useCallback((next: boolean) => {
+    setIsOutlineOpen(next);
+    localStorage.setItem('agy_outline_open', String(next));
+  }, []);
+
+  const toggleOutline = useCallback(() => {
+    setIsOutlineOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem('agy_outline_open', String(next));
+      return next;
+    });
+  }, []);
 
   const toggleAutoSave = () => {
     setAutoSave((prev) => {
@@ -594,6 +611,9 @@ export function App() {
       } else if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         if (activeTab) copyFileName(activeTab.path);
+      } else if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        toggleOutline();
       } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSaveAs();
@@ -713,6 +733,19 @@ export function App() {
               Ctrl+P
             </kbd>
           </button>
+
+          <button
+            onClick={toggleOutline}
+            title="Toggle Outline Sidebar (Ctrl+Alt+O)"
+            className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border transition-colors ${
+              isOutlineOpen
+                ? 'bg-blue-500/15 text-blue-300 border-blue-500/30 hover:bg-blue-500/25'
+                : 'bg-workspace-surface text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-workspace-border'
+            }`}
+          >
+            <ListTree className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Outline</span>
+          </button>
         </div>
       </header>
 
@@ -824,6 +857,8 @@ export function App() {
                 smartTypography={editorSettings.smartTypography}
                 showLineNumbers={editorSettings.lineNumbers}
                 wordWrap={editorSettings.wordWrap}
+                showOutline={isOutlineOpen}
+                onCloseOutline={() => setOutlineOpen(false)}
                 onOpenFile={handleOpenFile}
                 onContentChange={handleContentChange}
                 onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}

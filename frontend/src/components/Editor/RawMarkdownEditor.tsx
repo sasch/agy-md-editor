@@ -28,6 +28,7 @@ import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 export interface RawSearchResult {
   total: number;
   activeIndex: number;
+  matchRatios: number[];
 }
 
 export interface RawMarkdownEditorHandle {
@@ -39,6 +40,7 @@ export interface RawMarkdownEditorHandle {
   replaceAll: (replaceText: string) => number;
   foldAll: () => void;
   unfoldAll: () => void;
+  scrollToLine: (lineNumber: number) => void;
 }
 
 interface RawSearchState {
@@ -140,6 +142,7 @@ interface RawMarkdownEditorProps {
   onSave: () => void;
   onBlur?: () => void;
   onTriggerLinkModal?: () => void;
+  onActiveLineChange?: (line: number) => void;
   showLineNumbers?: boolean;
   wordWrap?: boolean;
 }
@@ -246,13 +249,15 @@ const htmlCommentDecorator = ViewPlugin.fromClass(
 );
 
 export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdownEditorProps>(
-  ({ value, onChange, onSave, onBlur, onTriggerLinkModal, showLineNumbers = true, wordWrap = true }, ref) => {
+  ({ value, onChange, onSave, onBlur, onTriggerLinkModal, onActiveLineChange, showLineNumbers = true, wordWrap = true }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
     const onChangeRef = useRef(onChange);
     const onSaveRef = useRef(onSave);
     const onBlurRef = useRef(onBlur);
     const onTriggerLinkModalRef = useRef(onTriggerLinkModal);
+    const onActiveLineChangeRef = useRef(onActiveLineChange);
+    onActiveLineChangeRef.current = onActiveLineChange;
 
     useEffect(() => {
       onChangeRef.current = onChange;
@@ -283,7 +288,7 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       },
       setSearch: (query: string, caseSensitive: boolean, activeIndex: number) => {
         const view = viewRef.current;
-        if (!view) return { total: 0, activeIndex: 0 };
+        if (!view) return { total: 0, activeIndex: 0, matchRatios: [] };
         view.dispatch({
           effects: setRawSearchEffect.of({ query, caseSensitive, activeIndex }),
         });
@@ -294,13 +299,17 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
             effects: EditorView.scrollIntoView(m.from, { y: 'center' }),
           });
         }
-        return { total: next.matches.length, activeIndex: next.activeIndex };
+        const totalLines = view.state.doc.lines;
+        const matchRatios = next.matches.map((m) =>
+          totalLines <= 1 ? 0.5 : (view.state.doc.lineAt(m.from).number - 1) / (totalLines - 1)
+        );
+        return { total: next.matches.length, activeIndex: next.activeIndex, matchRatios };
       },
       replaceCurrent: (replaceText: string) => {
         const view = viewRef.current;
-        if (!view) return { total: 0, activeIndex: 0 };
+        if (!view) return { total: 0, activeIndex: 0, matchRatios: [] };
         const st = view.state.field(rawSearchField);
-        if (st.matches.length === 0) return { total: 0, activeIndex: 0 };
+        if (st.matches.length === 0) return { total: 0, activeIndex: 0, matchRatios: [] };
         const m = st.matches[st.activeIndex];
         view.dispatch({
           changes: { from: m.from, to: m.to, insert: replaceText },
@@ -312,7 +321,11 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
             effects: EditorView.scrollIntoView(nextMatch.from, { y: 'center' }),
           });
         }
-        return { total: after.matches.length, activeIndex: after.activeIndex };
+        const totalLines = view.state.doc.lines;
+        const matchRatios = after.matches.map((mt) =>
+          totalLines <= 1 ? 0.5 : (view.state.doc.lineAt(mt.from).number - 1) / (totalLines - 1)
+        );
+        return { total: after.matches.length, activeIndex: after.activeIndex, matchRatios };
       },
       replaceAll: (replaceText: string) => {
         const view = viewRef.current;
@@ -333,6 +346,17 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       },
       unfoldAll: () => {
         if (viewRef.current) unfoldAll(viewRef.current);
+      },
+      scrollToLine: (lineNumber: number) => {
+        const view = viewRef.current;
+        if (!view) return;
+        const clamped = Math.max(1, Math.min(lineNumber, view.state.doc.lines));
+        const line = view.state.doc.line(clamped);
+        view.dispatch({
+          selection: { anchor: line.from },
+          effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 24 }),
+        });
+        view.focus();
       },
     }));
 
@@ -366,8 +390,19 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString());
           }
+          if (update.selectionSet && onActiveLineChangeRef.current) {
+            const line = update.state.doc.lineAt(update.state.selection.main.head).number;
+            onActiveLineChangeRef.current(line);
+          }
         }),
         EditorView.domEventHandlers({
+          scroll: (_event, view) => {
+            if (onActiveLineChangeRef.current) {
+              const topBlock = view.lineBlockAtHeight(view.scrollDOM.scrollTop + 40);
+              const line = view.state.doc.lineAt(topBlock.from).number;
+              onActiveLineChangeRef.current(line);
+            }
+          },
           blur: () => {
             onBlurRef.current?.();
           },

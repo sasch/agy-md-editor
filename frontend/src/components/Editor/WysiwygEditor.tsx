@@ -72,9 +72,15 @@ import {
   unfoldHeadingContainingPos,
 } from './HeadingFoldExtension';
 import { FindReplaceBar } from './FindReplaceBar';
+import { SearchOverviewRuler } from './SearchOverviewRuler';
 import { RawMarkdownEditor, RawMarkdownEditorHandle } from './RawMarkdownEditor';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 import { LinkNoteModal } from './LinkNoteModal';
+import {
+  OutlineSidebar,
+  OutlineHeading,
+  extractMarkdownHeadings,
+} from '../Sidebar/OutlineSidebar';
 
 interface WysiwygEditorProps {
   content: string;
@@ -89,6 +95,8 @@ interface WysiwygEditorProps {
   smartTypography?: boolean;
   showLineNumbers?: boolean;
   wordWrap?: boolean;
+  showOutline?: boolean;
+  onCloseOutline?: () => void;
 }
 
 // Extend TaskList with `tight: true` so prosemirror-markdown serializes tight todo lists without blank lines
@@ -163,6 +171,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   smartTypography = true,
   showLineNumbers = true,
   wordWrap = true,
+  showOutline = false,
+  onCloseOutline,
 }) => {
   const [isRawMode, setIsRawMode] = useState(false);
   const [rawText, setRawText] = useState(content);
@@ -173,6 +183,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [matchCount, setMatchCount] = useState(0);
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const [matchRatios, setMatchRatios] = useState<number[]>([]);
   const [findFocusTrigger, setFindFocusTrigger] = useState(0);
 
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -215,6 +226,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     placeAbove: boolean;
   } | null>(null);
   const hoveredAnchorRef = useRef<HTMLAnchorElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [wysiwygHeadings, setWysiwygHeadings] = useState<OutlineHeading[]>([]);
+  const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
+  const [rawActiveLine, setRawActiveLine] = useState<number>(1);
 
   const filePathRef = useRef(filePath);
   const onOpenFileRef = useRef(onOpenFile);
@@ -626,6 +641,126 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     }
   }, []);
 
+  // Extract headings live from TipTap ProseMirror document in WYSIWYG mode
+  const syncWysiwygHeadings = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed || ed.isDestroyed) return;
+    const found: OutlineHeading[] = [];
+    ed.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'heading') {
+        const text = node.textContent.trim();
+        if (text) {
+          found.push({
+            id: `pm-${pos}-${found.length}`,
+            level: Number(node.attrs.level) || 1,
+            text,
+            pos,
+          });
+        }
+      }
+    });
+    setWysiwygHeadings(found);
+
+    // Track active heading by cursor position
+    const cursorPos = ed.state.selection.from;
+    let active: string | null = null;
+    for (const h of found) {
+      if (h.pos !== undefined && h.pos <= cursorPos) {
+        active = h.id;
+      } else {
+        break;
+      }
+    }
+    if (active) setActiveHeadingId(active);
+  }, []);
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    syncWysiwygHeadings();
+    editor.on('update', syncWysiwygHeadings);
+    editor.on('selectionUpdate', syncWysiwygHeadings);
+    return () => {
+      editor.off('update', syncWysiwygHeadings);
+      editor.off('selectionUpdate', syncWysiwygHeadings);
+    };
+  }, [editor, syncWysiwygHeadings]);
+
+  const rawHeadings = useMemo(
+    () => (isRawMode ? extractMarkdownHeadings(rawText) : []),
+    [isRawMode, rawText]
+  );
+
+  const outlineHeadings = isRawMode ? rawHeadings : wysiwygHeadings;
+
+  // Update active heading when scrolling/moving cursor in Raw mode
+  useEffect(() => {
+    if (!isRawMode) return;
+    let active: string | null = null;
+    for (const h of rawHeadings) {
+      if (h.line !== undefined && h.line <= rawActiveLine) {
+        active = h.id;
+      } else {
+        break;
+      }
+    }
+    setActiveHeadingId(active || rawHeadings[0]?.id || null);
+  }, [isRawMode, rawHeadings, rawActiveLine]);
+
+  // Track active heading on scroll in WYSIWYG mode (and dismiss link tooltip)
+  const handleWysiwygScroll = useCallback(() => {
+    handleEditorMouseLeave();
+    if (isRawMode) return;
+    const container = scrollContainerRef.current;
+    const ed = editorRef.current;
+    if (!container || !ed || ed.isDestroyed || wysiwygHeadings.length === 0) return;
+
+    const containerTop = container.getBoundingClientRect().top;
+    let active: string | null = wysiwygHeadings[0].id;
+    for (const h of wysiwygHeadings) {
+      if (h.pos === undefined) continue;
+      const dom = ed.view.nodeDOM(h.pos) as HTMLElement | null;
+      if (!dom || typeof dom.getBoundingClientRect !== 'function') continue;
+      const rect = dom.getBoundingClientRect();
+      // Ignore folded (hidden) headings whose height is 0
+      if (rect.height === 0) continue;
+      if (rect.top <= containerTop + 88) {
+        active = h.id;
+      } else {
+        break;
+      }
+    }
+    setActiveHeadingId(active);
+  }, [handleEditorMouseLeave, isRawMode, wysiwygHeadings]);
+
+  // Jump smoothly to clicked heading (auto-unfolding collapsed chapters in WYSIWYG mode)
+  const handleSelectOutlineHeading = useCallback(
+    (heading: OutlineHeading) => {
+      setActiveHeadingId(heading.id);
+      if (isRawMode) {
+        if (heading.line !== undefined) {
+          rawEditorRef.current?.scrollToLine(heading.line);
+        }
+        return;
+      }
+      const ed = editorRef.current;
+      if (!ed || ed.isDestroyed || heading.pos === undefined) return;
+
+      // Unfold any collapsed parent chapter containing this heading
+      unfoldHeadingContainingPos(ed, heading.pos, foldStorageKeyRef.current);
+
+      const targetPos = Math.min(heading.pos + 1, ed.state.doc.content.size);
+      ed.chain().focus().setTextSelection(targetPos).run();
+
+      requestAnimationFrame(() => {
+        const dom = ed.view.nodeDOM(heading.pos!) as HTMLElement | null;
+        if (dom && typeof dom.scrollIntoView === 'function') {
+          dom.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    },
+    [isRawMode]
+  );
+
   const getEditorMenuItems = (): (ContextMenuItem | 'separator')[] => {
     if (!editorMenu) return [];
     const items: (ContextMenuItem | 'separator')[] = [];
@@ -897,6 +1032,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           const res = rawEditorRef.current.setSearch(query, matchCase, targetIndex);
           setMatchCount(res.total);
           setActiveMatchIndex(res.activeIndex);
+          setMatchRatios(res.matchRatios);
         }
         return;
       }
@@ -911,10 +1047,40 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           })
         );
         const st = searchPluginKey.getState(view.state);
-        setMatchCount(st?.matches.length ?? 0);
+        const matches = st?.matches ?? [];
+        setMatchCount(matches.length);
         setActiveMatchIndex(st?.activeIndex ?? 0);
-        if (scroll && st && st.matches.length > 0) {
-          const activeMatch = st.matches[st.activeIndex];
+
+        // Compute proportional vertical positions for the right-side SearchOverviewRuler
+        if (matches.length === 0) {
+          setMatchRatios([]);
+        } else {
+          const container = scrollContainerRef.current;
+          const docSize = Math.max(1, view.state.doc.content.size);
+          if (container) {
+            const containerRect = container.getBoundingClientRect();
+            const scrollHeight = Math.max(1, container.scrollHeight);
+            const scrollTop = container.scrollTop;
+            const ratios = matches.map((m) => {
+              try {
+                const coords = view.coordsAtPos(m.from);
+                if (coords.top !== 0 || coords.bottom !== 0) {
+                  const contentY = coords.top - containerRect.top + scrollTop;
+                  return Math.max(0, Math.min(1, contentY / scrollHeight));
+                }
+              } catch {
+                // fallback below for folded/unmounted positions
+              }
+              return Math.max(0, Math.min(1, m.from / docSize));
+            });
+            setMatchRatios(ratios);
+          } else {
+            setMatchRatios(matches.map((m) => Math.max(0, Math.min(1, m.from / docSize))));
+          }
+        }
+
+        if (scroll && st && matches.length > 0) {
+          const activeMatch = matches[st.activeIndex];
           if (activeMatch) {
             unfoldHeadingContainingPos(editorRef.current, activeMatch.from, foldStorageKeyRef.current);
           }
@@ -1002,6 +1168,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         const res = rawEditorRef.current.replaceCurrent(replaceText);
         setMatchCount(res.total);
         setActiveMatchIndex(res.activeIndex);
+        setMatchRatios(res.matchRatios);
       }
       return;
     }
@@ -1552,9 +1719,14 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         </div>
       </div>
 
-      {/* Main Content Area (relative for floating Find & Replace bar) */}
-      <div className="relative flex-1 overflow-y-auto">
-        <FindReplaceBar
+      {/* Main Content Area + Optional Right Outline Sidebar */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleWysiwygScroll}
+          className="relative flex-1 overflow-y-auto"
+        >
+          <FindReplaceBar
           isOpen={isFindOpen}
           showReplace={showReplace}
           query={findQuery}
@@ -1590,6 +1762,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                 setLinkSelectedText('');
                 setIsLinkModalOpen(true);
               }}
+              onActiveLineChange={setRawActiveLine}
               showLineNumbers={showLineNumbers}
               wordWrap={wordWrap}
             />
@@ -1647,6 +1820,24 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
               <EditorContent editor={editor} />
             </div>
           </div>
+        )}
+        </div>
+
+        {isFindOpen && matchRatios.length > 0 && (
+          <SearchOverviewRuler
+            matchRatios={matchRatios}
+            activeMatchIndex={activeMatchIndex}
+            onSelectMatch={(idx) => syncSearch(findQuery, caseSensitive, idx, true)}
+          />
+        )}
+
+        {showOutline && (
+          <OutlineSidebar
+            headings={outlineHeadings}
+            activeHeadingId={activeHeadingId}
+            onSelectHeading={handleSelectOutlineHeading}
+            onClose={() => onCloseOutline?.()}
+          />
         )}
       </div>
 
