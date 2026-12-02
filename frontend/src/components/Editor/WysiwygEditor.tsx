@@ -75,6 +75,7 @@ import { FindReplaceBar } from './FindReplaceBar';
 import { SearchOverviewRuler } from './SearchOverviewRuler';
 import { RawMarkdownEditor, RawMarkdownEditorHandle } from './RawMarkdownEditor';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
+import { ResizeHandle } from '../Common/ResizeHandle';
 import { LinkNoteModal } from './LinkNoteModal';
 import {
   OutlineSidebar,
@@ -97,6 +98,9 @@ interface WysiwygEditorProps {
   wordWrap?: boolean;
   showOutline?: boolean;
   onCloseOutline?: () => void;
+  outlineWidth?: number;
+  onResizeOutline?: (deltaX: number) => void;
+  onResetOutlineWidth?: () => void;
 }
 
 // Extend TaskList with `tight: true` so prosemirror-markdown serializes tight todo lists without blank lines
@@ -173,6 +177,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   wordWrap = true,
   showOutline = false,
   onCloseOutline,
+  outlineWidth = 256,
+  onResizeOutline,
+  onResetOutlineWidth,
 }) => {
   const [isRawMode, setIsRawMode] = useState(false);
   const [rawText, setRawText] = useState(content);
@@ -1832,12 +1839,22 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         )}
 
         {showOutline && (
-          <OutlineSidebar
-            headings={outlineHeadings}
-            activeHeadingId={activeHeadingId}
-            onSelectHeading={handleSelectOutlineHeading}
-            onClose={() => onCloseOutline?.()}
-          />
+          <>
+            {onResizeOutline && onResetOutlineWidth && (
+              <ResizeHandle
+                side="right"
+                onResize={onResizeOutline}
+                onReset={onResetOutlineWidth}
+              />
+            )}
+            <OutlineSidebar
+              headings={outlineHeadings}
+              activeHeadingId={activeHeadingId}
+              onSelectHeading={handleSelectOutlineHeading}
+              onClose={() => onCloseOutline?.()}
+              width={outlineWidth}
+            />
+          </>
         )}
       </div>
 

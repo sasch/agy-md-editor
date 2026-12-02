@@ -35,7 +35,7 @@ export const GlobalSearchPanel: React.FC<GlobalSearchPanelProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-workspace-bg border-r border-workspace-border select-none w-80 shrink-0">
+    <div className="flex flex-col h-full bg-workspace-bg border-r border-workspace-border select-none w-full">
       <div className="flex items-center justify-between px-3 py-2 border-b border-workspace-border">
         <span className="text-xs font-semibold tracking-wider uppercase text-workspace-muted">
           Search in Workspace

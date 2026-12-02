@@ -76,6 +76,7 @@ interface OutlineSidebarProps {
   activeHeadingId: string | null;
   onSelectHeading: (heading: OutlineHeading) => void;
   onClose: () => void;
+  width?: number;
 }
 
 export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({
@@ -83,6 +84,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({
   activeHeadingId,
   onSelectHeading,
   onClose,
+  width = 256,
 }) => {
   const [filter, setFilter] = useState('');
 
@@ -98,7 +100,10 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({
   }, [headings, filter]);
 
   return (
-    <aside className="w-64 bg-workspace-bg border-l border-workspace-border flex flex-col h-full select-none shrink-0">
+    <aside
+      style={{ width: `${width}px` }}
+      className="bg-workspace-bg border-l border-workspace-border flex flex-col h-full select-none shrink-0 overflow-hidden"
+    >
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-workspace-border shrink-0">
         <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-workspace-muted">

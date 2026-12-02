@@ -35,6 +35,7 @@ import { AboutModal } from './components/Modals/AboutModal';
 import { VersionHistoryModal } from './components/Modals/VersionHistoryModal';
 import { UpdateModal } from './components/Modals/UpdateModal';
 import { Toast } from './components/Common/Toast';
+import { ResizeHandle } from './components/Common/ResizeHandle';
 import {
   Folder,
   FolderOpen,
@@ -73,6 +74,42 @@ export function App() {
   const [isOutlineOpen, setIsOutlineOpen] = useState<boolean>(() => {
     return localStorage.getItem('agy_outline_open') === 'true';
   });
+  const [leftSidebarWidth, setLeftSidebarWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('agy_left_sidebar_width'));
+    return Number.isFinite(saved) && saved >= 180 && saved <= 560 ? saved : 272;
+  });
+  const [outlineWidth, setOutlineWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('agy_outline_width'));
+    return Number.isFinite(saved) && saved >= 180 && saved <= 520 ? saved : 256;
+  });
+
+  const handleResizeLeftSidebar = useCallback((deltaX: number) => {
+    setLeftSidebarWidth((prev) => {
+      const maxAllowed = Math.min(560, Math.max(240, window.innerWidth - 380));
+      const next = Math.max(180, Math.min(maxAllowed, prev + deltaX));
+      localStorage.setItem('agy_left_sidebar_width', String(next));
+      return next;
+    });
+  }, []);
+
+  const handleResetLeftSidebar = useCallback(() => {
+    setLeftSidebarWidth(272);
+    localStorage.setItem('agy_left_sidebar_width', '272');
+  }, []);
+
+  const handleResizeOutline = useCallback((deltaX: number) => {
+    setOutlineWidth((prev) => {
+      const maxAllowed = Math.min(520, Math.max(240, window.innerWidth - 380));
+      const next = Math.max(180, Math.min(maxAllowed, prev + deltaX));
+      localStorage.setItem('agy_outline_width', String(next));
+      return next;
+    });
+  }, []);
+
+  const handleResetOutline = useCallback(() => {
+    setOutlineWidth(256);
+    localStorage.setItem('agy_outline_width', '256');
+  }, []);
 
   const setOutlineOpen = useCallback((next: boolean) => {
     setIsOutlineOpen(next);
@@ -566,17 +603,17 @@ export function App() {
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
 
-  // Dynamic Window Title with Version v0.7.0
+  // Dynamic Window Title with Version v0.7.1
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = serverInfo?.workspace
       ? serverInfo.workspace.split('/').pop() || serverInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.7.0';
+    let title = 'AGY Markdown Editor v0.7.1';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.7.0 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.7.1 — ${activeName} (${wsName})`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.7.0 — ${wsName}`;
+      title = `AGY Markdown Editor v0.7.1 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, serverInfo?.workspace]);
@@ -648,48 +685,50 @@ export function App() {
   return (
     <div className="flex flex-col h-full bg-workspace-bg text-workspace-text select-none">
       {/* Top Application Bar */}
-      <header className="h-10 bg-workspace-bg border-b border-workspace-border flex items-center justify-between px-3 shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 font-semibold text-xs tracking-wider text-workspace-text">
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />
-            <span>AGY MD EDITOR</span>
+      <header className="h-10 bg-workspace-bg border-b border-workspace-border flex items-center justify-between gap-2 px-3 shrink-0 overflow-hidden">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 font-semibold text-xs tracking-wider text-workspace-text whitespace-nowrap shrink-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shrink-0" />
+            <span className="hidden md:inline">AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.7.0
+              v0.7.1
             </span>
           </div>
 
-          <span className="text-zinc-600">|</span>
+          <span className="text-zinc-600 shrink-0">|</span>
 
           {/* Menu Bar (File, Settings, Help) */}
-          <MenuBar
-            onOpenFile={handleNativeOpenFile}
-            onQuickOpen={() => setIsQuickOpen(true)}
-            onSave={() => handleSaveFile()}
-            onSaveAs={handleSaveAs}
-            onOpenWorkspace={() => setIsWorkspaceModal(true)}
-            onExit={quitApp}
-            onOpenSettings={() => setIsSettingsModal(true)}
-            onOpenAbout={() => setIsAboutModal(true)}
-            onOpenVersionHistory={() => setIsVersionHistoryModal(true)}
-            onCheckForUpdates={handleOpenUpdateModal}
-            onOpenGitHubIssues={() => openURL('https://github.com/sasch/agy-md-editor/issues')}
-            onCopyFileName={() => activeTab && copyFileName(activeTab.path)}
-            onCopyRelativePath={() => activeTab && copyRelativePath(activeTab.path)}
-            onCopyFullPath={() => activeTab && copyFullPath(activeTab.path)}
-            hasActiveTab={Boolean(activeTab)}
-          />
+          <div className="shrink-0">
+            <MenuBar
+              onOpenFile={handleNativeOpenFile}
+              onQuickOpen={() => setIsQuickOpen(true)}
+              onSave={() => handleSaveFile()}
+              onSaveAs={handleSaveAs}
+              onOpenWorkspace={() => setIsWorkspaceModal(true)}
+              onExit={quitApp}
+              onOpenSettings={() => setIsSettingsModal(true)}
+              onOpenAbout={() => setIsAboutModal(true)}
+              onOpenVersionHistory={() => setIsVersionHistoryModal(true)}
+              onCheckForUpdates={handleOpenUpdateModal}
+              onOpenGitHubIssues={() => openURL('https://github.com/sasch/agy-md-editor/issues')}
+              onCopyFileName={() => activeTab && copyFileName(activeTab.path)}
+              onCopyRelativePath={() => activeTab && copyRelativePath(activeTab.path)}
+              onCopyFullPath={() => activeTab && copyFullPath(activeTab.path)}
+              hasActiveTab={Boolean(activeTab)}
+            />
+          </div>
 
-          <span className="text-zinc-600">|</span>
+          <span className="text-zinc-600 shrink-0 hidden sm:inline">|</span>
 
           <button
             onClick={() => setIsWorkspaceModal(true)}
             title="Switch Workspace Folder"
-            className="group flex items-center gap-1.5 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-300 font-mono truncate max-w-sm border border-transparent hover:border-zinc-700 transition-colors cursor-pointer"
+            className="group hidden sm:flex items-center gap-1.5 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-300 font-mono truncate min-w-0 max-w-[140px] lg:max-w-xs border border-transparent hover:border-zinc-700 transition-colors cursor-pointer whitespace-nowrap"
           >
             <FolderOpen className="w-3.5 h-3.5 text-blue-400 shrink-0" />
             <span className="truncate">
               {serverInfo?.workspace
-                ? serverInfo.workspace.split('/').pop() || serverInfo.workspace
+                ? serverInfo.workspace.split(/[/\\]/).pop() || serverInfo.workspace
                 : 'Workspace'}
             </span>
             <ChevronDown className="w-3 h-3 text-zinc-500 group-hover:text-zinc-300 shrink-0" />
@@ -697,39 +736,39 @@ export function App() {
         </div>
 
         {/* Global Quick Actions */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {updateInfo?.updateAvailable && (
             <button
               onClick={() => setIsUpdateModal(true)}
               title={`Version v${updateInfo.latestVersion} is available — click to review and install`}
-              className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+              className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ArrowUpCircle className="w-3.5 h-3.5" />
-              <span>Update v{updateInfo.latestVersion}</span>
+              <ArrowUpCircle className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">Update v{updateInfo.latestVersion}</span>
             </button>
           )}
           <button
             onClick={toggleAutoSave}
             title={autoSave ? 'Auto-Save is ON (saves automatically when tab loses focus)' : 'Auto-Save is OFF'}
-            className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border transition-colors ${
+            className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
               autoSave
                 ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
                 : 'bg-zinc-800/60 text-zinc-400 border-zinc-700 hover:text-zinc-200'
             }`}
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${autoSave ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
-            <span className="hidden sm:inline">Auto-Save:</span>
-            <span>{autoSave ? 'ON' : 'OFF'}</span>
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${autoSave ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
+            <span className="hidden xl:inline">Auto-Save:</span>
+            <span className="hidden sm:inline">{autoSave ? 'ON' : 'OFF'}</span>
           </button>
 
           <button
             onClick={() => setIsQuickOpen(true)}
             title="Quick Open (Ctrl+P)"
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-workspace-surface hover:bg-workspace-border text-xs text-zinc-400 hover:text-zinc-200 transition-colors"
+            className="flex items-center gap-1.5 px-2 py-1 rounded bg-workspace-surface hover:bg-workspace-border text-xs text-zinc-400 hover:text-zinc-200 transition-colors whitespace-nowrap shrink-0"
           >
-            <Search className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Find File</span>
-            <kbd className="hidden md:inline px-1 py-0.2 rounded bg-zinc-800 text-[10px] text-zinc-400 border border-zinc-700">
+            <Search className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden lg:inline">Find File</span>
+            <kbd className="hidden xl:inline px-1 py-0.2 rounded bg-zinc-800 text-[10px] text-zinc-400 border border-zinc-700">
               Ctrl+P
             </kbd>
           </button>
@@ -737,13 +776,13 @@ export function App() {
           <button
             onClick={toggleOutline}
             title="Toggle Outline Sidebar (Ctrl+Alt+O)"
-            className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border transition-colors ${
+            className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
               isOutlineOpen
                 ? 'bg-blue-500/15 text-blue-300 border-blue-500/30 hover:bg-blue-500/25'
                 : 'bg-workspace-surface text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-workspace-border'
             }`}
           >
-            <ListTree className="w-3.5 h-3.5" />
+            <ListTree className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden lg:inline">Outline</span>
           </button>
         </div>
@@ -793,39 +832,51 @@ export function App() {
           </button>
         </nav>
 
-        {/* Dynamic Sidebar Panel */}
-        {activeSidebar === 'explorer' && (
-          <div className="w-64 h-full shrink-0">
-            <FileTree
-              root={tree}
-              workspaceRoot={serverInfo?.workspace}
-              activeFilePath={activeTab?.path}
-              onOpenFile={handleOpenFile}
-              onCreateFile={handleCreateFile}
-              onRenameFile={handleRenameFile}
-              onDeleteFile={handleDeleteFile}
-              onRefresh={loadWorkspace}
-              onCopyFileName={copyFileName}
-              onCopyRelativePath={copyRelativePath}
-              onCopyFullPath={copyFullPath}
-              onOpenExternal={handleOpenWithDefaultApp}
+        {/* Dynamic Resizable Left Sidebar Panel */}
+        {activeSidebar && (
+          <>
+            <div
+              style={{ width: `${leftSidebarWidth}px` }}
+              className="h-full shrink-0 overflow-hidden"
+            >
+              {activeSidebar === 'explorer' && (
+                <FileTree
+                  root={tree}
+                  workspaceRoot={serverInfo?.workspace}
+                  activeFilePath={activeTab?.path}
+                  onOpenFile={handleOpenFile}
+                  onCreateFile={handleCreateFile}
+                  onRenameFile={handleRenameFile}
+                  onDeleteFile={handleDeleteFile}
+                  onRefresh={loadWorkspace}
+                  onCopyFileName={copyFileName}
+                  onCopyRelativePath={copyRelativePath}
+                  onCopyFullPath={copyFullPath}
+                  onOpenExternal={handleOpenWithDefaultApp}
+                />
+              )}
+
+              {activeSidebar === 'search' && (
+                <GlobalSearchPanel
+                  onOpenFile={handleOpenFile}
+                  onClose={() => setActiveSidebar(null)}
+                />
+              )}
+
+              {activeSidebar === 'git' && (
+                <GitSidebar
+                  status={gitStatus}
+                  onRefresh={loadWorkspace}
+                  onClose={() => setActiveSidebar(null)}
+                />
+              )}
+            </div>
+            <ResizeHandle
+              side="left"
+              onResize={handleResizeLeftSidebar}
+              onReset={handleResetLeftSidebar}
             />
-          </div>
-        )}
-
-        {activeSidebar === 'search' && (
-          <GlobalSearchPanel
-            onOpenFile={handleOpenFile}
-            onClose={() => setActiveSidebar(null)}
-          />
-        )}
-
-        {activeSidebar === 'git' && (
-          <GitSidebar
-            status={gitStatus}
-            onRefresh={loadWorkspace}
-            onClose={() => setActiveSidebar(null)}
-          />
+          </>
         )}
 
         {/* Center Editor Container */}
@@ -859,6 +910,9 @@ export function App() {
                 wordWrap={editorSettings.wordWrap}
                 showOutline={isOutlineOpen}
                 onCloseOutline={() => setOutlineOpen(false)}
+                outlineWidth={outlineWidth}
+                onResizeOutline={handleResizeOutline}
+                onResetOutlineWidth={handleResetOutline}
                 onOpenFile={handleOpenFile}
                 onContentChange={handleContentChange}
                 onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}

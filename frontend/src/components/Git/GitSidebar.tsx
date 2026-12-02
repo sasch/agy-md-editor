@@ -222,7 +222,7 @@ export const GitSidebar: React.FC<GitSidebarProps> = ({
     const isEmpty = status.workspaceEmpty !== false;
 
     return (
-      <div className="w-80 bg-workspace-bg border-r border-workspace-border flex flex-col h-full select-none shrink-0">
+      <div className="w-full bg-workspace-bg border-r border-workspace-border flex flex-col h-full select-none">
         <div className="flex items-center justify-between px-3 py-2 border-b border-workspace-border">
           <span className="text-xs font-semibold uppercase text-workspace-muted">
             Source Control
@@ -333,7 +333,7 @@ export const GitSidebar: React.FC<GitSidebarProps> = ({
   const browserUrl = status.remoteUrl ? toBrowserURL(status.remoteUrl) : null;
 
   return (
-    <div className="w-80 bg-workspace-bg border-r border-workspace-border flex flex-col h-full select-none shrink-0">
+    <div className="w-full bg-workspace-bg border-r border-workspace-border flex flex-col h-full select-none">
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-workspace-border shrink-0">
         <div className="flex items-center gap-1.5 text-xs font-medium text-workspace-text min-w-0">
