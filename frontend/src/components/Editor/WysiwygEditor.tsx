@@ -72,6 +72,7 @@ import {
   unfoldHeadingContainingPos,
 } from './HeadingFoldExtension';
 import { FindReplaceBar } from './FindReplaceBar';
+import { SearchOverviewRuler } from './SearchOverviewRuler';
 import { RawMarkdownEditor, RawMarkdownEditorHandle } from './RawMarkdownEditor';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 import { LinkNoteModal } from './LinkNoteModal';
@@ -182,6 +183,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [matchCount, setMatchCount] = useState(0);
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+  const [matchRatios, setMatchRatios] = useState<number[]>([]);
   const [findFocusTrigger, setFindFocusTrigger] = useState(0);
 
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -1030,6 +1032,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           const res = rawEditorRef.current.setSearch(query, matchCase, targetIndex);
           setMatchCount(res.total);
           setActiveMatchIndex(res.activeIndex);
+          setMatchRatios(res.matchRatios);
         }
         return;
       }
@@ -1044,10 +1047,40 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           })
         );
         const st = searchPluginKey.getState(view.state);
-        setMatchCount(st?.matches.length ?? 0);
+        const matches = st?.matches ?? [];
+        setMatchCount(matches.length);
         setActiveMatchIndex(st?.activeIndex ?? 0);
-        if (scroll && st && st.matches.length > 0) {
-          const activeMatch = st.matches[st.activeIndex];
+
+        // Compute proportional vertical positions for the right-side SearchOverviewRuler
+        if (matches.length === 0) {
+          setMatchRatios([]);
+        } else {
+          const container = scrollContainerRef.current;
+          const docSize = Math.max(1, view.state.doc.content.size);
+          if (container) {
+            const containerRect = container.getBoundingClientRect();
+            const scrollHeight = Math.max(1, container.scrollHeight);
+            const scrollTop = container.scrollTop;
+            const ratios = matches.map((m) => {
+              try {
+                const coords = view.coordsAtPos(m.from);
+                if (coords.top !== 0 || coords.bottom !== 0) {
+                  const contentY = coords.top - containerRect.top + scrollTop;
+                  return Math.max(0, Math.min(1, contentY / scrollHeight));
+                }
+              } catch {
+                // fallback below for folded/unmounted positions
+              }
+              return Math.max(0, Math.min(1, m.from / docSize));
+            });
+            setMatchRatios(ratios);
+          } else {
+            setMatchRatios(matches.map((m) => Math.max(0, Math.min(1, m.from / docSize))));
+          }
+        }
+
+        if (scroll && st && matches.length > 0) {
+          const activeMatch = matches[st.activeIndex];
           if (activeMatch) {
             unfoldHeadingContainingPos(editorRef.current, activeMatch.from, foldStorageKeyRef.current);
           }
@@ -1135,6 +1168,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         const res = rawEditorRef.current.replaceCurrent(replaceText);
         setMatchCount(res.total);
         setActiveMatchIndex(res.activeIndex);
+        setMatchRatios(res.matchRatios);
       }
       return;
     }
@@ -1788,6 +1822,14 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           </div>
         )}
         </div>
+
+        {isFindOpen && matchRatios.length > 0 && (
+          <SearchOverviewRuler
+            matchRatios={matchRatios}
+            activeMatchIndex={activeMatchIndex}
+            onSelectMatch={(idx) => syncSearch(findQuery, caseSensitive, idx, true)}
+          />
+        )}
 
         {showOutline && (
           <OutlineSidebar

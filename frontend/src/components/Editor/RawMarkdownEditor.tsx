@@ -28,6 +28,7 @@ import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 export interface RawSearchResult {
   total: number;
   activeIndex: number;
+  matchRatios: number[];
 }
 
 export interface RawMarkdownEditorHandle {
@@ -287,7 +288,7 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       },
       setSearch: (query: string, caseSensitive: boolean, activeIndex: number) => {
         const view = viewRef.current;
-        if (!view) return { total: 0, activeIndex: 0 };
+        if (!view) return { total: 0, activeIndex: 0, matchRatios: [] };
         view.dispatch({
           effects: setRawSearchEffect.of({ query, caseSensitive, activeIndex }),
         });
@@ -298,13 +299,17 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
             effects: EditorView.scrollIntoView(m.from, { y: 'center' }),
           });
         }
-        return { total: next.matches.length, activeIndex: next.activeIndex };
+        const totalLines = view.state.doc.lines;
+        const matchRatios = next.matches.map((m) =>
+          totalLines <= 1 ? 0.5 : (view.state.doc.lineAt(m.from).number - 1) / (totalLines - 1)
+        );
+        return { total: next.matches.length, activeIndex: next.activeIndex, matchRatios };
       },
       replaceCurrent: (replaceText: string) => {
         const view = viewRef.current;
-        if (!view) return { total: 0, activeIndex: 0 };
+        if (!view) return { total: 0, activeIndex: 0, matchRatios: [] };
         const st = view.state.field(rawSearchField);
-        if (st.matches.length === 0) return { total: 0, activeIndex: 0 };
+        if (st.matches.length === 0) return { total: 0, activeIndex: 0, matchRatios: [] };
         const m = st.matches[st.activeIndex];
         view.dispatch({
           changes: { from: m.from, to: m.to, insert: replaceText },
@@ -316,7 +321,11 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
             effects: EditorView.scrollIntoView(nextMatch.from, { y: 'center' }),
           });
         }
-        return { total: after.matches.length, activeIndex: after.activeIndex };
+        const totalLines = view.state.doc.lines;
+        const matchRatios = after.matches.map((mt) =>
+          totalLines <= 1 ? 0.5 : (view.state.doc.lineAt(mt.from).number - 1) / (totalLines - 1)
+        );
+        return { total: after.matches.length, activeIndex: after.activeIndex, matchRatios };
       },
       replaceAll: (replaceText: string) => {
         const view = viewRef.current;
