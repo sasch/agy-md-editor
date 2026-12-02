@@ -52,6 +52,11 @@ jobs:
         run: |
           wails build -platform windows/amd64
 
+      - name: Generate SHA-256 Checksums
+        run: |
+          cd build/bin
+          sha256sum agy-md-editor agy-md-editor.exe > checksums.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
@@ -59,4 +64,5 @@ jobs:
           files: |
             build/bin/agy-md-editor
             build/bin/agy-md-editor.exe
+            build/bin/checksums.txt
           generate_release_notes: true
