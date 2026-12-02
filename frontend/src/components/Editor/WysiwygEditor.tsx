@@ -242,7 +242,12 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   // Extract initial frontmatter and body
   const initialParsed = useMemo(() => parseFrontmatter(content), []);
   const [frontmatter, setFrontmatter] = useState<string | null>(initialParsed.frontmatter);
-  const [showProperties, setShowProperties] = useState(true);
+  const [showProperties, setShowProperties] = useState(false);
+
+  // Always start collapsed when switching to another file
+  useEffect(() => {
+    setShowProperties(false);
+  }, [filePath]);
 
   const handlePasteImageRef = useRef<(file: File) => Promise<void>>(() => Promise.resolve());
 
