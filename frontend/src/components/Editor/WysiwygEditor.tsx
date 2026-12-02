@@ -50,6 +50,7 @@ import {
   ExternalLink,
   Unlink,
   TextSelect,
+  FileText,
 } from 'lucide-react';
 import { FileNode } from '../../types/workspace';
 import { resolveRelativePath } from '../../utils/path';
@@ -205,6 +206,15 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     hasSelection: boolean;
     selectedText: string;
   } | null>(null);
+
+  const [linkTooltip, setLinkTooltip] = useState<{
+    url: string;
+    isExternal: boolean;
+    x: number;
+    y: number;
+    placeAbove: boolean;
+  } | null>(null);
+  const hoveredAnchorRef = useRef<HTMLAnchorElement | null>(null);
 
   const filePathRef = useRef(filePath);
   const onOpenFileRef = useRef(onOpenFile);
@@ -538,6 +548,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         }
       }
 
+      setLinkTooltip(null);
+      hoveredAnchorRef.current = null;
+
       setEditorMenu({
         x: e.clientX,
         y: e.clientY,
@@ -549,6 +562,64 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     },
     []
   );
+
+  const handleEditorMouseMove = useCallback((e: React.MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    const anchorEl = target?.closest('a') as HTMLAnchorElement | null;
+
+    if (!anchorEl) {
+      if (hoveredAnchorRef.current !== null) {
+        hoveredAnchorRef.current = null;
+        setLinkTooltip(null);
+      }
+      return;
+    }
+
+    if (hoveredAnchorRef.current === anchorEl) {
+      return;
+    }
+
+    const href = anchorEl.getAttribute('href') || '';
+    if (!href) {
+      hoveredAnchorRef.current = null;
+      setLinkTooltip(null);
+      return;
+    }
+
+    hoveredAnchorRef.current = anchorEl;
+    const isExternal = /^(https?:\/\/|mailto:|www\.)/i.test(href);
+    let displayUrl = href;
+    if (isExternal) {
+      displayUrl = href.startsWith('www.') ? `https://${href}` : href;
+    } else {
+      try {
+        displayUrl = resolveRelativePath(filePathRef.current, decodeURIComponent(href));
+      } catch {
+        displayUrl = href;
+      }
+    }
+
+    const rect = anchorEl.getBoundingClientRect();
+    const placeAbove = rect.top > 96;
+    const maxTooltipWidth = Math.min(560, window.innerWidth - 24);
+    const x = Math.max(12, Math.min(rect.left, window.innerWidth - maxTooltipWidth - 12));
+    const y = placeAbove ? rect.top - 8 : rect.bottom + 8;
+
+    setLinkTooltip({
+      url: displayUrl,
+      isExternal,
+      x,
+      y,
+      placeAbove,
+    });
+  }, []);
+
+  const handleEditorMouseLeave = useCallback(() => {
+    if (hoveredAnchorRef.current !== null) {
+      hoveredAnchorRef.current = null;
+      setLinkTooltip(null);
+    }
+  }, []);
 
   const getEditorMenuItems = (): (ContextMenuItem | 'separator')[] => {
     if (!editorMenu) return [];
@@ -1562,12 +1633,37 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
             )}
 
             {/* WYSIWYG Editor Body */}
-            <div onContextMenu={handleEditorContextMenu}>
+            <div
+              onContextMenu={handleEditorContextMenu}
+              onMouseMove={handleEditorMouseMove}
+              onMouseLeave={handleEditorMouseLeave}
+              onScroll={handleEditorMouseLeave}
+            >
               <EditorContent editor={editor} />
             </div>
           </div>
         )}
       </div>
+
+      {linkTooltip && (
+        <div
+          style={{
+            left: `${linkTooltip.x}px`,
+            top: `${linkTooltip.y}px`,
+            transform: linkTooltip.placeAbove ? 'translateY(-100%)' : 'none',
+          }}
+          className="fixed z-50 pointer-events-none max-w-[min(560px,calc(100vw-24px))] bg-zinc-900/95 border border-zinc-700/90 rounded-lg shadow-2xl px-2.5 py-1.5 backdrop-blur-sm flex items-start gap-2 animate-in fade-in duration-75"
+        >
+          {linkTooltip.isExternal ? (
+            <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
+          ) : (
+            <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+          )}
+          <span className="font-mono text-[11px] text-zinc-200 break-all leading-snug">
+            {linkTooltip.url}
+          </span>
+        </div>
+      )}
 
       {editorMenu && (
         <ContextMenu

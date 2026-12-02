@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.6.4)
+# AGY Markdown Editor (v0.6.5)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -36,7 +36,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - **TipTap WYSIWYG Mode**: Visual formatting with Obsidian/One Dark color hierarchy, collapsible headlines/chapters (remembered per file across restarts), date-safe ordered list handling (`01. Dez 2026` stays plain text), right-click context menu for links & text (Open Link, Copy Link URL/Text, Cut/Copy/Paste, Spellcheck), live GitHub Flavored Markdown (GFM) tables, nested interactive task lists (`- [x]`), Smart Typography (`-->` → `→`, `=>` → `⇒`, dashes, math & symbols), and lossless HTML comment styling (`<!-- gtid:... -->` as subtle badges).
   - **CodeMirror 6 Source Mode**: Clean syntax-highlighted raw markdown editor with native fold gutter, `@` linking, and `Ctrl+V` image paste.
   - **In-File Find & Replace**: Floating VS Code-style bar (`Ctrl+F` / `Ctrl+H`) in both WYSIWYG and Raw modes with live match highlighting and case-sensitive toggle.
-  - **Note Linking & Autocomplete**: Type `@` or press <kbd>Ctrl+K</kbd> to search workspace notes and instantly insert relative markdown links. External URLs open in your OS default browser.
+  - **Note Linking & Autocomplete**: Type `@` or press <kbd>Ctrl+K</kbd> to search workspace notes and instantly insert relative markdown links. Hover any external URL or internal note link to preview the full URL/path in a dark floating tooltip; external URLs open in your OS default browser.
   - **Frontmatter Visual Card**: Clean YAML frontmatter card rendered only when frontmatter is present, with "+ Properties" button to add on demand.
 - **⚡ Universal Search**:
   - **Quick Open (`Ctrl+P`)**: High-speed fuzzy search across all files in your workspace.
@@ -47,7 +47,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🔤 Simultaneous English + German Spellcheck**:
   - Built-in 100% offline dual-language spell checking (EN + DE simultaneously) with red wavy underlines, right-click suggestions, personal dictionary, and language selector in Settings.
 - **🪟 Dynamic Window Title**:
-  - Live window title displaying: `AGY Markdown Editor v0.6.4 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.6.5 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **🌿 Built-in Git Source Control & Graph**:
