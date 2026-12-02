@@ -52,7 +52,7 @@ import {
   TextSelect,
   FileText,
 } from 'lucide-react';
-import { FileNode } from '../../types/workspace';
+import { FileNode, TabViewState } from '../../types/workspace';
 import { resolveRelativePath } from '../../utils/path';
 import { uploadImage, openURL } from '../../utils/api';
 import { spellchecker, SpellcheckMode } from '../../utils/spellchecker';
@@ -101,6 +101,8 @@ interface WysiwygEditorProps {
   outlineWidth?: number;
   onResizeOutline?: (deltaX: number) => void;
   onResetOutlineWidth?: () => void;
+  initialViewState?: TabViewState;
+  onSaveViewState?: (state: TabViewState) => void;
 }
 
 // Extend TaskList with `tight: true` so prosemirror-markdown serializes tight todo lists without blank lines
@@ -180,8 +182,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   outlineWidth = 256,
   onResizeOutline,
   onResetOutlineWidth,
+  initialViewState,
+  onSaveViewState,
 }) => {
-  const [isRawMode, setIsRawMode] = useState(false);
+  const [isRawMode, setIsRawMode] = useState(initialViewState?.isRawMode ?? false);
   const [rawText, setRawText] = useState(content);
   const [isFindOpen, setIsFindOpen] = useState(false);
   const [showReplace, setShowReplace] = useState(false);
@@ -237,6 +241,37 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const [wysiwygHeadings, setWysiwygHeadings] = useState<OutlineHeading[]>([]);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
   const [rawActiveLine, setRawActiveLine] = useState<number>(1);
+  const onSaveViewStateRef = useRef(onSaveViewState);
+  onSaveViewStateRef.current = onSaveViewState;
+  const viewStateRef = useRef<TabViewState>({
+    scrollTop: initialViewState?.scrollTop ?? 0,
+    cursorPos: initialViewState?.cursorPos,
+    rawScrollTop: initialViewState?.rawScrollTop ?? 0,
+    rawCursorPos: initialViewState?.rawCursorPos,
+    isRawMode: initialViewState?.isRawMode ?? false,
+  });
+  const viewStateRestoredRef = useRef(false);
+
+  // Keep viewStateRef.isRawMode synced and save final view state on tab unmount
+  useEffect(() => {
+    viewStateRef.current.isRawMode = isRawMode;
+  }, [isRawMode]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollContainerRef.current && !viewStateRef.current.isRawMode) {
+        viewStateRef.current.scrollTop = scrollContainerRef.current.scrollTop;
+      }
+      if (editorRef.current && !editorRef.current.isDestroyed) {
+        viewStateRef.current.cursorPos = editorRef.current.state.selection.from;
+      }
+      if (rawEditorRef.current) {
+        viewStateRef.current.rawScrollTop = rawEditorRef.current.getScrollTop();
+        viewStateRef.current.rawCursorPos = rawEditorRef.current.getCursorPos();
+      }
+      onSaveViewStateRef.current?.({ ...viewStateRef.current });
+    };
+  }, []);
 
   const filePathRef = useRef(filePath);
   const onOpenFileRef = useRef(onOpenFile);
@@ -701,6 +736,37 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     };
   }, [editor, syncWysiwygHeadings]);
 
+  // Restore saved per-tab scroll & cursor position when switching back to an open tab
+  useEffect(() => {
+    if (viewStateRestoredRef.current || !initialViewState) return;
+    if (isRawMode) {
+      if (!rawEditorRef.current) return;
+      viewStateRestoredRef.current = true;
+      requestAnimationFrame(() => {
+        if (initialViewState.rawCursorPos !== undefined) {
+          rawEditorRef.current?.setCursorPos(initialViewState.rawCursorPos);
+        }
+        if (initialViewState.rawScrollTop !== undefined && initialViewState.rawScrollTop > 0) {
+          rawEditorRef.current?.setScrollTop(initialViewState.rawScrollTop);
+        }
+      });
+      return;
+    }
+    if (!editor || editor.isDestroyed) return;
+    viewStateRestoredRef.current = true;
+    requestAnimationFrame(() => {
+      if (editor && !editor.isDestroyed && initialViewState.cursorPos !== undefined) {
+        const pos = Math.max(0, Math.min(initialViewState.cursorPos, editor.state.doc.content.size));
+        editor.commands.setTextSelection(pos);
+      }
+      requestAnimationFrame(() => {
+        if (scrollContainerRef.current && initialViewState.scrollTop > 0) {
+          scrollContainerRef.current.scrollTop = initialViewState.scrollTop;
+        }
+      });
+    });
+  }, [editor, isRawMode, initialViewState]);
+
   const rawHeadings = useMemo(
     () => (isRawMode ? extractMarkdownHeadings(rawText) : []),
     [isRawMode, rawText]
@@ -727,6 +793,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     handleEditorMouseLeave();
     if (isRawMode) return;
     const container = scrollContainerRef.current;
+    if (container) {
+      viewStateRef.current.scrollTop = container.scrollTop;
+    }
     const ed = editorRef.current;
     if (!container || !ed || ed.isDestroyed || wysiwygHeadings.length === 0) return;
 

@@ -28,7 +28,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
 
           <h2 className="text-xl font-bold text-white tracking-tight">AGY Markdown Editor</h2>
           <div className="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30 text-xs font-mono font-medium">
-            v0.7.5
+            v0.7.6
           </div>
         </div>
 

@@ -41,6 +41,10 @@ export interface RawMarkdownEditorHandle {
   foldAll: () => void;
   unfoldAll: () => void;
   scrollToLine: (lineNumber: number) => void;
+  getScrollTop: () => number;
+  setScrollTop: (top: number) => void;
+  getCursorPos: () => number;
+  setCursorPos: (pos: number) => void;
 }
 
 interface RawSearchState {
@@ -357,6 +361,23 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
           effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 24 }),
         });
         view.focus();
+      },
+      getScrollTop: () => {
+        return viewRef.current?.scrollDOM.scrollTop ?? 0;
+      },
+      setScrollTop: (top: number) => {
+        if (viewRef.current) {
+          viewRef.current.scrollDOM.scrollTop = top;
+        }
+      },
+      getCursorPos: () => {
+        return viewRef.current?.state.selection.main.head ?? 0;
+      },
+      setCursorPos: (pos: number) => {
+        const view = viewRef.current;
+        if (!view) return;
+        const clamped = Math.max(0, Math.min(pos, view.state.doc.length));
+        view.dispatch({ selection: { anchor: clamped } });
       },
     }));
 

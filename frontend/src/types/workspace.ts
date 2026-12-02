@@ -7,6 +7,14 @@ export interface FileNode {
   children?: FileNode[];
 }
 
+export interface TabViewState {
+  scrollTop: number;
+  cursorPos?: number;
+  rawScrollTop?: number;
+  rawCursorPos?: number;
+  isRawMode?: boolean;
+}
+
 export interface TabItem {
   id: string; // usually relative path
   path: string;

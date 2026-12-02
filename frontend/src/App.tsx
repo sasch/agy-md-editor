@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { FileNode, TabItem, GitStatus, ServerInfo } from './types/workspace';
+import { FileNode, TabItem, TabViewState, GitStatus, ServerInfo } from './types/workspace';
 import {
   fetchWorkspaceTree,
   readFile,
@@ -52,6 +52,9 @@ export function App() {
   const [tree, setTree] = useState<FileNode | null>(null);
   const [tabs, setTabs] = useState<TabItem[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const tabViewStatesRef = useRef<Record<string, TabViewState>>({});
+  const openTabIdsRef = useRef<Set<string>>(new Set());
+  openTabIdsRef.current = new Set(tabs.map((t) => t.id));
   const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | null>('explorer');
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isWorkspaceModal, setIsWorkspaceModal] = useState(false);
@@ -425,6 +428,8 @@ export function App() {
   // Close tab
   const handleCloseTab = (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    openTabIdsRef.current.delete(id);
+    delete tabViewStatesRef.current[id];
     const tabToClose = tabs.find((t) => t.id === id);
     if (tabToClose?.isDirty) {
       if (autoSave) {
@@ -603,17 +608,17 @@ export function App() {
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
 
-  // Dynamic Window Title with Version v0.7.5
+  // Dynamic Window Title with Version v0.7.6
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = serverInfo?.workspace
       ? serverInfo.workspace.split('/').pop() || serverInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.7.5';
+    let title = 'AGY Markdown Editor v0.7.6';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.7.5 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.7.6 — ${activeName} (${wsName})`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.7.5 — ${wsName}`;
+      title = `AGY Markdown Editor v0.7.6 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, serverInfo?.workspace]);
@@ -691,7 +696,7 @@ export function App() {
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shrink-0" />
             <span className="hidden md:inline">AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.7.5
+              v0.7.6
             </span>
           </div>
 
@@ -913,6 +918,12 @@ export function App() {
                 outlineWidth={outlineWidth}
                 onResizeOutline={handleResizeOutline}
                 onResetOutlineWidth={handleResetOutline}
+                initialViewState={tabViewStatesRef.current[activeTab.id]}
+                onSaveViewState={(state) => {
+                  if (openTabIdsRef.current.has(activeTab.id)) {
+                    tabViewStatesRef.current[activeTab.id] = state;
+                  }
+                }}
                 onOpenFile={handleOpenFile}
                 onContentChange={handleContentChange}
                 onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
