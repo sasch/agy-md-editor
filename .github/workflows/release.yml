@@ -27,13 +27,13 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version-file: go.mod
           cache-dependency-path: go.sum
 
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev gcc-mingw-w64-x86-64
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev gcc-mingw-w64-x86-64
 
       - name: Install Wails CLI
         run: |
@@ -46,7 +46,7 @@ jobs:
 
       - name: Build Linux Binary
         run: |
-          wails build
+          wails build -tags webkit2_41
 
       - name: Build Windows Binary
         run: |
