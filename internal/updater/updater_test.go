@@ -60,3 +60,109 @@ func TestVerifyReleaseChecksum(t *testing.T) {
 		t.Fatalf("expected 404 checksums.txt to be allowed, got: %v", err)
 	}
 }
+
+func TestCheckForUpdateFallbackOn403Redirect(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/releases/latest":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+		case "/web/releases/latest":
+			http.Redirect(w, r, srv.URL+"/sasch/agy-md-editor/releases/tag/v0.7.8", http.StatusFound)
+		case "/download/v0.7.8/agy-md-editor":
+			if r.Method != http.MethodHead {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			w.Header().Set("Content-Length", "18396336")
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	info, err := checkForUpdateWithEndpoints(
+		srv.Client(),
+		srv.URL+"/api/releases/latest",
+		srv.URL+"/web/releases/latest",
+		srv.URL+"/download/",
+		"0.7.7",
+		"agy-md-editor",
+	)
+	if err != nil {
+		t.Fatalf("expected web fallback to succeed, got error: %v", err)
+	}
+	if !info.UpdateAvailable {
+		t.Fatalf("expected UpdateAvailable=true for 0.7.8 > 0.7.7")
+	}
+	if info.LatestVersion != "0.7.8" {
+		t.Fatalf("LatestVersion = %q, want %q", info.LatestVersion, "0.7.8")
+	}
+	wantDownload := srv.URL + "/download/v0.7.8/agy-md-editor"
+	if info.DownloadURL != wantDownload {
+		t.Fatalf("DownloadURL = %q, want %q", info.DownloadURL, wantDownload)
+	}
+	if info.AssetSize != 18396336 {
+		t.Fatalf("AssetSize = %d, want %d", info.AssetSize, 18396336)
+	}
+	wantReleaseURL := srv.URL + "/sasch/agy-md-editor/releases/tag/v0.7.8"
+	if info.ReleaseURL != wantReleaseURL {
+		t.Fatalf("ReleaseURL = %q, want %q", info.ReleaseURL, wantReleaseURL)
+	}
+}
+
+func TestCheckForUpdateFallbackOn429JSON(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/releases/latest":
+			w.WriteHeader(http.StatusTooManyRequests)
+		case "/web/releases/latest":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"tag_name":"v0.7.9"}`))
+		case "/download/v0.7.9/agy-md-editor.exe":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	info, err := checkForUpdateWithEndpoints(
+		srv.Client(),
+		srv.URL+"/api/releases/latest",
+		srv.URL+"/web/releases/latest",
+		srv.URL+"/download/",
+		"0.7.8",
+		"agy-md-editor.exe",
+	)
+	if err != nil {
+		t.Fatalf("expected JSON web fallback to succeed, got error: %v", err)
+	}
+	if !info.UpdateAvailable || info.LatestVersion != "0.7.9" {
+		t.Fatalf("unexpected UpdateInfo: %+v", info)
+	}
+	if info.DownloadURL != "" {
+		t.Fatalf("expected empty DownloadURL when asset returns 404, got %q", info.DownloadURL)
+	}
+}
+
+func TestCheckForUpdateBothFail(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+
+	_, err := checkForUpdateWithEndpoints(
+		srv.Client(),
+		srv.URL+"/api/releases/latest",
+		srv.URL+"/web/releases/latest",
+		srv.URL+"/download/",
+		"0.7.8",
+		"agy-md-editor",
+	)
+	if err == nil {
+		t.Fatalf("expected error when both API and web fallback fail")
+	}
+}

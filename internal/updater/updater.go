@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,9 +17,10 @@ import (
 )
 
 const (
-	AppVersion       = "0.7.8"
+	AppVersion       = "0.7.9"
 	GitHubRepo       = "sasch/agy-md-editor"
 	LatestReleaseAPI = "https://api.github.com/repos/" + GitHubRepo + "/releases/latest"
+	LatestReleaseWeb = "https://github.com/" + GitHubRepo + "/releases/latest"
 	AllowedPrefix    = "https://github.com/" + GitHubRepo + "/releases/download/"
 )
 
@@ -60,14 +62,51 @@ func CleanupOldBinary() {
 	}
 }
 
-// CheckForUpdate queries GitHub's public latest release API and compares versions.
+func expectedAssetName() string {
+	if runtime.GOOS == "windows" {
+		return "agy-md-editor.exe"
+	}
+	return "agy-md-editor"
+}
+
+// CheckForUpdate queries GitHub's latest release API and compares versions.
+// If api.github.com fails (for example HTTP 403/429 due to shared corporate IP rate limits
+// or proxy policies), it falls back to github.com's /releases/latest web redirect.
 func CheckForUpdate() (*UpdateInfo, error) {
 	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest("GET", LatestReleaseAPI, nil)
+	return checkForUpdateWithEndpoints(
+		client,
+		LatestReleaseAPI,
+		LatestReleaseWeb,
+		AllowedPrefix,
+		AppVersion,
+		expectedAssetName(),
+	)
+}
+
+func checkForUpdateWithEndpoints(
+	client *http.Client,
+	apiURL, webLatestURL, downloadPrefix, currentVersion, expectedAsset string,
+) (*UpdateInfo, error) {
+	info, apiErr := checkViaGitHubAPI(client, apiURL, currentVersion, expectedAsset)
+	if apiErr == nil {
+		return info, nil
+	}
+
+	fallbackInfo, webErr := checkViaWebLatest(client, webLatestURL, downloadPrefix, currentVersion, expectedAsset)
+	if webErr == nil {
+		return fallbackInfo, nil
+	}
+
+	return nil, fmt.Errorf("%v (web fallback also failed: %v)", apiErr, webErr)
+}
+
+func checkViaGitHubAPI(client *http.Client, apiURL, currentVersion, expectedAsset string) (*UpdateInfo, error) {
+	req, err := http.NewRequest("GET", apiURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "agy-md-editor/"+AppVersion)
+	req.Header.Set("User-Agent", "agy-md-editor/"+currentVersion)
 	req.Header.Set("Accept", "application/vnd.github+json")
 
 	resp, err := client.Do(req)
@@ -86,10 +125,6 @@ func CheckForUpdate() (*UpdateInfo, error) {
 	}
 
 	latest := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
-	expectedAsset := "agy-md-editor"
-	if runtime.GOOS == "windows" {
-		expectedAsset = "agy-md-editor.exe"
-	}
 
 	var downloadURL string
 	var assetName string
@@ -104,15 +139,153 @@ func CheckForUpdate() (*UpdateInfo, error) {
 	}
 
 	return &UpdateInfo{
-		CurrentVersion:  AppVersion,
+		CurrentVersion:  currentVersion,
 		LatestVersion:   latest,
-		UpdateAvailable: isNewerVersion(latest, AppVersion),
+		UpdateAvailable: isNewerVersion(latest, currentVersion),
 		ReleaseNotes:    rel.Body,
 		ReleaseURL:      rel.HTMLURL,
 		DownloadURL:     downloadURL,
 		AssetName:       assetName,
 		AssetSize:       assetSize,
 	}, nil
+}
+
+// checkViaWebLatest resolves the latest release tag via github.com/<repo>/releases/latest,
+// avoiding api.github.com's unauthenticated IP rate limit on corporate networks.
+func checkViaWebLatest(
+	baseClient *http.Client,
+	webLatestURL, downloadPrefix, currentVersion, expectedAsset string,
+) (*UpdateInfo, error) {
+	noTagRedirectClient := &http.Client{
+		Transport: baseClient.Transport,
+		Timeout:   baseClient.Timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if strings.Contains(req.URL.Path, "/releases/tag/") || len(via) >= 5 {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
+
+	req, err := http.NewRequest("GET", webLatestURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "agy-md-editor/"+currentVersion)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := noTagRedirectClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("could not reach GitHub web releases: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var tag string
+	var releaseURL string
+
+	// Standard path: HTTP 302 redirect to /<owner>/<repo>/releases/tag/<tag>
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		if loc := resp.Header.Get("Location"); loc != "" {
+			if parsedLoc, parseErr := resp.Request.URL.Parse(loc); parseErr == nil {
+				releaseURL = parsedLoc.String()
+				tag = extractTagFromReleasePath(parsedLoc.Path)
+			}
+		}
+	}
+
+	// Fallback if a proxy followed the redirect transparently and returned 200 OK
+	if tag == "" && resp.StatusCode == http.StatusOK {
+		if resp.Request != nil && resp.Request.URL != nil {
+			tag = extractTagFromReleasePath(resp.Request.URL.Path)
+			if tag != "" {
+				releaseURL = resp.Request.URL.String()
+			}
+		}
+		if tag == "" {
+			var webJSON struct {
+				TagName string `json:"tag_name"`
+			}
+			if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&webJSON); err == nil {
+				tag = strings.TrimSpace(webJSON.TagName)
+			}
+		}
+	}
+
+	if !isSafeReleaseTag(tag) {
+		return nil, fmt.Errorf("unexpected response from GitHub web releases (status %d)", resp.StatusCode)
+	}
+
+	if releaseURL == "" {
+		releaseURL = "https://github.com/" + GitHubRepo + "/releases/tag/" + tag
+	}
+
+	latest := strings.TrimPrefix(tag, "v")
+	candidateURL := downloadPrefix + tag + "/" + expectedAsset
+
+	downloadURL, assetName, assetSize := probeReleaseAsset(baseClient, candidateURL, expectedAsset, currentVersion)
+
+	return &UpdateInfo{
+		CurrentVersion:  currentVersion,
+		LatestVersion:   latest,
+		UpdateAvailable: isNewerVersion(latest, currentVersion),
+		ReleaseNotes:    "",
+		ReleaseURL:      releaseURL,
+		DownloadURL:     downloadURL,
+		AssetName:       assetName,
+		AssetSize:       assetSize,
+	}, nil
+}
+
+func extractTagFromReleasePath(path string) string {
+	const marker = "/releases/tag/"
+	idx := strings.Index(path, marker)
+	if idx == -1 {
+		return ""
+	}
+	rest := path[idx+len(marker):]
+	if slash := strings.Index(rest, "/"); slash != -1 {
+		rest = rest[:slash]
+	}
+	if unescaped, err := url.PathUnescape(rest); err == nil {
+		rest = unescaped
+	}
+	return strings.TrimSpace(rest)
+}
+
+func isSafeReleaseTag(tag string) bool {
+	if tag == "" || strings.Contains(tag, "..") || strings.ContainsAny(tag, "/\\ \t\r\n?#") {
+		return false
+	}
+	return true
+}
+
+func probeReleaseAsset(client *http.Client, candidateURL, expectedAsset, currentVersion string) (string, string, int64) {
+	req, err := http.NewRequest("HEAD", candidateURL, nil)
+	if err != nil {
+		return "", "", 0
+	}
+	req.Header.Set("User-Agent", "agy-md-editor/"+currentVersion)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", "", 0
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusOK {
+		size := resp.ContentLength
+		if size < 0 {
+			size = 0
+		}
+		return candidateURL, expectedAsset, size
+	}
+
+	// Some proxies disallow HEAD on release assets even though GET works.
+	if resp.StatusCode == http.StatusMethodNotAllowed {
+		return candidateURL, expectedAsset, 0
+	}
+
+	return "", "", 0
 }
 
 // DownloadAndInstall streams the new binary from GitHub and safely replaces the running executable.
