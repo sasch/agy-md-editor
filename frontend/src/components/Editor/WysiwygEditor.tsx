@@ -57,7 +57,14 @@ import { resolveRelativePath } from '../../utils/path';
 import { uploadImage, openURL } from '../../utils/api';
 import { spellchecker, SpellcheckMode } from '../../utils/spellchecker';
 import { HtmlComment } from './HtmlCommentExtension';
-import { preprocessMarkdown, cleanMarkdownOutput, isDateText } from '../../utils/markdownClean';
+import {
+  preprocessMarkdown,
+  cleanMarkdownOutput,
+  isDateText,
+  detectFileFormat,
+  applyFileFormat,
+  FileFormatInfo,
+} from '../../utils/markdownClean';
 import { SpellcheckExtension, spellcheckPluginKey } from './SpellcheckExtension';
 import { SmartTypographyExtension } from './SmartTypographyExtension';
 import {
@@ -139,25 +146,39 @@ const SafeOrderedList = OrderedList.extend({
   },
 });
 
-// Separate YAML frontmatter (--- ... ---) from Markdown body
-function parseFrontmatter(raw: string): { frontmatter: string | null; body: string } {
-  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+// Separate YAML frontmatter (--- ... ---) from Markdown body, preserving the exact raw prefix
+function parseFrontmatter(raw: string): {
+  frontmatter: string | null;
+  body: string;
+  rawPrefix: string | null;
+} {
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n)*/);
   if (match) {
     return {
       frontmatter: match[1],
       body: raw.slice(match[0].length),
+      rawPrefix: match[0],
     };
   }
   return {
     frontmatter: null,
     body: raw,
+    rawPrefix: null,
   };
 }
 
-// Combine YAML frontmatter and Markdown body cleanly
-function combineFrontmatter(frontmatter: string | null, body: string): string {
+// Combine YAML frontmatter and Markdown body cleanly, keeping the original prefix verbatim if untouched
+function combineFrontmatter(
+  frontmatter: string | null,
+  body: string,
+  rawPrefix?: string | null,
+  frontmatterDirty?: boolean
+): string {
   if (!frontmatter || !frontmatter.trim()) {
     return body;
+  }
+  if (rawPrefix && !frontmatterDirty) {
+    return `${rawPrefix.replace(/\r\n/g, '\n')}${body}`;
   }
   const cleanFm = frontmatter.trim();
   const cleanBody = body.trimStart();
@@ -296,10 +317,19 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const [linkSelectedText, setLinkSelectedText] = useState('');
 
-  // Extract initial frontmatter and body
+  // Extract initial frontmatter, body, and original file formatting
   const initialParsed = useMemo(() => parseFrontmatter(content), []);
   const [frontmatter, setFrontmatter] = useState<string | null>(initialParsed.frontmatter);
   const [showProperties, setShowProperties] = useState(false);
+
+  const fileFormatRef = useRef<FileFormatInfo>(detectFileFormat(content));
+  const rawPrefixRef = useRef<string | null>(initialParsed.rawPrefix);
+  const frontmatterDirtyRef = useRef<boolean>(false);
+  const frontmatterRef = useRef<string | null>(initialParsed.frontmatter);
+  const originalDiskContentRef = useRef<string>(content);
+  const lastLoadedContentRef = useRef<string>(content);
+  const baselineBodyRef = useRef<string | null>(null);
+  const prevIsDirtyRef = useRef<boolean>(isDirty);
 
   // Always start collapsed when switching to another file
   useEffect(() => {
@@ -312,11 +342,18 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     if (isRawMode) {
       return rawText;
     }
+    if (!isDirtyRef.current) {
+      return originalDiskContentRef.current;
+    }
     const bodyMd = editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
-    return combineFrontmatter(frontmatter, bodyMd);
+    return applyFileFormat(
+      combineFrontmatter(frontmatterRef.current, bodyMd, rawPrefixRef.current, frontmatterDirtyRef.current),
+      fileFormatRef.current
+    );
   }, [isRawMode, rawText, frontmatter]);
 
   const triggerSave = useCallback(() => {
+    if (!isDirtyRef.current) return;
     const doc = getCurrentDoc();
     onSave(doc);
   }, [getCurrentDoc, onSave]);
@@ -350,7 +387,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       StarterKit.configure({
         orderedList: false,
         heading: {
-          levels: [1, 2, 3],
+          levels: [1, 2, 3, 4, 5, 6],
         },
         codeBlock: {
           HTMLAttributes: {
@@ -505,9 +542,46 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         return false;
       },
     },
-    onUpdate: ({ editor }) => {
+    onCreate: ({ editor }) => {
+      baselineBodyRef.current = cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown());
+    },
+    onUpdate: ({ editor, transaction }) => {
       const bodyMd = cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown());
-      const fullDoc = combineFrontmatter(frontmatter, bodyMd);
+
+      // Ignore non-user mount/plugin normalization transactions (e.g. fixTables, autolink)
+      // when the document is clean and the user has not focused or pasted/dropped into the editor.
+      if (
+        !isDirtyRef.current &&
+        !editor.isFocused &&
+        !transaction.getMeta('paste') &&
+        !transaction.getMeta('drop') &&
+        !transaction.getMeta('uiEvent')
+      ) {
+        baselineBodyRef.current = bodyMd;
+        return;
+      }
+
+      // If the user undid all edits back to the initial baseline (and frontmatter is untouched),
+      // restore the exact untouched disk content so isDirty cleanly returns to false.
+      if (
+        !frontmatterDirtyRef.current &&
+        baselineBodyRef.current !== null &&
+        bodyMd === baselineBodyRef.current
+      ) {
+        setRawText(originalDiskContentRef.current);
+        onContentChange(originalDiskContentRef.current);
+        return;
+      }
+
+      const fullDoc = applyFileFormat(
+        combineFrontmatter(
+          frontmatterRef.current,
+          bodyMd,
+          rawPrefixRef.current,
+          frontmatterDirtyRef.current
+        ),
+        fileFormatRef.current
+      );
       setRawText(fullDoc);
       onContentChange(fullDoc);
     },
@@ -546,7 +620,11 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const refreshSpellcheck = useCallback(() => {
     if (editorRef.current && !editorRef.current.isDestroyed) {
       const view = editorRef.current.view;
-      view.dispatch(view.state.tr.setMeta(spellcheckPluginKey, { refresh: true }));
+      view.dispatch(
+        view.state.tr
+          .setMeta(spellcheckPluginKey, { refresh: true })
+          .setMeta('preventUpdate', true)
+      );
     }
   }, []);
 
@@ -1009,18 +1087,29 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const handleAddFrontmatter = useCallback(() => {
     const defaultFm = 'tags:\n  - \n';
     setFrontmatter(defaultFm);
+    frontmatterRef.current = defaultFm;
+    frontmatterDirtyRef.current = true;
+    rawPrefixRef.current = null;
     setShowProperties(true);
     const bodyMd = isRawMode ? rawText : editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
-    const fullDoc = combineFrontmatter(defaultFm, bodyMd);
+    const fullDoc = applyFileFormat(combineFrontmatter(defaultFm, bodyMd, null, true), fileFormatRef.current);
     if (isRawMode) setRawText(fullDoc);
     onContentChange(fullDoc);
   }, [isRawMode, rawText, editor, onContentChange]);
 
   const handleRemoveFrontmatter = useCallback(() => {
     setFrontmatter(null);
-    const bodyMd = isRawMode ? rawText : editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
-    if (isRawMode) setRawText(bodyMd);
-    onContentChange(bodyMd);
+    frontmatterRef.current = null;
+    frontmatterDirtyRef.current = true;
+    rawPrefixRef.current = null;
+    const bodyMd = isRawMode
+      ? parseFrontmatter(rawText).body
+      : editor
+      ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown())
+      : '';
+    const fullDoc = applyFileFormat(bodyMd, fileFormatRef.current);
+    if (isRawMode) setRawText(fullDoc);
+    onContentChange(fullDoc);
   }, [isRawMode, rawText, editor, onContentChange]);
 
   const handleOpenLinkModal = useCallback(() => {
@@ -1074,16 +1163,49 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     }
   }, [editor, isRawMode]);
 
-  // Synchronize file changes or file switching
+  // Synchronize external file reloads or post-save clean state without triggering false dirty updates
   useEffect(() => {
-    const { frontmatter: newFm, body: newBody } = parseFrontmatter(content);
+    const justSaved = prevIsDirtyRef.current && !isDirty;
+    prevIsDirtyRef.current = isDirty;
+
+    if (justSaved) {
+      // File was just saved cleanly: refresh baselines to the newly saved content
+      const parsed = parseFrontmatter(content);
+      originalDiskContentRef.current = content;
+      lastLoadedContentRef.current = content;
+      fileFormatRef.current = detectFileFormat(content);
+      rawPrefixRef.current = parsed.rawPrefix;
+      frontmatterRef.current = parsed.frontmatter;
+      frontmatterDirtyRef.current = false;
+      if (editor && !editor.isDestroyed) {
+        baselineBodyRef.current = cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown());
+      }
+      return;
+    }
+
+    // Only reload TipTap when content actually changed externally (e.g. filesystem watcher)
+    if (content === lastLoadedContentRef.current) {
+      return;
+    }
+
+    lastLoadedContentRef.current = content;
+    const { frontmatter: newFm, body: newBody, rawPrefix: newRawPrefix } = parseFrontmatter(content);
     setFrontmatter(newFm);
+    frontmatterRef.current = newFm;
     setRawText(content);
 
-    if (editor && !editor.isDestroyed) {
-      const currentBody = cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown());
-      if (newBody !== currentBody && !isDirty) {
-        editor.commands.setContent(preprocessMarkdown(newBody), { emitUpdate: false });
+    if (!isDirty) {
+      originalDiskContentRef.current = content;
+      fileFormatRef.current = detectFileFormat(content);
+      rawPrefixRef.current = newRawPrefix;
+      frontmatterDirtyRef.current = false;
+
+      if (editor && !editor.isDestroyed) {
+        const currentBody = cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown());
+        if (newBody !== currentBody) {
+          editor.commands.setContent(preprocessMarkdown(newBody), { emitUpdate: false });
+          baselineBodyRef.current = cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown());
+        }
       }
     }
   }, [content, filePath, editor, isDirty]);
@@ -1330,8 +1452,11 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const handleRawValueChange = useCallback(
     (newText: string) => {
       setRawText(newText);
-      const { frontmatter: newFm } = parseFrontmatter(newText);
+      const { frontmatter: newFm, rawPrefix: newRawPrefix } = parseFrontmatter(newText);
       setFrontmatter(newFm);
+      frontmatterRef.current = newFm;
+      rawPrefixRef.current = newRawPrefix;
+      frontmatterDirtyRef.current = false;
       onContentChange(newText);
     },
     [onContentChange]
@@ -1339,8 +1464,11 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
   const handleFrontmatterEdit = (newFm: string) => {
     setFrontmatter(newFm);
+    frontmatterRef.current = newFm;
+    frontmatterDirtyRef.current = true;
+    rawPrefixRef.current = null;
     const bodyMd = editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
-    const fullDoc = combineFrontmatter(newFm, bodyMd);
+    const fullDoc = applyFileFormat(combineFrontmatter(newFm, bodyMd, null, true), fileFormatRef.current);
     setRawText(fullDoc);
     onContentChange(fullDoc);
   };
@@ -1348,20 +1476,37 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const toggleRawMode = useCallback(() => {
     if (isRawMode) {
       // Switching back to WYSIWYG
-      const { frontmatter: parsedFm, body: parsedBody } = parseFrontmatter(rawText);
+      const { frontmatter: parsedFm, body: parsedBody, rawPrefix: parsedPrefix } = parseFrontmatter(rawText);
       setFrontmatter(parsedFm);
+      frontmatterRef.current = parsedFm;
+      rawPrefixRef.current = parsedPrefix;
       if (editor) {
         editor.commands.setContent(preprocessMarkdown(parsedBody), { emitUpdate: false });
+        if (!isDirtyRef.current) {
+          baselineBodyRef.current = cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown());
+        }
       }
       setIsRawMode(false);
     } else {
-      // Switching to Raw Markdown
-      const bodyMd = editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
-      const fullDoc = combineFrontmatter(frontmatter, bodyMd);
-      setRawText(fullDoc);
+      // Switching to Raw Markdown: if clean, show exact untouched disk content verbatim
+      if (!isDirtyRef.current) {
+        setRawText(originalDiskContentRef.current);
+      } else {
+        const bodyMd = editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
+        const fullDoc = applyFileFormat(
+          combineFrontmatter(
+            frontmatterRef.current,
+            bodyMd,
+            rawPrefixRef.current,
+            frontmatterDirtyRef.current
+          ),
+          fileFormatRef.current
+        );
+        setRawText(fullDoc);
+      }
       setIsRawMode(true);
     }
-  }, [isRawMode, editor, rawText, frontmatter]);
+  }, [isRawMode, editor, rawText]);
 
   if (!editor && !isRawMode) return null;
 

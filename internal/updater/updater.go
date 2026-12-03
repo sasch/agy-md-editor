@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	AppVersion       = "0.7.6"
+	AppVersion       = "0.7.7"
 	GitHubRepo       = "sasch/agy-md-editor"
 	LatestReleaseAPI = "https://api.github.com/repos/" + GitHubRepo + "/releases/latest"
 	AllowedPrefix    = "https://github.com/" + GitHubRepo + "/releases/download/"

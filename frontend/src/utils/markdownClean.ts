@@ -81,3 +81,41 @@ export function cleanMarkdownOutput(markdown: string): string {
 
   return out;
 }
+
+export interface FileFormatInfo {
+  eol: '\r\n' | '\n';
+  trailingNewline: boolean;
+}
+
+/**
+ * Detects the original file's line-ending style (CRLF vs LF) and whether it ends with a newline.
+ */
+export function detectFileFormat(raw: string): FileFormatInfo {
+  return {
+    eol: raw.includes('\r\n') ? '\r\n' : '\n',
+    trailingNewline: raw.length === 0 ? false : raw.endsWith('\n'),
+  };
+}
+
+/**
+ * Applies the original file's line-ending style and trailing-newline convention
+ * to serialized Markdown so saved files keep minimal, standard Git diffs.
+ */
+export function applyFileFormat(markdown: string, format: FileFormatInfo): string {
+  // Normalize to LF first
+  let out = markdown.replace(/\r\n/g, '\n');
+
+  if (format.trailingNewline) {
+    if (out.length > 0 && !out.endsWith('\n')) {
+      out += '\n';
+    }
+  } else {
+    out = out.replace(/\n$/, '');
+  }
+
+  if (format.eol === '\r\n') {
+    out = out.replace(/\n/g, '\r\n');
+  }
+
+  return out;
+}
