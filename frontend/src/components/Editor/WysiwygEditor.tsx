@@ -593,9 +593,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   });
 
   const editorRef = useRef(editor);
-  useEffect(() => {
-    editorRef.current = editor;
-  }, [editor]);
+  editorRef.current = editor;
 
   const handlePasteImage = useCallback(async (file: File) => {
     try {
@@ -635,7 +633,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     const unsub = spellchecker.subscribe(refreshSpellcheck);
     refreshSpellcheck();
     return unsub;
-  }, [spellcheckMode, refreshSpellcheck]);
+  }, [spellcheckMode, editor, refreshSpellcheck]);
 
   const handleEditorContextMenu = useCallback(
     (e: React.MouseEvent) => {

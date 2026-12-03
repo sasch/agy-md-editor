@@ -65,12 +65,20 @@ class DualSpellchecker {
 
     this.loadingPromise = (async () => {
       try {
+        const fetchBuffer = async (url: string): Promise<ArrayBuffer> => {
+          const res = await fetch(url);
+          if (!res.ok) {
+            throw new Error(`Failed to fetch dictionary ${url}: HTTP ${res.status}`);
+          }
+          return res.arrayBuffer();
+        };
+
         const [factory, enAffBuf, enDicBuf, deAffBuf, deDicBuf] = await Promise.all([
           loadModule(),
-          fetch('/dictionaries/en.aff').then((r) => r.arrayBuffer()),
-          fetch('/dictionaries/en.dic').then((r) => r.arrayBuffer()),
-          fetch('/dictionaries/de.aff').then((r) => r.arrayBuffer()),
-          fetch('/dictionaries/de.dic').then((r) => r.arrayBuffer()),
+          fetchBuffer('/dictionaries/en.aff'),
+          fetchBuffer('/dictionaries/en.dic'),
+          fetchBuffer('/dictionaries/de.aff'),
+          fetchBuffer('/dictionaries/de.dic'),
         ]);
 
         const enAffPath = factory.mountBuffer(new Uint8Array(enAffBuf), 'en.aff');
