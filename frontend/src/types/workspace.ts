@@ -7,6 +7,14 @@ export interface FileNode {
   children?: FileNode[];
 }
 
+export interface MoveResult {
+  oldPath: string;
+  newPath: string;
+  isDir: boolean;
+  updatedFiles: string[];
+  updatedLinks: number;
+}
+
 export interface TabViewState {
   scrollTop: number;
   cursorPos?: number;

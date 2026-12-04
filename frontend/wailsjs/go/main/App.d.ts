@@ -50,7 +50,7 @@ export function QuitApp():Promise<void>;
 
 export function ReadFile(arg1:string):Promise<string>;
 
-export function RenameItem(arg1:string,arg2:string):Promise<void>;
+export function RenameItem(arg1:string,arg2:string):Promise<workspace.MoveResult>;
 
 export function SaveFile(arg1:string,arg2:string):Promise<void>;
 

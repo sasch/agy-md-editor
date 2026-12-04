@@ -5,6 +5,7 @@ import {
   GitCommitDetail,
   GitHistory,
   GitStatus,
+  MoveResult,
   SearchResult,
   ServerInfo,
 } from '../types/workspace';
@@ -43,9 +44,12 @@ export async function createFile(path: string, isDir: boolean): Promise<void> {
   return App.CreateItem(path, isDir);
 }
 
-export async function renameFile(oldPath: string, newPath: string): Promise<void> {
-  return App.RenameItem(oldPath, newPath);
+export async function renameFile(oldPath: string, newPath: string): Promise<MoveResult> {
+  const res = await App.RenameItem(oldPath, newPath);
+  return res as unknown as MoveResult;
 }
+
+export const moveItem = renameFile;
 
 export async function deleteFile(path: string): Promise<void> {
   return App.DeleteItem(path);

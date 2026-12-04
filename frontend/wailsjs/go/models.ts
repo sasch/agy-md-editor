@@ -272,6 +272,26 @@ export namespace workspace {
 		    return a;
 		}
 	}
+	export class MoveResult {
+	    oldPath: string;
+	    newPath: string;
+	    isDir: boolean;
+	    updatedFiles: string[];
+	    updatedLinks: number;
+
+	    static createFrom(source: any = {}) {
+	        return new MoveResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.oldPath = source["oldPath"];
+	        this.newPath = source["newPath"];
+	        this.isDir = source["isDir"];
+	        this.updatedFiles = source["updatedFiles"];
+	        this.updatedLinks = source["updatedLinks"];
+	    }
+	}
 
 }
 

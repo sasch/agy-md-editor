@@ -170,8 +170,8 @@ func (a *App) CreateItem(path string, isDir bool) error {
 	return a.ws.CreateItem(path, isDir)
 }
 
-// RenameItem renames a file or directory inside the workspace
-func (a *App) RenameItem(oldPath string, newPath string) error {
+// RenameItem moves or renames a file or directory inside the workspace and updates affected Markdown links
+func (a *App) RenameItem(oldPath string, newPath string) (*workspace.MoveResult, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.ws.RenameItem(oldPath, newPath)

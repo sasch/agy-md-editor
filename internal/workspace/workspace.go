@@ -131,6 +131,9 @@ func (w *Workspace) CreateItem(rel string, isDir bool) error {
 	if err != nil {
 		return err
 	}
+	if _, err := os.Stat(abs); err == nil {
+		return fmt.Errorf("an item named %q already exists", filepath.Base(abs))
+	}
 	if isDir {
 		return os.MkdirAll(abs, 0755)
 	}
@@ -145,17 +148,83 @@ func (w *Workspace) CreateItem(rel string, isDir bool) error {
 	return f.Close()
 }
 
-// RenameItem renames a file or directory
-func (w *Workspace) RenameItem(oldRel, newRel string) error {
+// RenameItem moves or renames a file or directory inside the workspace,
+// blocking collisions and self-descendant moves, and rewrites affected Markdown links.
+func (w *Workspace) RenameItem(oldRel, newRel string) (*MoveResult, error) {
 	oldAbs, err := w.ResolvePath(oldRel)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	newAbs, err := w.ResolvePath(newRel)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return os.Rename(oldAbs, newAbs)
+
+	if oldAbs == w.Root {
+		return nil, fmt.Errorf("cannot move or rename workspace root")
+	}
+
+	oldNormRel, err := filepath.Rel(w.Root, oldAbs)
+	if err != nil {
+		return nil, err
+	}
+	newNormRel, err := filepath.Rel(w.Root, newAbs)
+	if err != nil {
+		return nil, err
+	}
+	oldSlash := filepath.ToSlash(oldNormRel)
+	newSlash := filepath.ToSlash(newNormRel)
+
+	oldInfo, err := os.Stat(oldAbs)
+	if err != nil {
+		return nil, err
+	}
+
+	if oldSlash == newSlash {
+		return &MoveResult{
+			OldPath:      oldSlash,
+			NewPath:      newSlash,
+			IsDir:        oldInfo.IsDir(),
+			UpdatedFiles: []string{},
+			UpdatedLinks: 0,
+		}, nil
+	}
+
+	// Prevent moving a folder into itself or one of its descendants
+	if oldInfo.IsDir() {
+		relCheck, relErr := filepath.Rel(oldAbs, newAbs)
+		if relErr == nil && (relCheck == "." || (relCheck != ".." && !strings.HasPrefix(relCheck, ".."+string(os.PathSeparator)))) {
+			return nil, fmt.Errorf("cannot move folder %q into itself", oldSlash)
+		}
+	}
+
+	// Block collisions with existing files or folders (allow case-only rename on case-insensitive FS)
+	if newInfo, statErr := os.Stat(newAbs); statErr == nil {
+		if !os.SameFile(oldInfo, newInfo) {
+			return nil, fmt.Errorf("an item named %q already exists at the destination", filepath.Base(newAbs))
+		}
+	}
+
+	if err := os.MkdirAll(filepath.Dir(newAbs), 0755); err != nil {
+		return nil, err
+	}
+
+	if err := os.Rename(oldAbs, newAbs); err != nil {
+		return nil, err
+	}
+
+	updatedFiles, updatedLinks, rewriteErr := w.rewriteLinksAfterMove(oldSlash, newSlash, oldInfo.IsDir())
+	res := &MoveResult{
+		OldPath:      oldSlash,
+		NewPath:      newSlash,
+		IsDir:        oldInfo.IsDir(),
+		UpdatedFiles: updatedFiles,
+		UpdatedLinks: updatedLinks,
+	}
+	if rewriteErr != nil {
+		return res, rewriteErr
+	}
+	return res, nil
 }
 
 // DeleteItem moves a file or directory to system trash or .trash archive directory

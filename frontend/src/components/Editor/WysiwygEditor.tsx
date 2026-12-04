@@ -1166,7 +1166,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     const justSaved = prevIsDirtyRef.current && !isDirty;
     prevIsDirtyRef.current = isDirty;
 
-    if (justSaved) {
+    if (justSaved && content === lastLoadedContentRef.current) {
       // File was just saved cleanly: refresh baselines to the newly saved content
       const parsed = parseFrontmatter(content);
       originalDiskContentRef.current = content;

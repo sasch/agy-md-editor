@@ -34,7 +34,7 @@ import { SettingsModal, EditorSettings, loadSettings } from './components/Modals
 import { AboutModal } from './components/Modals/AboutModal';
 import { VersionHistoryModal } from './components/Modals/VersionHistoryModal';
 import { UpdateModal } from './components/Modals/UpdateModal';
-import { Toast } from './components/Common/Toast';
+import { Toast, ToastVariant } from './components/Common/Toast';
 import { ResizeHandle } from './components/Common/ResizeHandle';
 import {
   Folder,
@@ -69,7 +69,8 @@ export function App() {
   const [editorSettings, setEditorSettings] = useState<EditorSettings>(loadSettings);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; variant: ToastVariant } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [autoSave, setAutoSave] = useState<boolean>(() => {
     const saved = localStorage.getItem('agy_autosave');
     return saved !== null ? saved === 'true' : true;
@@ -325,19 +326,29 @@ export function App() {
     return EDITABLE_EXTENSIONS.has(ext);
   };
 
+  // Show temporary toast message
+  const showToast = useCallback((msg: string, variant: ToastVariant = 'success', durationMs = 2500) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ message: msg, variant });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, durationMs);
+  }, []);
+
   // Open a file with the OS default application
   const handleOpenWithDefaultApp = useCallback(async (filePath: string) => {
     const name = filePath.split(/[/\\]/).pop() || filePath;
     try {
       await openWithDefaultApp(filePath);
-      setToastMessage(`Opened "${name}" in default app`);
-      setTimeout(() => setToastMessage(null), 2000);
+      showToast(`Opened "${name}" in default app`);
     } catch (err) {
       console.error(`Failed to open ${filePath} externally:`, err);
-      setToastMessage(`Could not open "${name}" externally`);
-      setTimeout(() => setToastMessage(null), 3000);
+      showToast(`Could not open "${name}" externally`, 'error', 3000);
     }
-  }, []);
+  }, [showToast]);
 
   // Open a file into a tab (or OS default app if non-text)
   const handleOpenFile = async (filePath: string, line?: number) => {
@@ -454,12 +465,6 @@ export function App() {
     setActiveTabId(id);
   }, []);
 
-  // Show temporary toast message
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 2000);
-  }, []);
-
   // Copy note file name
   const copyFileName = useCallback((path: string) => {
     const name = path.split('/').pop() || path;
@@ -505,46 +510,147 @@ export function App() {
     );
   };
 
-  // Create file in workspace
-  const handleCreateFile = async (parentPath: string, isDir: boolean) => {
-    const name = prompt(isDir ? 'Enter folder name:' : 'Enter file name (e.g. note.md):');
-    if (!name) return;
+  // Create file or folder in workspace
+  const handleCreateFile = async (parentPath: string, name: string, isDir: boolean) => {
     const fullPath = parentPath ? `${parentPath}/${name}` : name;
     try {
       await createFile(fullPath, isDir);
       await loadWorkspace();
-      if (!isDir) {
-        handleOpenFile(fullPath);
+      if (!isDir && isEditableTextFile(fullPath)) {
+        await handleOpenFile(fullPath);
       }
+      showToast(`Created ${isDir ? 'folder' : 'file'} "${name}"`);
     } catch (err) {
-      alert(`Error creating: ${err}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(`Could not create "${name}": ${msg}`, 'error', 4000);
     }
   };
 
-  // Rename file
-  const handleRenameFile = async (oldPath: string) => {
-    const currentName = oldPath.split('/').pop() || oldPath;
-    const newName = prompt('Enter new name:', currentName);
-    if (!newName || newName === currentName) return;
+  // Remap a workspace-relative path when a file or parent folder moves/renames
+  const remapMovedPath = (p: string, oldPath: string, newPath: string): string => {
+    if (p === oldPath) return newPath;
+    const prefix = `${oldPath}/`;
+    if (p.startsWith(prefix)) {
+      return newPath + p.slice(oldPath.length);
+    }
+    return p;
+  };
 
-    const parts = oldPath.split('/');
-    parts.pop();
-    const newPath = parts.length > 0 ? `${parts.join('/')}/${newName}` : newName;
+  // Move or rename a file or folder, syncing open tabs, view states, and rewritten Markdown links
+  const handleMoveOrRenameItem = async (
+    oldPath: string,
+    newPath: string,
+    verb: 'Renamed' | 'Moved'
+  ): Promise<boolean> => {
+    if (oldPath === newPath) return true;
 
     try {
-      await renameFile(oldPath, newPath);
+      // Flush dirty open workspace tabs to disk so link rewriting operates on latest edits
+      const dirtyTabs = tabs.filter((t) => t.isDirty && !t.id.startsWith('untitled-'));
+      for (const tab of dirtyTabs) {
+        await saveFile(tab.path, tab.content);
+      }
+      if (dirtyTabs.length > 0) {
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.isDirty && !t.id.startsWith('untitled-')
+              ? { ...t, originalContent: t.content, isDirty: false }
+              : t
+          )
+        );
+      }
+
+      const result = await renameFile(oldPath, newPath);
       await loadWorkspace();
-      setTabs((prev) =>
-        prev.map((t) =>
-          t.path === oldPath
-            ? { ...t, id: newPath, path: newPath, name: newName }
-            : t
-        )
+
+      // Remap saved view states and openTabIds for moved file or folder children
+      const nextViewStates: Record<string, TabViewState> = {};
+      for (const [key, state] of Object.entries(tabViewStatesRef.current)) {
+        const mappedKey = remapMovedPath(key, oldPath, newPath);
+        nextViewStates[mappedKey] = state;
+      }
+      tabViewStatesRef.current = nextViewStates;
+
+      const updatedFilesSet = new Set<string>(result?.updatedFiles || []);
+
+      // Reload disk content for any open tabs whose links were rewritten
+      const refreshedContentMap = new Map<string, string>();
+      const pathsToReload = tabs
+        .map((t) => remapMovedPath(t.path, oldPath, newPath))
+        .filter((mappedPath) => updatedFilesSet.has(mappedPath));
+
+      await Promise.all(
+        pathsToReload.map(async (p) => {
+          try {
+            const fresh = await readFile(p);
+            refreshedContentMap.set(p, fresh);
+          } catch (readErr) {
+            console.warn(`Failed to reload updated tab ${p}:`, readErr);
+          }
+        })
       );
-      if (activeTabId === oldPath) setActiveTabId(newPath);
+
+      setTabs((prev) =>
+        prev.map((t) => {
+          const mappedPath = remapMovedPath(t.path, oldPath, newPath);
+          const pathChanged = mappedPath !== t.path;
+          const freshContent = refreshedContentMap.get(mappedPath);
+          if (!pathChanged && freshContent === undefined) {
+            return t;
+          }
+          const nextName = mappedPath.split('/').pop() || mappedPath;
+          return {
+            ...t,
+            id: mappedPath,
+            path: mappedPath,
+            name: nextName,
+            ...(freshContent !== undefined
+              ? { content: freshContent, originalContent: freshContent, isDirty: false }
+              : {}),
+          };
+        })
+      );
+
+      if (activeTabId) {
+        const mappedActive = remapMovedPath(activeTabId, oldPath, newPath);
+        if (mappedActive !== activeTabId) {
+          setActiveTabId(mappedActive);
+        }
+      }
+
+      const itemName = newPath.split('/').pop() || newPath;
+      const linkCount = result?.updatedLinks || 0;
+      const fileCount = result?.updatedFiles?.length || 0;
+      if (linkCount > 0) {
+        const linkLabel = linkCount === 1 ? 'link' : 'links';
+        const fileLabel = fileCount === 1 ? 'file' : 'files';
+        showToast(
+          `${verb} "${itemName}" (updated ${linkCount} ${linkLabel} in ${fileCount} ${fileLabel})`,
+          'success',
+          3500
+        );
+      } else {
+        showToast(`${verb} "${itemName}"`);
+      }
+
+      return true;
     } catch (err) {
-      alert(`Error renaming: ${err}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(`Could not ${verb === 'Moved' ? 'move' : 'rename'}: ${msg}`, 'error', 4000);
+      return false;
     }
+  };
+
+  // Rename file or folder
+  const handleRenameItem = async (oldPath: string, newPath: string): Promise<boolean> => {
+    return handleMoveOrRenameItem(oldPath, newPath, 'Renamed');
+  };
+
+  // Move file or folder into target directory ('' for workspace root)
+  const handleMoveItem = async (sourcePath: string, targetDirPath: string): Promise<boolean> => {
+    const baseName = sourcePath.split('/').pop() || sourcePath;
+    const newPath = targetDirPath ? `${targetDirPath}/${baseName}` : baseName;
+    return handleMoveOrRenameItem(sourcePath, newPath, 'Moved');
   };
 
   // Delete file
@@ -851,7 +957,8 @@ export function App() {
                   activeFilePath={activeTab?.path}
                   onOpenFile={handleOpenFile}
                   onCreateFile={handleCreateFile}
-                  onRenameFile={handleRenameFile}
+                  onRenameItem={handleRenameItem}
+                  onMoveItem={handleMoveItem}
                   onDeleteFile={handleDeleteFile}
                   onRefresh={loadWorkspace}
                   onCopyFileName={copyFileName}
@@ -1002,7 +1109,7 @@ export function App() {
         onBeforeInstall={handleSaveAllDirtyTabs}
       />
 
-      <Toast message={toastMessage} />
+      <Toast message={toast?.message ?? null} variant={toast?.variant} />
     </div>
   );
 }
