@@ -99,6 +99,12 @@ function compareNodes(a: FileNode, b: FileNode, sortMode: ExplorerSortMode): num
   }
 
   const nameCmp = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+
+  // Folders are always sorted alphabetically (A-Z with natural numbering)
+  if (a.isDir && b.isDir) {
+    return nameCmp;
+  }
+
   if (sortMode === 'name-asc') return nameCmp;
   if (sortMode === 'name-desc') return -nameCmp;
 
@@ -997,7 +1003,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
           <button
             ref={sortButtonRef}
             onClick={handleToggleSortMenu}
-            title="Sort Explorer"
+            title="Sort Files"
             className={`p-1 rounded transition-colors ${
               sortMenuPos
                 ? 'bg-workspace-surface text-blue-400'
@@ -1013,7 +1019,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
               className="fixed w-48 z-50 bg-zinc-900 border border-zinc-700/80 rounded-lg shadow-2xl py-1 text-xs"
             >
               <div className="px-2.5 py-1 text-[10px] uppercase tracking-wider text-zinc-500 font-semibold whitespace-nowrap">
-                Sort Order (Folders First)
+                Sort Files
               </div>
               {SORT_OPTIONS.map((opt) => (
                 <button
