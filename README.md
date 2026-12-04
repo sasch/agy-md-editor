@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.8.1)
+# AGY Markdown Editor (v0.9.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -52,7 +52,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🔤 Simultaneous English + German Spellcheck**:
   - Built-in 100% offline dual-language spell checking (EN + DE simultaneously) with red wavy underlines, right-click suggestions, personal dictionary, and language selector in Settings.
 - **🪟 Dynamic Window Title**:
-  - Live window title displaying: `AGY Markdown Editor v0.8.1 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.9.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **🌿 Built-in Git Source Control & Graph**:

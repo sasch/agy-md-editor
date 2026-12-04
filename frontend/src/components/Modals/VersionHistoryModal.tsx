@@ -28,17 +28,48 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({ isOpen
 
         {/* Changelog Timeline */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6 text-xs text-zinc-300">
-          {/* v0.8.1 */}
+          {/* v0.9.0 */}
           <div className="relative pl-6 border-l-2 border-purple-500/50 space-y-2">
             <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-purple-600 flex items-center justify-center ring-4 ring-zinc-900">
               <Sparkles className="w-2.5 h-2.5 text-white" />
             </div>
 
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white">v0.8.1</h3>
+              <h3 className="text-sm font-bold text-white">v0.9.0</h3>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-mono font-medium">
                 Current Release
               </span>
+            </div>
+            <p className="text-zinc-400 text-[11px]">December 2026</p>
+
+            <ul className="space-y-1.5 pt-1 text-zinc-300">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Print &amp; Save as PDF (<kbd>Ctrl+P</kbd>):</strong> Added an in-app Print Preview modal wired to the native Linux (WebKitGTK) and Windows (WebView2) print dialogs for clean paper output and vector PDFs, accessible from <strong>File → Print / Save as PDF...</strong>.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Persisted Print Layout &amp; Theme Controls:</strong> Switch between Light paper and Dark PDF themes, configure paper size (A4 / Letter), orientation, margins, and font scale, and toggle optional title/date headers, YAML frontmatter properties, Raw Markdown source output, and folded chapter handling.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Clean Print Typography &amp; Page Breaks:</strong> Strips editor chrome and HTML comments (including <code>gtid</code> badges), supports <code>&lt;!-- pagebreak --&gt;</code> manual page breaks, soft-wraps long code lines, repeats table headers across pages, and prevents orphaned headings.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Updated Shortcuts:</strong> Reassigned <kbd>Ctrl+P</kbd> to Print / Save as PDF and moved Quick Open fuzzy file search to <kbd>Ctrl+Shift+P</kbd>.</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* v0.8.1 */}
+          <div className="relative pl-6 border-l-2 border-zinc-700 space-y-2">
+            <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-zinc-700 flex items-center justify-center ring-4 ring-zinc-900">
+              <CheckCircle2 className="w-2.5 h-2.5 text-zinc-300" />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-white">v0.8.1</h3>
             </div>
             <p className="text-zinc-400 text-[11px]">December 2026</p>
 
