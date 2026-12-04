@@ -540,7 +540,8 @@ export const FileTree: React.FC<FileTreeProps> = ({
     }
     return 'name-asc';
   });
-  const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
+  const [sortMenuPos, setSortMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const sortButtonRef = useRef<HTMLButtonElement>(null);
   const sortMenuRef = useRef<HTMLDivElement>(null);
 
   const [draggedNode, setDraggedNode] = useState<DragState | null>(null);
@@ -558,29 +559,51 @@ export const FileTree: React.FC<FileTreeProps> = ({
     return () => clearHoverExpandTimer();
   }, [clearHoverExpandTimer]);
 
-  // Close sort dropdown on outside click or Escape
+  // Close sort dropdown on outside click, Escape, or window resize
   useEffect(() => {
-    if (!isSortMenuOpen) return;
+    if (!sortMenuPos) return;
     const handleMouseDown = (e: MouseEvent) => {
-      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
-        setIsSortMenuOpen(false);
+      const target = e.target as Node;
+      if (
+        sortMenuRef.current &&
+        !sortMenuRef.current.contains(target) &&
+        sortButtonRef.current &&
+        !sortButtonRef.current.contains(target)
+      ) {
+        setSortMenuPos(null);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsSortMenuOpen(false);
+      if (e.key === 'Escape') setSortMenuPos(null);
     };
+    const handleResize = () => setSortMenuPos(null);
     document.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleResize);
     return () => {
       document.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleResize);
     };
-  }, [isSortMenuOpen]);
+  }, [sortMenuPos]);
+
+  const handleToggleSortMenu = () => {
+    if (sortMenuPos) {
+      setSortMenuPos(null);
+      return;
+    }
+    const rect = sortButtonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const menuWidth = 192;
+    const x = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+    const y = rect.bottom + 4;
+    setSortMenuPos({ x, y });
+  };
 
   const handleChangeSortMode = (mode: ExplorerSortMode) => {
     setSortMode(mode);
     localStorage.setItem(SORT_STORAGE_KEY, mode);
-    setIsSortMenuOpen(false);
+    setSortMenuPos(null);
   };
 
   const storageKey = useMemo(() => {
@@ -971,36 +994,39 @@ export const FileTree: React.FC<FileTreeProps> = ({
         </span>
         <div className="flex items-center gap-0.5">
           {/* Sort Menu */}
-          <div className="relative" ref={sortMenuRef}>
-            <button
-              onClick={() => setIsSortMenuOpen((prev) => !prev)}
-              title="Sort Explorer"
-              className={`p-1 rounded transition-colors ${
-                isSortMenuOpen
-                  ? 'bg-workspace-surface text-blue-400'
-                  : 'hover:bg-workspace-surface text-workspace-muted hover:text-workspace-text'
-              }`}
+          <button
+            ref={sortButtonRef}
+            onClick={handleToggleSortMenu}
+            title="Sort Explorer"
+            className={`p-1 rounded transition-colors ${
+              sortMenuPos
+                ? 'bg-workspace-surface text-blue-400'
+                : 'hover:bg-workspace-surface text-workspace-muted hover:text-workspace-text'
+            }`}
+          >
+            <ArrowUpDown className="w-3.5 h-3.5" />
+          </button>
+          {sortMenuPos && (
+            <div
+              ref={sortMenuRef}
+              style={{ left: `${sortMenuPos.x}px`, top: `${sortMenuPos.y}px` }}
+              className="fixed w-48 z-50 bg-zinc-900 border border-zinc-700/80 rounded-lg shadow-2xl py-1 text-xs"
             >
-              <ArrowUpDown className="w-3.5 h-3.5" />
-            </button>
-            {isSortMenuOpen && (
-              <div className="absolute right-0 mt-1 w-44 z-50 bg-zinc-900 border border-zinc-700/80 rounded-lg shadow-2xl py-1 text-xs">
-                <div className="px-2.5 py-1 text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-                  Sort Order (Folders First)
-                </div>
-                {SORT_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.mode}
-                    onClick={() => handleChangeSortMode(opt.mode)}
-                    className="w-full px-2.5 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
-                  >
-                    <span>{opt.label}</span>
-                    {sortMode === opt.mode && <Check className="w-3.5 h-3.5 text-blue-400" />}
-                  </button>
-                ))}
+              <div className="px-2.5 py-1 text-[10px] uppercase tracking-wider text-zinc-500 font-semibold whitespace-nowrap">
+                Sort Order (Folders First)
               </div>
-            )}
-          </div>
+              {SORT_OPTIONS.map((opt) => (
+                <button
+                  key={opt.mode}
+                  onClick={() => handleChangeSortMode(opt.mode)}
+                  className="w-full px-2.5 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                >
+                  <span>{opt.label}</span>
+                  {sortMode === opt.mode && <Check className="w-3.5 h-3.5 text-blue-400" />}
+                </button>
+              ))}
+            </div>
+          )}
 
           <button
             onClick={handleExpandAll}
