@@ -244,7 +244,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <History className="w-3.5 h-3.5 text-purple-400" />
                 <span>Version History</span>
               </span>
-              <span className="text-[10px] text-zinc-500 font-mono">v0.8.0</span>
+              <span className="text-[10px] text-zinc-500 font-mono">v0.8.1</span>
             </button>
 
             <button
