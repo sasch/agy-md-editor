@@ -1,0 +1,710 @@
+/* ==========================================================================
+   AGY Markdown Editor — Print & PDF Stylesheet
+   Shared between the in-app Print Preview sheet and the @media print portal
+   ========================================================================== */
+
+/* Hidden on screen; rendered directly in <body> during @media print */
+.agy-print-portal {
+  display: none;
+}
+
+/* Base print document typography (shared by preview sheet & printed output) */
+.agy-print-doc {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.65;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Light paper theme (default) */
+.agy-print-doc.agy-print-light {
+  background-color: #ffffff;
+  color: #18181b;
+}
+
+.agy-print-doc.agy-print-light .agy-print-doc-header {
+  border-bottom: 1px solid #e4e4e7;
+  color: #52525b;
+}
+
+.agy-print-doc.agy-print-light .agy-print-doc-title {
+  color: #09090b;
+}
+
+.agy-print-doc.agy-print-light .agy-print-frontmatter {
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.agy-print-doc.agy-print-light .agy-print-frontmatter-title {
+  color: #64748b;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.agy-print-doc.agy-print-light .agy-print-frontmatter-key {
+  color: #475569;
+}
+
+.agy-print-doc.agy-print-light .agy-print-frontmatter-val {
+  color: #0f172a;
+}
+
+.agy-print-doc.agy-print-light h1 {
+  color: #1d4ed8;
+  border-bottom: 1px solid #dbeafe;
+}
+
+.agy-print-doc.agy-print-light h2 {
+  color: #0f766e;
+}
+
+.agy-print-doc.agy-print-light h3 {
+  color: #4338ca;
+}
+
+.agy-print-doc.agy-print-light h4 {
+  color: #6d28d9;
+}
+
+.agy-print-doc.agy-print-light h5 {
+  color: #334155;
+}
+
+.agy-print-doc.agy-print-light h6 {
+  color: #52525b;
+}
+
+.agy-print-doc.agy-print-light strong {
+  color: #09090b;
+}
+
+.agy-print-doc.agy-print-light em {
+  color: #3f3f46;
+}
+
+.agy-print-doc.agy-print-light a {
+  color: #0369a1;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.agy-print-doc.agy-print-light hr {
+  border-top: 1px solid #d4d4d8;
+}
+
+.agy-print-doc.agy-print-light li::marker {
+  color: #2563eb;
+}
+
+.agy-print-doc.agy-print-light blockquote {
+  border-left: 3px solid #0284c7;
+  background-color: #f0f9ff;
+  color: #334155;
+}
+
+.agy-print-doc.agy-print-light code {
+  background-color: #f4f4f5;
+  color: #be123c;
+  border: 1px solid #e4e4e7;
+}
+
+.agy-print-doc.agy-print-light pre {
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #0f172a;
+}
+
+.agy-print-doc.agy-print-light pre code {
+  background: transparent;
+  border: none;
+  color: #0f172a;
+}
+
+.agy-print-doc.agy-print-light table {
+  border-color: #cbd5e1;
+}
+
+.agy-print-doc.agy-print-light th,
+.agy-print-doc.agy-print-light td {
+  border-color: #cbd5e1;
+}
+
+.agy-print-doc.agy-print-light th {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.agy-print-doc.agy-print-light ul[data-type="taskList"] li[data-checked="true"] > div > p {
+  color: #71717a;
+}
+
+.agy-print-doc.agy-print-light ul[data-type="taskList"] ul[data-type="taskList"],
+.agy-print-doc.agy-print-light ul[data-type="taskList"] ul,
+.agy-print-doc.agy-print-light ul[data-type="taskList"] ol {
+  border-left-color: #d4d4d8;
+}
+
+.agy-print-doc.agy-print-light img {
+  border: 1px solid #e4e4e7;
+}
+
+.agy-print-doc.agy-print-light .agy-print-folded-pill {
+  color: #52525b;
+  background-color: #f4f4f5;
+  border-color: #d4d4d8;
+}
+
+.agy-print-doc.agy-print-light .agy-print-raw {
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #18181b;
+}
+
+/* Dark theme (for screen-only PDFs) */
+.agy-print-doc.agy-print-dark {
+  background-color: #18181b;
+  color: #e4e4e7;
+}
+
+.agy-print-doc.agy-print-dark .agy-print-doc-header {
+  border-bottom: 1px solid #3f3f46;
+  color: #a1a1aa;
+}
+
+.agy-print-doc.agy-print-dark .agy-print-doc-title {
+  color: #fafafa;
+}
+
+.agy-print-doc.agy-print-dark .agy-print-frontmatter {
+  background-color: #27272a;
+  border: 1px solid #3f3f46;
+}
+
+.agy-print-doc.agy-print-dark .agy-print-frontmatter-title {
+  color: #a1a1aa;
+  border-bottom: 1px solid #3f3f46;
+}
+
+.agy-print-doc.agy-print-dark .agy-print-frontmatter-key {
+  color: #a1a1aa;
+}
+
+.agy-print-doc.agy-print-dark .agy-print-frontmatter-val {
+  color: #f4f4f5;
+}
+
+.agy-print-doc.agy-print-dark h1 {
+  color: #60a5fa;
+  border-bottom: 1px solid rgba(96, 165, 250, 0.25);
+}
+
+.agy-print-doc.agy-print-dark h2 {
+  color: #2dd4bf;
+}
+
+.agy-print-doc.agy-print-dark h3 {
+  color: #a78bfa;
+}
+
+.agy-print-doc.agy-print-dark h4 {
+  color: #c084fc;
+}
+
+.agy-print-doc.agy-print-dark h5 {
+  color: #d8b4fe;
+}
+
+.agy-print-doc.agy-print-dark h6 {
+  color: #a1a1aa;
+}
+
+.agy-print-doc.agy-print-dark strong {
+  color: #ffffff;
+}
+
+.agy-print-doc.agy-print-dark em {
+  color: #c4b5fd;
+}
+
+.agy-print-doc.agy-print-dark a {
+  color: #38bdf8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.agy-print-doc.agy-print-dark hr {
+  border-top: 1px solid #3f3f46;
+}
+
+.agy-print-doc.agy-print-dark li::marker {
+  color: #60a5fa;
+}
+
+.agy-print-doc.agy-print-dark blockquote {
+  border-left: 3px solid #38bdf8;
+  background-color: rgba(56, 189, 248, 0.08);
+  color: #cbd5e1;
+}
+
+.agy-print-doc.agy-print-dark code {
+  background-color: #27272a;
+  color: #fb7185;
+  border: 1px solid rgba(251, 113, 133, 0.2);
+}
+
+.agy-print-doc.agy-print-dark pre {
+  background-color: #121214;
+  border: 1px solid #27272a;
+  color: #e4e4e7;
+}
+
+.agy-print-doc.agy-print-dark pre code {
+  background: transparent;
+  border: none;
+  color: #e4e4e7;
+}
+
+.agy-print-doc.agy-print-dark table {
+  border-color: #3f3f46;
+}
+
+.agy-print-doc.agy-print-dark th,
+.agy-print-doc.agy-print-dark td {
+  border-color: #3f3f46;
+}
+
+.agy-print-doc.agy-print-dark th {
+  background-color: #27272a;
+  color: #f4f4f5;
+}
+
+.agy-print-doc.agy-print-dark ul[data-type="taskList"] li[data-checked="true"] > div > p {
+  color: #71717a;
+}
+
+.agy-print-doc.agy-print-dark ul[data-type="taskList"] ul[data-type="taskList"],
+.agy-print-doc.agy-print-dark ul[data-type="taskList"] ul,
+.agy-print-doc.agy-print-dark ul[data-type="taskList"] ol {
+  border-left-color: rgba(82, 82, 91, 0.5);
+}
+
+.agy-print-doc.agy-print-dark img {
+  border: 1px solid #27272a;
+}
+
+.agy-print-doc.agy-print-dark .agy-print-folded-pill {
+  color: #a1a1aa;
+  background-color: rgba(63, 63, 70, 0.55);
+  border-color: rgba(82, 82, 91, 0.7);
+}
+
+.agy-print-doc.agy-print-dark .agy-print-raw {
+  background-color: #121214;
+  border: 1px solid #27272a;
+  color: #e4e4e7;
+}
+
+/* Shared element layout & typography */
+.agy-print-doc-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.55em;
+  margin-bottom: 1.15em;
+  font-size: 0.85em;
+}
+
+.agy-print-doc-title {
+  font-size: 1.15em;
+  font-weight: 700;
+}
+
+.agy-print-doc-date {
+  white-space: nowrap;
+  font-size: 0.92em;
+}
+
+.agy-print-frontmatter {
+  border-radius: 6px;
+  padding: 0.65em 0.9em;
+  margin-bottom: 1.25em;
+  font-size: 0.86em;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.agy-print-frontmatter-title {
+  font-size: 0.78em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding-bottom: 0.35em;
+  margin-bottom: 0.45em;
+}
+
+.agy-print-frontmatter-grid {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) 1fr;
+  gap: 0.25em 1em;
+}
+
+.agy-print-frontmatter-key {
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.agy-print-frontmatter-val {
+  overflow-wrap: anywhere;
+}
+
+.agy-print-doc p {
+  margin: 0.55em 0;
+  line-height: 1.65;
+}
+
+.agy-print-doc p:first-child {
+  margin-top: 0;
+}
+
+.agy-print-doc h1 {
+  font-size: 1.85em;
+  font-weight: 700;
+  margin: 1.1em 0 0.45em 0;
+  padding-bottom: 0.22em;
+  line-height: 1.28;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.agy-print-doc h1:first-child {
+  margin-top: 0;
+}
+
+.agy-print-doc h2 {
+  font-size: 1.45em;
+  font-weight: 600;
+  margin: 1em 0 0.35em 0;
+  line-height: 1.32;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.agy-print-doc h3 {
+  font-size: 1.2em;
+  font-weight: 600;
+  margin: 0.85em 0 0.25em 0;
+  line-height: 1.35;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.agy-print-doc h4 {
+  font-size: 1.05em;
+  font-weight: 600;
+  margin: 0.75em 0 0.2em 0;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.agy-print-doc h5 {
+  font-size: 0.95em;
+  font-weight: 600;
+  margin: 0.65em 0 0.15em 0;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.agy-print-doc h6 {
+  font-size: 0.875em;
+  font-weight: 600;
+  margin: 0.6em 0 0.15em 0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.agy-print-doc strong {
+  font-weight: 700;
+}
+
+.agy-print-doc em {
+  font-style: italic;
+}
+
+.agy-print-doc hr {
+  border: none;
+  margin: 1.35em 0;
+}
+
+.agy-print-doc ul {
+  list-style-type: disc;
+  padding-left: 1.5em;
+  margin: 0.45em 0;
+}
+
+.agy-print-doc ol {
+  list-style-type: decimal;
+  padding-left: 1.5em;
+  margin: 0.45em 0;
+}
+
+.agy-print-doc li {
+  margin: 0.18em 0;
+}
+
+.agy-print-doc blockquote {
+  padding: 0.45em 0.95em;
+  border-radius: 0 6px 6px 0;
+  margin: 0.8em 0;
+  font-style: italic;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.agy-print-doc blockquote p {
+  margin: 0.25em 0;
+}
+
+.agy-print-doc code {
+  padding: 0.12em 0.35em;
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 0.86em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.agy-print-doc pre {
+  border-radius: 6px;
+  padding: 0.8em 0.95em;
+  margin: 0.8em 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  overflow: visible;
+}
+
+.agy-print-doc pre code {
+  padding: 0;
+  font-size: 0.85em;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.agy-print-doc img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  margin: 0.75em 0;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.agy-print-doc table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.9em 0;
+  border-width: 1px;
+  border-style: solid;
+  font-size: 0.92em;
+}
+
+.agy-print-doc thead {
+  display: table-header-group;
+}
+
+.agy-print-doc tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.agy-print-doc th,
+.agy-print-doc td {
+  border-width: 1px;
+  border-style: solid;
+  padding: 0.42em 0.65em;
+  vertical-align: top;
+  text-align: left;
+}
+
+.agy-print-doc th {
+  font-weight: 600;
+}
+
+.agy-print-doc ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.45em 0;
+}
+
+.agy-print-doc ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.48em;
+  margin: 0.22em 0;
+}
+
+.agy-print-doc ul[data-type="taskList"] li > label {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-top: 0.25em;
+}
+
+.agy-print-doc ul[data-type="taskList"] li > label input[type="checkbox"] {
+  width: 0.92em;
+  height: 0.92em;
+  accent-color: #2563eb;
+  margin: 0;
+  opacity: 1;
+  pointer-events: none;
+}
+
+.agy-print-doc ul[data-type="taskList"] li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.agy-print-doc ul[data-type="taskList"] li > div > p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.agy-print-doc ul[data-type="taskList"] ul[data-type="taskList"],
+.agy-print-doc ul[data-type="taskList"] ul,
+.agy-print-doc ul[data-type="taskList"] ol {
+  margin: 0.25em 0 0.12em 0;
+  padding-left: 0.85em;
+  border-left-width: 1px;
+  border-left-style: solid;
+}
+
+.agy-print-doc ul[data-type="taskList"] li[data-checked="true"] > div > p {
+  text-decoration: line-through;
+}
+
+.agy-print-folded-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.45em;
+  padding: 0 0.38em;
+  font-size: 0.65em;
+  font-weight: 600;
+  line-height: 1.3;
+  border: 1px solid;
+  border-radius: 9999px;
+  vertical-align: middle;
+}
+
+.agy-print-raw {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 0.88em;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  padding: 0.9em 1em;
+  border-radius: 6px;
+  margin: 0;
+}
+
+/* Visual page-break indicator inside the Print Preview modal */
+.agy-print-page-break {
+  position: relative;
+  height: 1.5rem;
+  margin: 1rem 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.agy-print-page-break::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px dashed #94a3b8;
+}
+
+.agy-print-page-break::after {
+  content: "Page break";
+  position: relative;
+  padding: 0 0.6rem;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+  background-color: #ffffff;
+}
+
+.agy-print-dark .agy-print-page-break::after {
+  color: #a1a1aa;
+  background-color: #18181b;
+}
+
+/* ==========================================================================
+   Actual @media print output rules
+   ========================================================================== */
+@media print {
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    width: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    user-select: text !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    background-color: #ffffff !important;
+    color: #18181b !important;
+  }
+
+  body.agy-print-theme-dark,
+  html.agy-print-theme-dark {
+    background-color: #18181b !important;
+    color: #e4e4e7 !important;
+  }
+
+  /* Hide the entire interactive desktop app UI */
+  #root {
+    display: none !important;
+  }
+
+  /* Show only the dedicated print portal in natural block flow for clean pagination */
+  .agy-print-portal {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .agy-print-page-break {
+    height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+
+  .agy-print-page-break::before,
+  .agy-print-page-break::after {
+    display: none !important;
+    content: none !important;
+  }
+}

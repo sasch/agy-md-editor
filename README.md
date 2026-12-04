@@ -17,7 +17,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - Zero open sockets, zero network ports, zero telemetry.
   - Direct, instant filesystem access.
 - **🖥️ Native Desktop Menu Bar**:
-  - **File**: New File (<kbd>Ctrl+N</kbd>), Open File... (<kbd>Ctrl+O</kbd>), Open Workspace Directory... (<kbd>Ctrl+Shift+O</kbd>), Save (<kbd>Ctrl+S</kbd>), Save As... (<kbd>Ctrl+Shift+S</kbd>), Close Tab (<kbd>Ctrl+W</kbd>), Exit (<kbd>Ctrl+Q</kbd>).
+  - **File**: New File (<kbd>Ctrl+N</kbd>), Open File... (<kbd>Ctrl+O</kbd>), Quick Open... (<kbd>Ctrl+Shift+P</kbd>), Open Workspace Directory... (<kbd>Ctrl+Shift+O</kbd>), Save (<kbd>Ctrl+S</kbd>), Save As... (<kbd>Ctrl+Shift+S</kbd>), Print / Save as PDF... (<kbd>Ctrl+P</kbd>), Close Tab (<kbd>Ctrl+W</kbd>), Exit (<kbd>Ctrl+Q</kbd>).
   - **Settings**: Direct access to editor preferences modal.
   - **Help**: About modal, Version History & Changelog, Check for Updates, and GitHub Issue reporter.
 - **📂 Workspace File Tree & Multi-Tab Editing**:
@@ -40,8 +40,11 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - **Right-Side Outline Sidebar (`Ctrl+Alt+O`)**: Collapsible, mouse-resizable Obsidian-style heading outline working live in both WYSIWYG and Raw modes with quick keyword filtering, active-heading scroll tracking, and click-to-jump (auto-unfolding collapsed chapters). Left sidebars (Explorer, Search, Git) are also mouse-resizable with persisted widths and double-click to reset.
   - **Note Linking & Autocomplete**: Type `@` or press <kbd>Ctrl+K</kbd> to search workspace notes and instantly insert relative markdown links. Hover any external URL or internal note link to preview the full URL/path in a dark floating tooltip; external URLs open in your OS default browser.
   - **Frontmatter Visual Card**: Clean YAML frontmatter card rendered only when frontmatter is present (collapsed by default when opening notes), with "+ Properties" button to add on demand.
+- **🖨️ Print & Save as PDF (`Ctrl+P`)**:
+  - Live in-app Print Preview modal wired to the native OS print dialog on Linux (WebKitGTK) and Windows (WebView2) for crisp vector PDFs and paper output.
+  - Configurable light/dark print theme, paper size (A4/Letter), orientation, margins, font scale, optional YAML frontmatter and title/date header, Raw Markdown source printing, folded chapter handling, and `<!-- pagebreak -->` support, with settings persisted across sessions.
 - **⚡ Universal Search**:
-  - **Quick Open (`Ctrl+P`)**: High-speed fuzzy search across all files in your workspace.
+  - **Quick Open (`Ctrl+Shift+P`)**: High-speed fuzzy search across all files in your workspace.
   - **Global Full-Text Search (`Ctrl+Shift+F`)**: Ripgrep-speed workspace search with live line previews.
 - **⚙️ Auto-Save & User Preferences**:
   - Configurable Auto-Save modes: **On Tab Blur** (saves automatically when switching tabs or unfocusing the window) or **Debounced** (timed interval).
@@ -69,7 +72,8 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 | <kbd>Ctrl</kbd> + <kbd>S</kbd> | Save Active File |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Save File As... |
 | <kbd>Ctrl</kbd> + <kbd>W</kbd> | Close Active Tab |
-| <kbd>Ctrl</kbd> + <kbd>P</kbd> | Quick Open (Fuzzy Finder) |
+| <kbd>Ctrl</kbd> + <kbd>P</kbd> | Print / Save as PDF (Preview Modal) |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> | Quick Open (Fuzzy Finder) |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> | Full-Text Workspace Search |
 | <kbd>Ctrl</kbd> + <kbd>K</kbd> or `@` | Insert / Search Note Link |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd> | Copy File Name to Clipboard |

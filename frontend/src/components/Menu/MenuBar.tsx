@@ -12,6 +12,7 @@ import {
   File,
   Folder,
   Download,
+  Printer,
 } from 'lucide-react';
 
 interface MenuBarProps {
@@ -19,6 +20,7 @@ interface MenuBarProps {
   onQuickOpen: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  onPrint?: () => void;
   onOpenWorkspace: () => void;
   onExit: () => void;
   onOpenSettings: () => void;
@@ -37,6 +39,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onQuickOpen,
   onSave,
   onSaveAs,
+  onPrint,
   onOpenWorkspace,
   onExit,
   onOpenSettings,
@@ -104,7 +107,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <Search className="w-3.5 h-3.5 text-zinc-400" />
                 <span>Quick Open...</span>
               </span>
-              <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+P</kbd>
+              <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Shift+P</kbd>
             </button>
 
             <div className="my-1 border-t border-zinc-800" />
@@ -133,6 +136,19 @@ export const MenuBar: React.FC<MenuBarProps> = ({
 
             {hasActiveTab && (
               <>
+                <div className="my-1 border-t border-zinc-800" />
+
+                <button
+                  onClick={() => handleAction(onPrint)}
+                  className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Printer className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Print / Save as PDF...</span>
+                  </span>
+                  <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+P</kbd>
+                </button>
+
                 <div className="my-1 border-t border-zinc-800" />
 
                 <button

@@ -34,6 +34,7 @@ import { SettingsModal, EditorSettings, loadSettings } from './components/Modals
 import { AboutModal } from './components/Modals/AboutModal';
 import { VersionHistoryModal } from './components/Modals/VersionHistoryModal';
 import { UpdateModal } from './components/Modals/UpdateModal';
+import { PrintPreviewModal } from './components/Modals/PrintPreviewModal';
 import { Toast, ToastVariant } from './components/Common/Toast';
 import { ResizeHandle } from './components/Common/ResizeHandle';
 import {
@@ -62,6 +63,8 @@ export function App() {
   const [isAboutModal, setIsAboutModal] = useState(false);
   const [isVersionHistoryModal, setIsVersionHistoryModal] = useState(false);
   const [isUpdateModal, setIsUpdateModal] = useState(false);
+  const [isPrintModal, setIsPrintModal] = useState(false);
+  const [activeTabIsRawMode, setActiveTabIsRawMode] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -736,6 +739,9 @@ export function App() {
       onMenuAction('quick_open', () => setIsQuickOpen(true)),
       onMenuAction('save', () => handleSaveFile()),
       onMenuAction('save_as', handleSaveAs),
+      onMenuAction('print', () => {
+        if (activeTab) setIsPrintModal(true);
+      }),
       onMenuAction('open_workspace', () => setIsWorkspaceModal(true)),
       onMenuAction('settings', () => setIsSettingsModal(true)),
       onMenuAction('about', () => setIsAboutModal(true)),
@@ -744,7 +750,17 @@ export function App() {
     return () => {
       unsubs.forEach((unsub) => unsub());
     };
-  }, [handleNativeOpenFile, handleSaveFile, handleSaveAs]);
+  }, [activeTab, handleNativeOpenFile, handleSaveFile, handleSaveAs]);
+
+  // Sync active tab Raw mode indicator when switching tabs or closing all tabs
+  useEffect(() => {
+    if (!activeTabId) {
+      setActiveTabIsRawMode(false);
+      setIsPrintModal(false);
+      return;
+    }
+    setActiveTabIsRawMode(Boolean(tabViewStatesRef.current[activeTabId]?.isRawMode));
+  }, [activeTabId]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -768,9 +784,14 @@ export function App() {
       } else if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
         handleSaveFile();
-      } else if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setIsQuickOpen(true);
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        if (activeTab) {
+          setIsPrintModal(true);
+        }
       } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setActiveSidebar((prev) => (prev === 'search' ? null : 'search'));
@@ -815,6 +836,7 @@ export function App() {
               onQuickOpen={() => setIsQuickOpen(true)}
               onSave={() => handleSaveFile()}
               onSaveAs={handleSaveAs}
+              onPrint={() => activeTab && setIsPrintModal(true)}
               onOpenWorkspace={() => setIsWorkspaceModal(true)}
               onExit={quitApp}
               onOpenSettings={() => setIsSettingsModal(true)}
@@ -874,13 +896,13 @@ export function App() {
 
           <button
             onClick={() => setIsQuickOpen(true)}
-            title="Quick Open (Ctrl+P)"
+            title="Quick Open (Ctrl+Shift+P)"
             className="flex items-center gap-1.5 px-2 py-1 rounded bg-workspace-surface hover:bg-workspace-border text-xs text-zinc-400 hover:text-zinc-200 transition-colors whitespace-nowrap shrink-0"
           >
             <Search className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden lg:inline">Find File</span>
             <kbd className="hidden xl:inline px-1 py-0.2 rounded bg-zinc-800 text-[10px] text-zinc-400 border border-zinc-700">
-              Ctrl+P
+              Ctrl+Shift+P
             </kbd>
           </button>
 
@@ -1031,6 +1053,7 @@ export function App() {
                     tabViewStatesRef.current[activeTab.id] = state;
                   }
                 }}
+                onRawModeChange={(isRaw) => setActiveTabIsRawMode(isRaw)}
                 onOpenFile={handleOpenFile}
                 onContentChange={handleContentChange}
                 onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
@@ -1045,7 +1068,7 @@ export function App() {
               <p className="text-xs text-zinc-500 max-w-xs mb-4">
                 Open a markdown file from the explorer, search with{' '}
                 <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-300">
-                  Ctrl+P
+                  Ctrl+Shift+P
                 </kbd>
                 , or create a new note.
               </p>
@@ -1107,6 +1130,14 @@ export function App() {
         error={updateError}
         onRecheck={() => runUpdateCheck(false)}
         onBeforeInstall={handleSaveAllDirtyTabs}
+      />
+
+      <PrintPreviewModal
+        isOpen={isPrintModal && Boolean(activeTab)}
+        onClose={() => setIsPrintModal(false)}
+        filePath={activeTab?.path ?? ''}
+        content={activeTab?.content ?? ''}
+        isRawMode={activeTabIsRawMode}
       />
 
       <Toast message={toast?.message ?? null} variant={toast?.variant} />

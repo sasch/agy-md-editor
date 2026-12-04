@@ -110,6 +110,7 @@ interface WysiwygEditorProps {
   onResetOutlineWidth?: () => void;
   initialViewState?: TabViewState;
   onSaveViewState?: (state: TabViewState) => void;
+  onRawModeChange?: (isRawMode: boolean) => void;
 }
 
 // Extend TaskList with `tight: true` so prosemirror-markdown serializes tight todo lists without blank lines
@@ -205,6 +206,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   onResetOutlineWidth,
   initialViewState,
   onSaveViewState,
+  onRawModeChange,
 }) => {
   const [isRawMode, setIsRawMode] = useState(initialViewState?.isRawMode ?? false);
   const [rawText, setRawText] = useState(content);
@@ -264,6 +266,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const [rawActiveLine, setRawActiveLine] = useState<number>(1);
   const onSaveViewStateRef = useRef(onSaveViewState);
   onSaveViewStateRef.current = onSaveViewState;
+  const onRawModeChangeRef = useRef(onRawModeChange);
+  onRawModeChangeRef.current = onRawModeChange;
   const viewStateRef = useRef<TabViewState>({
     scrollTop: initialViewState?.scrollTop ?? 0,
     cursorPos: initialViewState?.cursorPos,
@@ -273,9 +277,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   });
   const viewStateRestoredRef = useRef(false);
 
-  // Keep viewStateRef.isRawMode synced and save final view state on tab unmount
+  // Keep viewStateRef.isRawMode synced and notify parent of live Raw mode changes
   useEffect(() => {
     viewStateRef.current.isRawMode = isRawMode;
+    onRawModeChangeRef.current?.(isRawMode);
   }, [isRawMode]);
 
   useEffect(() => {
