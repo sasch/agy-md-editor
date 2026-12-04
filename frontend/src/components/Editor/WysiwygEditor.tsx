@@ -1953,106 +1953,108 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
       {/* Main Content Area + Optional Right Outline Sidebar */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        <div
-          ref={scrollContainerRef}
-          onScroll={handleWysiwygScroll}
-          className="relative flex-1 overflow-y-auto"
-        >
+        <div className="relative flex-1 min-w-0 min-h-0 flex flex-col overflow-clip">
           <FindReplaceBar
-          isOpen={isFindOpen}
-          showReplace={showReplace}
-          query={findQuery}
-          replaceText={replaceText}
-          caseSensitive={caseSensitive}
-          matchCount={matchCount}
-          activeMatchIndex={activeMatchIndex}
-          focusTrigger={findFocusTrigger}
-          onQueryChange={handleFindQueryChange}
-          onReplaceTextChange={setReplaceText}
-          onToggleReplace={() => setShowReplace((s) => !s)}
-          onToggleCaseSensitive={handleToggleCaseSensitive}
-          onNext={handleFindNext}
-          onPrev={handleFindPrev}
-          onReplaceCurrent={handleReplaceCurrent}
-          onReplaceAll={handleReplaceAll}
-          onClose={handleCloseFind}
-        />
-        {isRawMode ? (
-          <div className="h-full p-4">
-            <RawMarkdownEditor
-              ref={rawEditorRef}
-              value={rawText}
-              onChange={handleRawValueChange}
-              onSave={triggerSave}
-              onBlur={() => {
-                if (autoSaveRef.current && isDirtyRef.current) {
-                  triggerSaveRef.current();
-                }
-              }}
-              onTriggerLinkModal={() => {
-                isAtTriggeredRef.current = true;
-                setLinkSelectedText('');
-                setIsLinkModalOpen(true);
-              }}
-              onActiveLineChange={setRawActiveLine}
-              showLineNumbers={showLineNumbers}
-              wordWrap={wordWrap}
-            />
-          </div>
-        ) : (
-          <div className="min-h-full py-4">
-            {/* Obsidian-Style YAML Properties / Frontmatter Card (only when frontmatter exists) */}
-            {frontmatter !== null && (
-              <div className="max-w-4xl mx-auto px-6 mb-4">
-                <div className="bg-zinc-900/60 border border-zinc-800 rounded-lg p-3 text-xs">
-                  <div className="flex items-center justify-between text-zinc-400 select-none">
-                    <div
-                      onClick={() => setShowProperties(!showProperties)}
-                      className="flex items-center gap-1.5 font-medium cursor-pointer hover:text-zinc-200"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-blue-400" />
-                      <span>Properties (YAML Frontmatter)</span>
-                      {showProperties ? (
-                        <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+            isOpen={isFindOpen}
+            showReplace={showReplace}
+            query={findQuery}
+            replaceText={replaceText}
+            caseSensitive={caseSensitive}
+            matchCount={matchCount}
+            activeMatchIndex={activeMatchIndex}
+            focusTrigger={findFocusTrigger}
+            onQueryChange={handleFindQueryChange}
+            onReplaceTextChange={setReplaceText}
+            onToggleReplace={() => setShowReplace((s) => !s)}
+            onToggleCaseSensitive={handleToggleCaseSensitive}
+            onNext={handleFindNext}
+            onPrev={handleFindPrev}
+            onReplaceCurrent={handleReplaceCurrent}
+            onReplaceAll={handleReplaceAll}
+            onClose={handleCloseFind}
+          />
+          <div
+            ref={scrollContainerRef}
+            onScroll={handleWysiwygScroll}
+            className="flex-1 min-h-0 overflow-y-auto"
+          >
+            {isRawMode ? (
+              <div className="h-full p-4">
+                <RawMarkdownEditor
+                  ref={rawEditorRef}
+                  value={rawText}
+                  onChange={handleRawValueChange}
+                  onSave={triggerSave}
+                  onBlur={() => {
+                    if (autoSaveRef.current && isDirtyRef.current) {
+                      triggerSaveRef.current();
+                    }
+                  }}
+                  onTriggerLinkModal={() => {
+                    isAtTriggeredRef.current = true;
+                    setLinkSelectedText('');
+                    setIsLinkModalOpen(true);
+                  }}
+                  onActiveLineChange={setRawActiveLine}
+                  showLineNumbers={showLineNumbers}
+                  wordWrap={wordWrap}
+                />
+              </div>
+            ) : (
+              <div className="min-h-full py-4">
+                {/* Obsidian-Style YAML Properties / Frontmatter Card (only when frontmatter exists) */}
+                {frontmatter !== null && (
+                  <div className="max-w-4xl mx-auto px-6 mb-4">
+                    <div className="bg-zinc-900/60 border border-zinc-800 rounded-lg p-3 text-xs">
+                      <div className="flex items-center justify-between text-zinc-400 select-none">
+                        <div
+                          onClick={() => setShowProperties(!showProperties)}
+                          className="flex items-center gap-1.5 font-medium cursor-pointer hover:text-zinc-200"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5 text-blue-400" />
+                          <span>Properties (YAML Frontmatter)</span>
+                          {showProperties ? (
+                            <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
+                          ) : (
+                            <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+                          )}
+                        </div>
+                        <button
+                          onClick={handleRemoveFrontmatter}
+                          title="Remove YAML Frontmatter"
+                          className="p-1 hover:bg-zinc-800 text-zinc-500 hover:text-red-400 rounded transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {showProperties && (
+                        <div className="mt-2.5 pt-2 border-t border-zinc-800">
+                          <textarea
+                            value={frontmatter || ''}
+                            onChange={(e) => handleFrontmatterEdit(e.target.value)}
+                            placeholder="tags:\n  - diary\nparent: [[Tagebuch]]"
+                            rows={Math.max(3, (frontmatter || '').split('\n').length)}
+                            className="w-full bg-zinc-950/80 font-mono text-[11px] text-zinc-300 border border-zinc-800/80 rounded p-2.5 focus:outline-none focus:border-blue-500 leading-relaxed resize-y placeholder:text-zinc-600"
+                          />
+                        </div>
                       )}
                     </div>
-                    <button
-                      onClick={handleRemoveFrontmatter}
-                      title="Remove YAML Frontmatter"
-                      className="p-1 hover:bg-zinc-800 text-zinc-500 hover:text-red-400 rounded transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
                   </div>
+                )}
 
-                  {showProperties && (
-                    <div className="mt-2.5 pt-2 border-t border-zinc-800">
-                      <textarea
-                        value={frontmatter || ''}
-                        onChange={(e) => handleFrontmatterEdit(e.target.value)}
-                        placeholder="tags:\n  - diary\nparent: [[Tagebuch]]"
-                        rows={Math.max(3, (frontmatter || '').split('\n').length)}
-                        className="w-full bg-zinc-950/80 font-mono text-[11px] text-zinc-300 border border-zinc-800/80 rounded p-2.5 focus:outline-none focus:border-blue-500 leading-relaxed resize-y placeholder:text-zinc-600"
-                      />
-                    </div>
-                  )}
+                {/* WYSIWYG Editor Body */}
+                <div
+                  onContextMenu={handleEditorContextMenu}
+                  onMouseMove={handleEditorMouseMove}
+                  onMouseLeave={handleEditorMouseLeave}
+                  onScroll={handleEditorMouseLeave}
+                >
+                  <EditorContent editor={editor} />
                 </div>
               </div>
             )}
-
-            {/* WYSIWYG Editor Body */}
-            <div
-              onContextMenu={handleEditorContextMenu}
-              onMouseMove={handleEditorMouseMove}
-              onMouseLeave={handleEditorMouseLeave}
-              onScroll={handleEditorMouseLeave}
-            >
-              <EditorContent editor={editor} />
-            </div>
           </div>
-        )}
         </div>
 
         {isFindOpen && matchRatios.length > 0 && (
