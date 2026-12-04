@@ -714,17 +714,17 @@ export function App() {
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
 
-  // Dynamic Window Title with Version v0.7.9
+  // Dynamic Window Title with Version v0.8.0
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = serverInfo?.workspace
       ? serverInfo.workspace.split('/').pop() || serverInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.7.9';
+    let title = 'AGY Markdown Editor v0.8.0';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.7.9 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.8.0 — ${activeName} (${wsName})`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.7.9 — ${wsName}`;
+      title = `AGY Markdown Editor v0.8.0 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, serverInfo?.workspace]);
@@ -802,7 +802,7 @@ export function App() {
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shrink-0" />
             <span className="hidden md:inline">AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.7.9
+              v0.8.0
             </span>
           </div>
 

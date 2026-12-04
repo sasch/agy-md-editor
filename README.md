@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.7.9)
+# AGY Markdown Editor (v0.8.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -23,7 +23,8 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **📂 Workspace File Tree & Multi-Tab Editing**:
   - Open any local repository or notes vault.
   - Multi-tab document management with unsaved indicator (`•`), session persistence across restarts, and middle-click to close.
-  - All folders expanded by default, with toolbar controls to **Expand All** and **Collapse All**, remembering your folder states across restarts.
+  - All folders expanded by default, with toolbar controls to **Expand All**, **Collapse All**, and **Sort Files** (Name A–Z / Z–A, Modified Newest / Oldest, always keeping folders A–Z at the top), plus an always-visible live filename filter bar.
+  - Inline creation (**New File** / **New Folder** via folder right-click or header buttons; defaults extensionless names to `.md` while preserving `.txt` or any custom extension), `F2` inline rename, drag-and-drop moving, and a fuzzy **Move to...** folder picker with automatic bidirectional Markdown link rewriting.
 - **🖼️ Clipboard Image Pasting**:
   - Paste screenshots or copied images directly into documents with <kbd>Ctrl+V</kbd>.
   - Automatically saves images to workspace `assets/image-YYYYMMDD-HHmmss.png` and renders inline live.
@@ -48,7 +49,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🔤 Simultaneous English + German Spellcheck**:
   - Built-in 100% offline dual-language spell checking (EN + DE simultaneously) with red wavy underlines, right-click suggestions, personal dictionary, and language selector in Settings.
 - **🪟 Dynamic Window Title**:
-  - Live window title displaying: `AGY Markdown Editor v0.7.9 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.8.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **🌿 Built-in Git Source Control & Graph**:
@@ -75,6 +76,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | Copy Relative Path to Clipboard |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> | Copy Full Absolute Path to Clipboard |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>O</kbd> | Toggle Outline Sidebar |
+| <kbd>F2</kbd> | Inline Rename Focused File or Folder (Explorer) |
 | <kbd>Ctrl</kbd> + <kbd>Q</kbd> | Quit Application |
 
 ---
