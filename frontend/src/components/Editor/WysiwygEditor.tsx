@@ -497,6 +497,41 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         return false;
       },
       handleKeyDown: (view, event) => {
+        // Layout-independent formatting & list shortcuts (uses event.code for Digit7/8/9
+        // so Ctrl+Shift+7/8/9 work reliably on German QWERTZ and other non-US keyboards
+        // under WebKitGTK/WebView2, and rebinds Strikethrough & Code Block off shadowed keys).
+        if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
+          const ed = editorRef.current;
+          if (ed && !ed.isDestroyed) {
+            if (event.code === 'Digit7') {
+              event.preventDefault();
+              ed.chain().focus().toggleOrderedList().run();
+              return true;
+            }
+            if (event.code === 'Digit8') {
+              event.preventDefault();
+              ed.chain().focus().toggleBulletList().run();
+              return true;
+            }
+            if (event.code === 'Digit9') {
+              event.preventDefault();
+              ed.chain().focus().toggleTaskList().run();
+              return true;
+            }
+            const lowerKey = event.key.toLowerCase();
+            if (lowerKey === 'x') {
+              event.preventDefault();
+              ed.chain().focus().toggleStrike().run();
+              return true;
+            }
+            if (lowerKey === 'e') {
+              event.preventDefault();
+              ed.chain().focus().toggleCodeBlock().run();
+              return true;
+            }
+          }
+        }
+
         if (event.key === '@') {
           const { from, empty } = view.state.selection;
           let shouldTrigger = false;
@@ -1440,10 +1475,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'h') {
         e.preventDefault();
         openFindBar(true);
-      } else if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         triggerSave();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         handleOpenLinkModal();
       }
@@ -1563,7 +1598,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                 </button>
                 <button
                   onClick={() => editor.chain().focus().toggleStrike().run()}
-                  title="Strikethrough"
+                  title="Strikethrough (Ctrl+Shift+X)"
                   className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
                     editor.isActive('strike') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
                   }`}
@@ -1575,7 +1610,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
                 <button
                   onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-                  title="Heading 1 (#)"
+                  title="Heading 1 (Ctrl+Alt+1)"
                   className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
                     editor.isActive('heading', { level: 1 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
                   }`}
@@ -1584,7 +1619,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                 </button>
                 <button
                   onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-                  title="Heading 2 (##)"
+                  title="Heading 2 (Ctrl+Alt+2)"
                   className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
                     editor.isActive('heading', { level: 2 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
                   }`}
@@ -1593,7 +1628,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                 </button>
                 <button
                   onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-                  title="Heading 3 (###)"
+                  title="Heading 3 (Ctrl+Alt+3)"
                   className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
                     editor.isActive('heading', { level: 3 }) ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
                   }`}
@@ -1605,7 +1640,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
                 <button
                   onClick={() => editor.chain().focus().toggleBulletList().run()}
-                  title="Bullet List (-)"
+                  title="Bullet List (Ctrl+Shift+8)"
                   className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
                     editor.isActive('bulletList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
                   }`}
@@ -1614,7 +1649,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                 </button>
                 <button
                   onClick={() => editor.chain().focus().toggleOrderedList().run()}
-                  title="Numbered List (1.)"
+                  title="Numbered List (Ctrl+Shift+7)"
                   className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
                     editor.isActive('orderedList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
                   }`}
@@ -1623,7 +1658,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                 </button>
                 <button
                   onClick={() => editor.chain().focus().toggleTaskList().run()}
-                  title="Checklist (- [ ])"
+                  title="Checklist (Ctrl+Shift+9)"
                   className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
                     editor.isActive('taskList') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
                   }`}
@@ -1637,7 +1672,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
                     <button
                       onClick={() => editor.chain().focus().toggleBlockquote().run()}
-                      title="Quote (>)"
+                      title="Quote (Ctrl+Shift+B)"
                       className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
                         editor.isActive('blockquote') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
                       }`}
@@ -1646,7 +1681,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                     </button>
                     <button
                       onClick={() => editor.chain().focus().toggleCodeBlock().run()}
-                      title="Code Block (```)"
+                      title="Code Block (Ctrl+Shift+E)"
                       className={`p-1 rounded hover:bg-workspace-surface hover:text-white transition-colors ${
                         editor.isActive('codeBlock') ? 'bg-workspace-surface text-blue-400' : 'text-zinc-400'
                       }`}
@@ -1738,28 +1773,28 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                           </button>
                           <button
                             onClick={() => { editor.chain().focus().toggleStrike().run(); setIsOverflowOpen(false); }}
-                            title="Strikethrough"
+                            title="Strikethrough (Ctrl+Shift+X)"
                             className={`p-1.5 rounded hover:bg-zinc-800 ${editor.isActive('strike') ? 'text-blue-400 bg-zinc-800' : 'text-zinc-300'}`}
                           >
                             <Strikethrough className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => { editor.chain().focus().toggleHeading({ level: 1 }).run(); setIsOverflowOpen(false); }}
-                            title="Heading 1"
+                            title="Heading 1 (Ctrl+Alt+1)"
                             className={`p-1.5 rounded hover:bg-zinc-800 ${editor.isActive('heading', { level: 1 }) ? 'text-blue-400 bg-zinc-800' : 'text-zinc-300'}`}
                           >
                             <Heading1 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => { editor.chain().focus().toggleHeading({ level: 2 }).run(); setIsOverflowOpen(false); }}
-                            title="Heading 2"
+                            title="Heading 2 (Ctrl+Alt+2)"
                             className={`p-1.5 rounded hover:bg-zinc-800 ${editor.isActive('heading', { level: 2 }) ? 'text-blue-400 bg-zinc-800' : 'text-zinc-300'}`}
                           >
                             <Heading2 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => { editor.chain().focus().toggleHeading({ level: 3 }).run(); setIsOverflowOpen(false); }}
-                            title="Heading 3"
+                            title="Heading 3 (Ctrl+Alt+3)"
                             className={`p-1.5 rounded hover:bg-zinc-800 ${editor.isActive('heading', { level: 3 }) ? 'text-blue-400 bg-zinc-800' : 'text-zinc-300'}`}
                           >
                             <Heading3 className="w-3.5 h-3.5" />
@@ -1771,24 +1806,33 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                         </div>
                         <button
                           onClick={() => { editor.chain().focus().toggleBulletList().run(); setIsOverflowOpen(false); }}
-                          className="w-full px-3 py-1.5 flex items-center gap-2 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                          className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:bg-zinc-800 hover:text-white"
                         >
-                          <List className="w-3.5 h-3.5 text-zinc-400" />
-                          <span>Bullet List</span>
+                          <span className="flex items-center gap-2">
+                            <List className="w-3.5 h-3.5 text-zinc-400" />
+                            <span>Bullet List</span>
+                          </span>
+                          <span className="text-[10px] font-mono text-zinc-500">Ctrl+Shift+8</span>
                         </button>
                         <button
                           onClick={() => { editor.chain().focus().toggleOrderedList().run(); setIsOverflowOpen(false); }}
-                          className="w-full px-3 py-1.5 flex items-center gap-2 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                          className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:bg-zinc-800 hover:text-white"
                         >
-                          <ListOrdered className="w-3.5 h-3.5 text-zinc-400" />
-                          <span>Numbered List</span>
+                          <span className="flex items-center gap-2">
+                            <ListOrdered className="w-3.5 h-3.5 text-zinc-400" />
+                            <span>Numbered List</span>
+                          </span>
+                          <span className="text-[10px] font-mono text-zinc-500">Ctrl+Shift+7</span>
                         </button>
                         <button
                           onClick={() => { editor.chain().focus().toggleTaskList().run(); setIsOverflowOpen(false); }}
-                          className="w-full px-3 py-1.5 flex items-center gap-2 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                          className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:bg-zinc-800 hover:text-white"
                         >
-                          <CheckSquare className="w-3.5 h-3.5 text-zinc-400" />
-                          <span>Checklist</span>
+                          <span className="flex items-center gap-2">
+                            <CheckSquare className="w-3.5 h-3.5 text-zinc-400" />
+                            <span>Checklist</span>
+                          </span>
+                          <span className="text-[10px] font-mono text-zinc-500">Ctrl+Shift+9</span>
                         </button>
                         <div className="my-1 border-t border-zinc-800" />
                       </>
@@ -1796,17 +1840,23 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
                     <button
                       onClick={() => { editor.chain().focus().toggleBlockquote().run(); setIsOverflowOpen(false); }}
-                      className="w-full px-3 py-1.5 flex items-center gap-2 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                      className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:bg-zinc-800 hover:text-white"
                     >
-                      <Quote className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>Quote</span>
+                      <span className="flex items-center gap-2">
+                        <Quote className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>Quote</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-500">Ctrl+Shift+B</span>
                     </button>
                     <button
                       onClick={() => { editor.chain().focus().toggleCodeBlock().run(); setIsOverflowOpen(false); }}
-                      className="w-full px-3 py-1.5 flex items-center gap-2 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                      className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:bg-zinc-800 hover:text-white"
                     >
-                      <Code className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>Code Block</span>
+                      <span className="flex items-center gap-2">
+                        <Code className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>Code Block</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-zinc-500">Ctrl+Shift+E</span>
                     </button>
                     <button
                       onClick={() => {

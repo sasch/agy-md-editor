@@ -212,6 +212,76 @@ const agyEditorTheme = EditorView.theme(
   { dark: true }
 );
 
+type RawListKind = 'ordered' | 'bullet' | 'task';
+
+const TASK_LIST_RE = /^(\s*)(?:[-*+]\s+\[[ xX]\]\s+)/;
+const BULLET_LIST_RE = /^(\s*)(?:[-*+]\s+)(?!\[[ xX]\]\s+)/;
+const ORDERED_LIST_RE = /^(\s*)(?:\d+\.\s+)/;
+
+function detectRawListKind(lineText: string): RawListKind | null {
+  if (TASK_LIST_RE.test(lineText)) return 'task';
+  if (BULLET_LIST_RE.test(lineText)) return 'bullet';
+  if (ORDERED_LIST_RE.test(lineText)) return 'ordered';
+  return null;
+}
+
+function stripRawListPrefix(lineText: string): { indent: string; rest: string } {
+  for (const re of [TASK_LIST_RE, BULLET_LIST_RE, ORDERED_LIST_RE]) {
+    const match = lineText.match(re);
+    if (match) {
+      return { indent: match[1], rest: lineText.slice(match[0].length) };
+    }
+  }
+  const indentMatch = lineText.match(/^(\s*)/);
+  const indent = indentMatch ? indentMatch[1] : '';
+  return { indent, rest: lineText.slice(indent.length) };
+}
+
+function toggleRawListType(view: EditorView, targetKind: RawListKind): boolean {
+  const { doc, selection } = view.state;
+  const sel = selection.main;
+  const startLineNum = doc.lineAt(sel.from).number;
+  const endPos = sel.to > sel.from && doc.lineAt(sel.to).from === sel.to ? sel.to - 1 : sel.to;
+  const endLineNum = doc.lineAt(endPos).number;
+
+  const lines = [];
+  for (let n = startLineNum; n <= endLineNum; n++) {
+    lines.push(doc.line(n));
+  }
+
+  const nonEmptyLines = lines.filter((l) => l.text.trim().length > 0);
+  const targetLines = nonEmptyLines.length > 0 ? nonEmptyLines : lines;
+  const allMatchTarget = targetLines.every((l) => detectRawListKind(l.text) === targetKind);
+
+  const changes: Array<{ from: number; to: number; insert: string }> = [];
+  let orderIndex = 1;
+
+  for (const line of lines) {
+    if (nonEmptyLines.length > 0 && line.text.trim().length === 0) {
+      continue;
+    }
+    const { indent, rest } = stripRawListPrefix(line.text);
+    let nextText: string;
+    if (allMatchTarget) {
+      nextText = `${indent}${rest}`;
+    } else if (targetKind === 'ordered') {
+      nextText = `${indent}${orderIndex++}. ${rest}`;
+    } else if (targetKind === 'bullet') {
+      nextText = `${indent}- ${rest}`;
+    } else {
+      nextText = `${indent}- [ ] ${rest}`;
+    }
+    if (nextText !== line.text) {
+      changes.push({ from: line.from, to: line.to, insert: nextText });
+    }
+  }
+
+  if (changes.length > 0) {
+    view.dispatch({ changes });
+  }
+  return true;
+}
+
 const metaCommentMark = Decoration.mark({ class: 'cm-md-comment-meta' });
 const normalCommentMark = Decoration.mark({ class: 'cm-md-comment-normal' });
 
@@ -428,6 +498,20 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
             onBlurRef.current?.();
           },
           keydown: (event, view) => {
+            if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
+              if (event.code === 'Digit7') {
+                event.preventDefault();
+                return toggleRawListType(view, 'ordered');
+              }
+              if (event.code === 'Digit8') {
+                event.preventDefault();
+                return toggleRawListType(view, 'bullet');
+              }
+              if (event.code === 'Digit9') {
+                event.preventDefault();
+                return toggleRawListType(view, 'task');
+              }
+            }
             if (event.key === '@' && onTriggerLinkModalRef.current) {
               const pos = view.state.selection.main.from;
               const charBefore = pos > 0 ? view.state.doc.sliceString(pos - 1, pos) : '';

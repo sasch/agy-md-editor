@@ -64,22 +64,31 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 
 ## ⌨️ Keyboard Shortcuts
 
+Press <kbd>F1</kbd> (or open **Help → Keyboard Shortcuts**) inside the app for the complete, searchable shortcut reference.
+
 | Shortcut | Action |
 |---|---|
 | <kbd>Ctrl</kbd> + <kbd>N</kbd> | New File |
 | <kbd>Ctrl</kbd> + <kbd>O</kbd> | Open File (Native Dialog) |
-| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> | Open Workspace Directory (Native Dialog) |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> | Open Workspace Directory |
 | <kbd>Ctrl</kbd> + <kbd>S</kbd> | Save Active File |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Save File As... |
 | <kbd>Ctrl</kbd> + <kbd>W</kbd> | Close Active Tab |
 | <kbd>Ctrl</kbd> + <kbd>P</kbd> | Print / Save as PDF (Preview Modal) |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> | Quick Open (Fuzzy Finder) |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> / <kbd>Ctrl</kbd> + <kbd>H</kbd> | Find / Find & Replace in Active File |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> | Full-Text Workspace Search |
 | <kbd>Ctrl</kbd> + <kbd>K</kbd> or `@` | Insert / Search Note Link |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>7</kbd> / <kbd>8</kbd> / <kbd>9</kbd> | Switch between Numbered, Bullet, and Checklist (WYSIWYG & Raw) |
+| <kbd>Ctrl</kbd> + <kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> / <kbd>E</kbd> | Bold / Italic / Underline / Inline Code (WYSIWYG) |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd> / <kbd>B</kbd> / <kbd>E</kbd> | Strikethrough / Blockquote / Code Block (WYSIWYG) |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>0</kbd> .. <kbd>6</kbd> | Normal Paragraph / Headings H1–H6 (WYSIWYG) |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd> | Copy File Name to Clipboard |
-| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | Copy Relative Path to Clipboard |
-| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> | Copy Full Absolute Path to Clipboard |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | Copy Full Absolute Path to Clipboard |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> | Copy Relative Path to Clipboard |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>O</kbd> | Toggle Outline Sidebar |
+| <kbd>Ctrl</kbd> + <kbd>,</kbd> | Open Settings |
+| <kbd>F1</kbd> | Open Searchable Keyboard Shortcuts Reference |
 | <kbd>F2</kbd> | Inline Rename Focused File or Folder (Explorer) |
 | <kbd>Ctrl</kbd> + <kbd>Q</kbd> | Quit Application |
 

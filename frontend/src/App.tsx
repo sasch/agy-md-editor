@@ -35,6 +35,7 @@ import { AboutModal } from './components/Modals/AboutModal';
 import { VersionHistoryModal } from './components/Modals/VersionHistoryModal';
 import { UpdateModal } from './components/Modals/UpdateModal';
 import { PrintPreviewModal } from './components/Modals/PrintPreviewModal';
+import { KeyboardShortcutsModal } from './components/Modals/KeyboardShortcutsModal';
 import { Toast, ToastVariant } from './components/Common/Toast';
 import { ResizeHandle } from './components/Common/ResizeHandle';
 import {
@@ -62,6 +63,7 @@ export function App() {
   const [isSettingsModal, setIsSettingsModal] = useState(false);
   const [isAboutModal, setIsAboutModal] = useState(false);
   const [isVersionHistoryModal, setIsVersionHistoryModal] = useState(false);
+  const [isShortcutsModal, setIsShortcutsModal] = useState(false);
   const [isUpdateModal, setIsUpdateModal] = useState(false);
   const [isPrintModal, setIsPrintModal] = useState(false);
   const [activeTabIsRawMode, setActiveTabIsRawMode] = useState(false);
@@ -765,48 +767,65 @@ export function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Copy shortcuts
-      if ((e.ctrlKey || e.metaKey) && e.altKey && e.shiftKey && e.key.toLowerCase() === 'c') {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      if (e.key === 'F1' && !mod && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        setIsShortcutsModal((open) => !open);
+        return;
+      }
+
+      if (!mod) return;
+
+      // Copy & panel shortcuts (Ctrl+Alt+...)
+      if (e.altKey && e.shiftKey && key === 'c') {
         e.preventDefault();
         if (activeTab) copyRelativePath(activeTab.path);
-      } else if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'c') {
+      } else if (e.altKey && !e.shiftKey && key === 'c') {
         e.preventDefault();
         if (activeTab) copyFullPath(activeTab.path);
-      } else if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'n') {
+      } else if (e.altKey && !e.shiftKey && key === 'n') {
         e.preventDefault();
         if (activeTab) copyFileName(activeTab.path);
-      } else if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'o') {
+      } else if (e.altKey && !e.shiftKey && key === 'o') {
         e.preventDefault();
         toggleOutline();
-      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') {
+      } else if (!e.altKey && e.shiftKey && key === 's') {
         e.preventDefault();
         handleSaveAs();
-      } else if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+      } else if (!e.altKey && !e.shiftKey && key === 's') {
         e.preventDefault();
         handleSaveFile();
-      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'p') {
+      } else if (!e.altKey && e.shiftKey && key === 'p') {
         e.preventDefault();
         setIsQuickOpen(true);
-      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'p') {
+      } else if (!e.altKey && !e.shiftKey && key === 'p') {
         e.preventDefault();
         if (activeTab) {
           setIsPrintModal(true);
         }
-      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+      } else if (!e.altKey && e.shiftKey && key === 'f') {
         e.preventDefault();
         setActiveSidebar((prev) => (prev === 'search' ? null : 'search'));
-      } else if ((e.ctrlKey || e.metaKey) && e.key === 'o') {
+      } else if (!e.altKey && e.shiftKey && key === 'o') {
+        e.preventDefault();
+        setIsWorkspaceModal(true);
+      } else if (!e.altKey && !e.shiftKey && key === 'o') {
         e.preventDefault();
         handleNativeOpenFile();
-      } else if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+      } else if (!e.altKey && !e.shiftKey && e.key === ',') {
         e.preventDefault();
         setIsSettingsModal(true);
-      } else if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
+      } else if (!e.altKey && !e.shiftKey && key === 'n') {
         e.preventDefault();
         handleNewTab();
-      } else if ((e.ctrlKey || e.metaKey) && e.key === 'w') {
+      } else if (!e.altKey && !e.shiftKey && key === 'w') {
         e.preventDefault();
         if (activeTabId) handleCloseTab(activeTabId);
+      } else if (!e.altKey && !e.shiftKey && key === 'q') {
+        e.preventDefault();
+        quitApp();
       }
     };
 
@@ -842,6 +861,7 @@ export function App() {
               onOpenSettings={() => setIsSettingsModal(true)}
               onOpenAbout={() => setIsAboutModal(true)}
               onOpenVersionHistory={() => setIsVersionHistoryModal(true)}
+              onOpenKeyboardShortcuts={() => setIsShortcutsModal(true)}
               onCheckForUpdates={handleOpenUpdateModal}
               onOpenGitHubIssues={() => openURL('https://github.com/sasch/agy-md-editor/issues')}
               onCopyFileName={() => activeTab && copyFileName(activeTab.path)}
@@ -1120,6 +1140,11 @@ export function App() {
       <VersionHistoryModal
         isOpen={isVersionHistoryModal}
         onClose={() => setIsVersionHistoryModal(false)}
+      />
+
+      <KeyboardShortcutsModal
+        isOpen={isShortcutsModal}
+        onClose={() => setIsShortcutsModal(false)}
       />
 
       <UpdateModal

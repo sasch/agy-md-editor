@@ -13,6 +13,7 @@ import {
   Folder,
   Download,
   Printer,
+  Keyboard,
 } from 'lucide-react';
 
 interface MenuBarProps {
@@ -26,6 +27,7 @@ interface MenuBarProps {
   onOpenSettings: () => void;
   onOpenAbout: () => void;
   onOpenVersionHistory: () => void;
+  onOpenKeyboardShortcuts: () => void;
   onCheckForUpdates: () => void;
   onOpenGitHubIssues: () => void;
   onCopyFileName?: () => void;
@@ -45,6 +47,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onOpenSettings,
   onOpenAbout,
   onOpenVersionHistory,
+  onOpenKeyboardShortcuts,
   onCheckForUpdates,
   onOpenGitHubIssues,
   onCopyFileName,
@@ -87,7 +90,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         </button>
 
         {openMenu === 'file' && (
-          <div className="absolute left-0 top-full mt-1 w-64 bg-zinc-900 border border-zinc-700/80 rounded-md shadow-2xl py-1 z-50 animate-in fade-in zoom-in-95 duration-100">
+          <div className="absolute left-0 top-full mt-1 w-72 bg-zinc-900 border border-zinc-700/80 rounded-md shadow-2xl py-1 z-50 animate-in fade-in zoom-in-95 duration-100">
             <button
               onClick={() => handleAction(onOpenFile)}
               className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
@@ -196,6 +199,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <FolderTree className="w-3.5 h-3.5 text-amber-400" />
                 <span>Open Directory / Workspace...</span>
               </span>
+              <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Shift+O</kbd>
             </button>
 
             <div className="my-1 border-t border-zinc-800" />
@@ -208,6 +212,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Exit</span>
               </span>
+              <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Q</kbd>
             </button>
           </div>
         )}
@@ -241,7 +246,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         </button>
 
         {openMenu === 'help' && (
-          <div className="absolute left-0 top-full mt-1 w-56 bg-zinc-900 border border-zinc-700/80 rounded-md shadow-2xl py-1 z-50 animate-in fade-in zoom-in-95 duration-100">
+          <div className="absolute left-0 top-full mt-1 w-60 bg-zinc-900 border border-zinc-700/80 rounded-md shadow-2xl py-1 z-50 animate-in fade-in zoom-in-95 duration-100">
             <button
               onClick={() => handleAction(onOpenAbout)}
               className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
@@ -261,6 +266,17 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <span>Version History</span>
               </span>
               <span className="text-[10px] text-zinc-500 font-mono">v0.9.0</span>
+            </button>
+
+            <button
+              onClick={() => handleAction(onOpenKeyboardShortcuts)}
+              className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                <Keyboard className="w-3.5 h-3.5 text-amber-400" />
+                <span>Keyboard Shortcuts</span>
+              </span>
+              <kbd className="text-[10px] text-zinc-500 font-mono">F1</kbd>
             </button>
 
             <button
