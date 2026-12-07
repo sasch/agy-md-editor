@@ -10,7 +10,17 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import Link from '@tiptap/extension-link';
 import Image from '@tiptap/extension-image';
+import { FileNode } from '../types/workspace';
 import { resolveRelativePath } from './path';
+import { readFile } from './api';
+import {
+  isExcalidrawFile,
+  isMermaidFile,
+  resolveDiagramEmbedTarget,
+} from './diagramFiles';
+import { renderMermaidSvg } from './mermaidRenderer';
+import { renderExcalidrawContentToSvg } from './excalidrawFormat';
+import { preprocessDiagramEmbeds } from '../components/Editor/DiagramEmbedExtension';
 
 export type PrintTheme = 'light' | 'dark';
 export type PrintPaperSize = 'A4' | 'Letter';
@@ -205,11 +215,15 @@ function stripYamlQuotes(val: string): string {
 }
 
 /**
- * Returns the clean display title for a note (filename without .md/.markdown extension).
+ * Returns the clean display title for a note or diagram (filename without extension).
  */
 export function getNoteDisplayTitle(filePath: string): string {
   const base = filePath.split(/[/\\]/).pop() || filePath || 'Untitled';
-  return base.replace(/\.(md|markdown)$/i, '') || base;
+  return (
+    base
+      .replace(/\.excalidraw\.md$/i, '')
+      .replace(/\.(md|markdown|mmd|mermaid|excalidraw)$/i, '') || base
+  );
 }
 
 /**
@@ -309,7 +323,7 @@ function preprocessMarkdownForPrint(markdown: string): string {
     }
   }
 
-  return processedLines.join('\n');
+  return preprocessDiagramEmbeds(processedLines.join('\n'));
 }
 
 /**
@@ -334,6 +348,44 @@ const PrintPageBreakNode = Node.create({
         'data-print-page-break': 'true',
       }),
     ];
+  },
+});
+
+/**
+ * Lightweight block node preserving diagram embed placeholders during print HTML generation.
+ */
+const PrintDiagramEmbedNode = Node.create({
+  name: 'printDiagramEmbed',
+  group: 'block',
+  atom: true,
+  selectable: false,
+
+  addAttributes() {
+    return {
+      syntax: {
+        default: 'markdown',
+        parseHTML: (el) => el.getAttribute('data-diagram-embed') || 'markdown',
+        renderHTML: (attrs) => ({ 'data-diagram-embed': attrs.syntax }),
+      },
+      target: {
+        default: '',
+        parseHTML: (el) => el.getAttribute('data-target') || '',
+        renderHTML: (attrs) => ({ 'data-target': attrs.target }),
+      },
+      width: {
+        default: null,
+        parseHTML: (el) => el.getAttribute('data-width') || null,
+        renderHTML: (attrs) => (attrs.width ? { 'data-width': attrs.width } : {}),
+      },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-diagram-embed]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['div', mergeAttributes(HTMLAttributes)];
   },
 });
 
@@ -369,6 +421,7 @@ export function renderNoteForPrint(
         linkify: true,
       }),
       PrintPageBreakNode,
+      PrintDiagramEmbedNode,
       Table.configure({ resizable: false }),
       TableRow,
       TableHeader,
@@ -494,5 +547,138 @@ export function renderNoteForPrint(
     frontmatterEntries: parsed.entries,
     hasFrontmatter: parsed.entries.length > 0,
     hasFoldedSections,
+  };
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Renders any supported document (Markdown with inline Mermaid/Excalidraw embeds,
+ * standalone Mermaid `.mmd`/`.mermaid`, or standalone Excalidraw `.excalidraw`/`.excalidraw.md`)
+ * to print-ready HTML respecting the chosen print theme.
+ */
+export async function renderDocumentForPrint(
+  rawContent: string,
+  filePath: string,
+  respectFoldedSections: boolean,
+  theme: PrintTheme,
+  workspaceTree: FileNode | null
+): Promise<RenderedPrintNote> {
+  // 1. Standalone Mermaid file
+  if (isMermaidFile(filePath)) {
+    try {
+      const { svg } = await renderMermaidSvg(rawContent, theme);
+      const html = svg
+        ? `<div class="agy-print-diagram agy-print-diagram-standalone">${svg}</div>`
+        : `<div class="agy-print-diagram agy-print-diagram-standalone"><span class="agy-print-diagram-error">Empty Mermaid diagram</span></div>`;
+      return {
+        html,
+        frontmatterEntries: [],
+        hasFrontmatter: false,
+        hasFoldedSections: false,
+      };
+    } catch (err: any) {
+      const msg = escapeHtml(err?.message || 'Failed to render Mermaid diagram');
+      return {
+        html: `<div class="agy-print-diagram agy-print-diagram-standalone"><span class="agy-print-diagram-error">${msg}</span></div>`,
+        frontmatterEntries: [],
+        hasFrontmatter: false,
+        hasFoldedSections: false,
+      };
+    }
+  }
+
+  // 2. Standalone Excalidraw file (.excalidraw or .excalidraw.md)
+  if (isExcalidrawFile(filePath)) {
+    try {
+      const svg = await renderExcalidrawContentToSvg(rawContent, filePath, theme);
+      const html = svg
+        ? `<div class="agy-print-diagram agy-print-diagram-standalone">${svg}</div>`
+        : `<div class="agy-print-diagram agy-print-diagram-standalone"><span class="agy-print-diagram-error">Empty Excalidraw canvas</span></div>`;
+      return {
+        html,
+        frontmatterEntries: [],
+        hasFrontmatter: false,
+        hasFoldedSections: false,
+      };
+    } catch (err: any) {
+      const msg = escapeHtml(err?.message || 'Failed to render Excalidraw drawing');
+      return {
+        html: `<div class="agy-print-diagram agy-print-diagram-standalone"><span class="agy-print-diagram-error">${msg}</span></div>`,
+        frontmatterEntries: [],
+        hasFrontmatter: false,
+        hasFoldedSections: false,
+      };
+    }
+  }
+
+  // 3. Markdown note (hydrating inline ```mermaid blocks and embedded diagram files)
+  const base = renderNoteForPrint(rawContent, filePath, respectFoldedSections);
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(`<div id="agy-print-root">${base.html}</div>`, 'text/html');
+  const root = doc.getElementById('agy-print-root');
+  if (!root) return base;
+
+  // Hydrate inline ```mermaid fenced blocks
+  const mermaidBlocks = Array.from(root.querySelectorAll('pre > code.language-mermaid'));
+  for (const codeEl of mermaidBlocks) {
+    const preEl = codeEl.parentElement;
+    if (!preEl) continue;
+    const diagramCode = codeEl.textContent || '';
+    const wrapper = doc.createElement('div');
+    wrapper.className = 'agy-print-diagram';
+    try {
+      const { svg } = await renderMermaidSvg(diagramCode, theme);
+      wrapper.innerHTML = svg || '<span class="agy-print-diagram-error">Empty Mermaid diagram</span>';
+    } catch (err: any) {
+      wrapper.innerHTML = `<span class="agy-print-diagram-error">Mermaid error: ${escapeHtml(err?.message || 'Invalid syntax')}</span>`;
+    }
+    preEl.replaceWith(wrapper);
+  }
+
+  // Hydrate embedded diagram files (`![](...)` and `![[...]]`)
+  const embedEls = Array.from(root.querySelectorAll('div[data-diagram-embed]'));
+  for (const embedEl of embedEls) {
+    const target = embedEl.getAttribute('data-target') || '';
+    const widthAttr = embedEl.getAttribute('data-width');
+    const resolved = resolveDiagramEmbedTarget(workspaceTree, filePath, target);
+
+    const wrapper = doc.createElement('div');
+    wrapper.className = 'agy-print-diagram';
+    if (widthAttr && Number(widthAttr) > 0) {
+      wrapper.setAttribute('style', `max-width: ${Number(widthAttr)}px; margin-left: auto; margin-right: auto;`);
+    }
+
+    if (!resolved) {
+      wrapper.innerHTML = `<span class="agy-print-diagram-error">Diagram not found: ${escapeHtml(target)}</span>`;
+      embedEl.replaceWith(wrapper);
+      continue;
+    }
+
+    try {
+      const fileContent = await readFile(resolved);
+      let svg = '';
+      if (isMermaidFile(resolved)) {
+        const res = await renderMermaidSvg(fileContent, theme);
+        svg = res.svg;
+      } else if (isExcalidrawFile(resolved)) {
+        svg = await renderExcalidrawContentToSvg(fileContent, resolved, theme);
+      }
+      wrapper.innerHTML = svg || `<span class="agy-print-diagram-error">Empty diagram: ${escapeHtml(target)}</span>`;
+    } catch (err: any) {
+      wrapper.innerHTML = `<span class="agy-print-diagram-error">Failed to render ${escapeHtml(target)}: ${escapeHtml(err?.message || String(err))}</span>`;
+    }
+    embedEl.replaceWith(wrapper);
+  }
+
+  return {
+    ...base,
+    html: root.innerHTML,
   };
 }

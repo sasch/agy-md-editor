@@ -94,6 +94,10 @@ export function RenameItem(arg1, arg2) {
   return window['go']['main']['App']['RenameItem'](arg1, arg2);
 }
 
+export function SaveBase64FileAs(arg1, arg2) {
+  return window['go']['main']['App']['SaveBase64FileAs'](arg1, arg2);
+}
+
 export function SaveFile(arg1, arg2) {
   return window['go']['main']['App']['SaveFile'](arg1, arg2);
 }

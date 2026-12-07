@@ -67,6 +67,10 @@ export async function saveFileAs(path: string, content: string): Promise<void> {
   return App.SaveFileAs(path, content);
 }
 
+export async function saveBase64FileAs(path: string, base64Data: string): Promise<void> {
+  return App.SaveBase64FileAs(path, base64Data);
+}
+
 export async function setWindowTitle(title: string): Promise<void> {
   return App.SetWindowTitle(title);
 }

@@ -420,3 +420,28 @@ select option {
   color: #f4f4f5 !important;
 }
 
+/* Inline Mermaid & Excalidraw diagram SVG responsiveness */
+.agy-mermaid-inline-svg svg,
+.agy-embedded-diagram-svg svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Keep Excalidraw internal controls isolated from global select/input overrides */
+.excalidraw-host .excalidraw {
+  width: 100%;
+  height: 100%;
+}
+
+.excalidraw-host select {
+  background-color: revert !important;
+  color: revert !important;
+}
+
+.excalidraw-host select option {
+  background-color: revert !important;
+  color: revert !important;
+}
+
+

@@ -14,11 +14,15 @@ import {
   Download,
   Printer,
   Keyboard,
+  Workflow,
+  PenTool,
 } from 'lucide-react';
 
 interface MenuBarProps {
   onOpenFile: () => void;
   onQuickOpen: () => void;
+  onNewMermaidDiagram?: () => void;
+  onNewExcalidrawDrawing?: () => void;
   onSave: () => void;
   onSaveAs: () => void;
   onPrint?: () => void;
@@ -39,6 +43,8 @@ interface MenuBarProps {
 export const MenuBar: React.FC<MenuBarProps> = ({
   onOpenFile,
   onQuickOpen,
+  onNewMermaidDiagram,
+  onNewExcalidrawDrawing,
   onSave,
   onSaveAs,
   onPrint,
@@ -112,6 +118,38 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               </span>
               <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Shift+P</kbd>
             </button>
+
+            {(onNewMermaidDiagram || onNewExcalidrawDrawing) && (
+              <>
+                <div className="my-1 border-t border-zinc-800" />
+
+                {onNewMermaidDiagram && (
+                  <button
+                    onClick={() => handleAction(onNewMermaidDiagram)}
+                    className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Workflow className="w-3.5 h-3.5 text-purple-400" />
+                      <span>New Mermaid Diagram</span>
+                    </span>
+                    <span className="text-[10px] text-zinc-500 font-mono">.mmd</span>
+                  </button>
+                )}
+
+                {onNewExcalidrawDrawing && (
+                  <button
+                    onClick={() => handleAction(onNewExcalidrawDrawing)}
+                    className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <PenTool className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>New Excalidraw Drawing</span>
+                    </span>
+                    <span className="text-[10px] text-zinc-500 font-mono">.excalidraw</span>
+                  </button>
+                )}
+              </>
+            )}
 
             <div className="my-1 border-t border-zinc-800" />
 

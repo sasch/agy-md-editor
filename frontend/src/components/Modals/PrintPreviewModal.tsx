@@ -23,9 +23,12 @@ import {
   getPaperDimensionsMm,
   buildDynamicPageCss,
   getNoteDisplayTitle,
-  renderNoteForPrint,
+  renderDocumentForPrint,
+  RenderedPrintNote,
   FrontmatterEntry,
 } from '../../utils/printNote';
+import { FileNode } from '../../types/workspace';
+import { isDiagramFile } from '../../utils/diagramFiles';
 
 interface PrintPreviewModalProps {
   isOpen: boolean;
@@ -33,6 +36,7 @@ interface PrintPreviewModalProps {
   filePath: string;
   content: string;
   isRawMode: boolean;
+  workspaceTree?: FileNode | null;
 }
 
 interface PrintDocumentContentProps {
@@ -109,6 +113,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
   filePath,
   content,
   isRawMode,
+  workspaceTree = null,
 }) => {
   const [settings, setSettings] = useState<PrintSettings>(loadPrintSettings);
 
@@ -127,23 +132,56 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
     });
   }, []);
 
-  const effectiveRawSource = isRawMode && settings.printRawSource;
+  const isStandaloneDiagram = useMemo(() => isDiagramFile(filePath), [filePath]);
+  const effectiveRawSource = !isStandaloneDiagram && isRawMode && settings.printRawSource;
 
-  const rendered = useMemo(() => {
+  const [rendered, setRendered] = useState<RenderedPrintNote>({
+    html: '',
+    frontmatterEntries: [],
+    hasFrontmatter: false,
+    hasFoldedSections: false,
+  });
+
+  useEffect(() => {
     if (!isOpen) {
-      return {
+      setRendered({
         html: '',
-        frontmatterEntries: [] as FrontmatterEntry[],
+        frontmatterEntries: [],
         hasFrontmatter: false,
         hasFoldedSections: false,
-      };
+      });
+      return;
     }
-    return renderNoteForPrint(
+
+    let cancelled = false;
+    renderDocumentForPrint(
       content,
       filePath,
-      !effectiveRawSource && settings.respectFoldedSections
-    );
-  }, [isOpen, content, filePath, effectiveRawSource, settings.respectFoldedSections]);
+      !effectiveRawSource && settings.respectFoldedSections,
+      settings.theme,
+      workspaceTree
+    )
+      .then((res) => {
+        if (!cancelled) {
+          setRendered(res);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to render document for print:', err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isOpen,
+    content,
+    filePath,
+    effectiveRawSource,
+    settings.respectFoldedSections,
+    settings.theme,
+    workspaceTree,
+  ]);
 
   const noteTitle = useMemo(() => getNoteDisplayTitle(filePath), [filePath]);
 
@@ -428,7 +466,7 @@ export const PrintPreviewModal: React.FC<PrintPreviewModalProps> = ({
                 </label>
               )}
 
-              {isRawMode && (
+              {isRawMode && !isStandaloneDiagram && (
                 <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer select-none">
                   <input
                     type="checkbox"

@@ -24,7 +24,10 @@ import {
   Check,
   Search,
   X,
+  Workflow,
+  PenTool,
 } from 'lucide-react';
+import { isExcalidrawFile, isMermaidFile } from '../../utils/diagramFiles';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 import { MoveItemModal, MoveTargetItem } from './MoveItemModal';
 
@@ -58,6 +61,7 @@ interface FileTreeProps {
 interface CreatingState {
   parentPath: string;
   isDir: boolean;
+  defaultExt?: '.md' | '.mmd' | '.excalidraw';
 }
 
 interface DragState {
@@ -81,13 +85,17 @@ function isValidDropTarget(source: DragState | null, targetDir: string): boolean
   return true;
 }
 
-function normalizeNewItemName(rawName: string, isDir: boolean): string | null {
+function normalizeNewItemName(
+  rawName: string,
+  isDir: boolean,
+  defaultExt: '.md' | '.mmd' | '.excalidraw' = '.md'
+): string | null {
   const trimmed = rawName.trim();
   if (!trimmed || trimmed === '.' || trimmed === '..' || trimmed.includes('/') || trimmed.includes('\\')) {
     return null;
   }
   if (!isDir && !trimmed.includes('.')) {
-    return `${trimmed}.md`;
+    return `${trimmed}${defaultExt}`;
   }
   return trimmed;
 }
@@ -167,12 +175,21 @@ function sortAndFilterTree(
 }
 
 const getFileIcon = (name: string) => {
+  if (isExcalidrawFile(name)) return <PenTool className="w-3.5 h-3.5 text-indigo-400 shrink-0" />;
+  if (isMermaidFile(name)) return <Workflow className="w-3.5 h-3.5 text-purple-400 shrink-0" />;
   const ext = name.split('.').pop()?.toLowerCase();
   if (ext === 'md' || ext === 'markdown') return <FileText className="w-3.5 h-3.5 text-blue-400 shrink-0" />;
   if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'].includes(ext || ''))
     return <Image className="w-3.5 h-3.5 text-emerald-400 shrink-0" />;
   return <FileCode className="w-3.5 h-3.5 text-zinc-400 shrink-0" />;
 };
+
+function getNewFilePlaceholder(creating: CreatingState): string {
+  if (creating.isDir) return 'Folder name...';
+  if (creating.defaultExt === '.mmd') return 'Diagram name (defaults to .mmd)...';
+  if (creating.defaultExt === '.excalidraw') return 'Drawing name (defaults to .excalidraw)...';
+  return 'File name (defaults to .md)...';
+}
 
 interface InlineInputRowProps {
   level: number;
@@ -420,7 +437,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
               <InlineInputRow
                 level={level + 1}
                 isDir={creating.isDir}
-                placeholder={creating.isDir ? 'Folder name...' : 'File name (defaults to .md)...'}
+                placeholder={getNewFilePlaceholder(creating)}
                 onSubmit={(rawName) => onSubmitCreate(node.path, rawName, creating.isDir)}
                 onCancel={onCancelCreate}
               />
@@ -525,7 +542,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
-    node: FileNode;
+    node: FileNode | null;
   } | null>(null);
 
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
@@ -727,7 +744,11 @@ export const FileTree: React.FC<FileTreeProps> = ({
     persistCollapsedPaths(next);
   };
 
-  const startCreating = (parentPath: string, isDir: boolean) => {
+  const startCreating = (
+    parentPath: string,
+    isDir: boolean,
+    defaultExt: '.md' | '.mmd' | '.excalidraw' = '.md'
+  ) => {
     setRenamingPath(null);
     if (filterQuery) {
       setFilterQuery('');
@@ -735,12 +756,13 @@ export const FileTree: React.FC<FileTreeProps> = ({
     if (parentPath) {
       expandFolderPath(parentPath);
     }
-    setCreating({ parentPath, isDir });
+    setCreating({ parentPath, isDir, defaultExt });
   };
 
   const handleSubmitCreate = async (parentPath: string, rawName: string, isDir: boolean) => {
+    const ext = creating?.defaultExt ?? '.md';
     setCreating(null);
-    const normalized = normalizeNewItemName(rawName, isDir);
+    const normalized = normalizeNewItemName(rawName, isDir, ext);
     if (!normalized) return;
     await onCreateFile(parentPath, normalized, isDir);
   };
@@ -903,12 +925,47 @@ export const FileTree: React.FC<FileTreeProps> = ({
     const { node } = contextMenu;
     const items: (ContextMenuItem | 'separator')[] = [];
 
+    if (!node) {
+      return [
+        {
+          label: 'New File',
+          icon: <FilePlus className="w-3.5 h-3.5 text-blue-400" />,
+          onClick: () => startCreating('', false, '.md'),
+        },
+        {
+          label: 'New Mermaid Diagram (.mmd)',
+          icon: <Workflow className="w-3.5 h-3.5 text-purple-400" />,
+          onClick: () => startCreating('', false, '.mmd'),
+        },
+        {
+          label: 'New Excalidraw Drawing (.excalidraw)',
+          icon: <PenTool className="w-3.5 h-3.5 text-indigo-400" />,
+          onClick: () => startCreating('', false, '.excalidraw'),
+        },
+        {
+          label: 'New Folder',
+          icon: <FolderPlus className="w-3.5 h-3.5 text-amber-400" />,
+          onClick: () => startCreating('', true),
+        },
+      ];
+    }
+
     if (node.isDir) {
       items.push(
         {
           label: 'New File',
           icon: <FilePlus className="w-3.5 h-3.5 text-blue-400" />,
-          onClick: () => startCreating(node.path, false),
+          onClick: () => startCreating(node.path, false, '.md'),
+        },
+        {
+          label: 'New Mermaid Diagram (.mmd)',
+          icon: <Workflow className="w-3.5 h-3.5 text-purple-400" />,
+          onClick: () => startCreating(node.path, false, '.mmd'),
+        },
+        {
+          label: 'New Excalidraw Drawing (.excalidraw)',
+          icon: <PenTool className="w-3.5 h-3.5 text-indigo-400" />,
+          onClick: () => startCreating(node.path, false, '.excalidraw'),
         },
         {
           label: 'New Folder',
@@ -1107,6 +1164,10 @@ export const FileTree: React.FC<FileTreeProps> = ({
         onDragOver={handleRootDragOver}
         onDrop={handleRootDrop}
         onDragLeave={handleRootDragLeave}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setContextMenu({ x: e.clientX, y: e.clientY, node: null });
+        }}
         className={`flex-1 overflow-y-auto p-1 py-2 transition-colors ${
           isRootDropHighlight ? 'bg-blue-500/10 ring-1 ring-inset ring-blue-400/60' : ''
         }`}
@@ -1121,7 +1182,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
           <InlineInputRow
             level={0}
             isDir={creating.isDir}
-            placeholder={creating.isDir ? 'Folder name...' : 'File name (defaults to .md)...'}
+            placeholder={getNewFilePlaceholder(creating)}
             onSubmit={(rawName) => handleSubmitCreate('', rawName, creating.isDir)}
             onCancel={() => setCreating(null)}
           />

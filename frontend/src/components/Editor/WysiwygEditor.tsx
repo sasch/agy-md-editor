@@ -57,6 +57,8 @@ import { resolveRelativePath } from '../../utils/path';
 import { uploadImage, openURL } from '../../utils/api';
 import { spellchecker, SpellcheckMode } from '../../utils/spellchecker';
 import { HtmlComment } from './HtmlCommentExtension';
+import { MermaidCodeBlock } from './MermaidCodeBlockExtension';
+import { DiagramEmbed } from './DiagramEmbedExtension';
 import {
   preprocessMarkdown,
   cleanMarkdownOutput,
@@ -300,6 +302,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   }, []);
 
   const filePathRef = useRef(filePath);
+  const workspaceTreeRef = useRef(workspaceTree ?? null);
   const onOpenFileRef = useRef(onOpenFile);
   const isAtTriggeredRef = useRef(false);
   const handleOpenLinkModalRef = useRef<() => void>(() => {});
@@ -312,12 +315,13 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
   useEffect(() => {
     filePathRef.current = filePath;
+    workspaceTreeRef.current = workspaceTree ?? null;
     onOpenFileRef.current = onOpenFile;
     isDirtyRef.current = isDirty;
     autoSaveRef.current = autoSave;
     spellcheckModeRef.current = spellcheckMode;
     smartTypographyRef.current = smartTypography;
-  }, [filePath, onOpenFile, isDirty, autoSave, spellcheckMode, smartTypography]);
+  }, [filePath, workspaceTree, onOpenFile, isDirty, autoSave, spellcheckMode, smartTypography]);
 
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const [linkSelectedText, setLinkSelectedText] = useState('');
@@ -391,13 +395,14 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     extensions: [
       StarterKit.configure({
         orderedList: false,
+        codeBlock: false,
         heading: {
           levels: [1, 2, 3, 4, 5, 6],
         },
-        codeBlock: {
-          HTMLAttributes: {
-            class: 'rounded-lg bg-zinc-900 p-4 font-mono text-xs my-3 text-zinc-200 border border-zinc-800',
-          },
+      }),
+      MermaidCodeBlock.configure({
+        HTMLAttributes: {
+          class: 'rounded-lg bg-zinc-900 p-4 font-mono text-xs my-3 text-zinc-200 border border-zinc-800',
         },
       }),
       SafeOrderedList,
@@ -408,6 +413,11 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         transformCopiedText: true,
       }),
       HtmlComment,
+      DiagramEmbed.configure({
+        getCurrentFilePath: () => filePathRef.current,
+        getWorkspaceTree: () => workspaceTreeRef.current,
+        onOpenFile: (targetPath: string) => onOpenFileRef.current?.(targetPath),
+      }),
       SpellcheckExtension.configure({
         getMode: () => spellcheckModeRef.current,
       }),
