@@ -37,6 +37,19 @@ import {
   createStarterExcalidrawJson,
   createStarterObsidianExcalidrawMd,
 } from './utils/diagramFiles';
+import {
+  RecentFileEntry,
+  isTrackableRecentPath,
+  loadRecentFiles,
+  saveRecentFiles,
+  recordRecentFile,
+  togglePinRecentFile,
+  removeRecentFile,
+  clearRecentFiles,
+  remapRecentFilesForMove,
+  removeRecentFilesByPrefix,
+  pruneMissingRecentFiles,
+} from './utils/recentFiles';
 import { QuickOpenModal } from './components/Search/QuickOpenModal';
 import { GlobalSearchPanel } from './components/Search/GlobalSearchPanel';
 import { GitSidebar } from './components/Git/GitSidebar';
@@ -154,6 +167,13 @@ export function App() {
   };
 
   const [restoredWorkspace, setRestoredWorkspace] = useState<string | null>(null);
+  const [recentFiles, setRecentFiles] = useState<RecentFileEntry[]>([]);
+  const [closedTabs, setClosedTabs] = useState<string[]>([]);
+
+  const touchRecentFile = useCallback((filePath: string) => {
+    if (!isTrackableRecentPath(filePath)) return;
+    setRecentFiles((prev) => recordRecentFile(prev, filePath));
+  }, []);
 
   // Initial load
   const loadWorkspace = useCallback(async () => {
@@ -218,10 +238,12 @@ export function App() {
     }
   }, [tabs]);
 
-  // Restore open tabs from localStorage when workspace is loaded or switched
+  // Restore open tabs & recent files from localStorage when workspace is loaded or switched
   useEffect(() => {
     if (!serverInfo?.workspace || restoredWorkspace === serverInfo.workspace) return;
     setRestoredWorkspace(serverInfo.workspace);
+    setRecentFiles(loadRecentFiles(serverInfo.workspace));
+    setClosedTabs([]);
 
     const storageKey = `agy_open_tabs_${serverInfo.workspace}`;
     const saved = localStorage.getItem(storageKey);
@@ -289,6 +311,18 @@ export function App() {
       })
     );
   }, [tabs, activeTabId, serverInfo?.workspace, restoredWorkspace]);
+
+  // Persist per-workspace recent files whenever the list changes
+  useEffect(() => {
+    if (!serverInfo?.workspace || restoredWorkspace !== serverInfo.workspace) return;
+    saveRecentFiles(serverInfo.workspace, recentFiles);
+  }, [recentFiles, serverInfo?.workspace, restoredWorkspace]);
+
+  // Prune workspace-relative recent files that no longer exist on disk
+  useEffect(() => {
+    if (!tree) return;
+    setRecentFiles((prev) => pruneMissingRecentFiles(prev, tree));
+  }, [tree]);
 
   // Real-time filesystem events from native Wails backend watcher
   useEffect(() => {
@@ -384,6 +418,7 @@ export function App() {
     const existing = tabs.find((t) => t.path === filePath);
     if (existing) {
       setActiveTabId(existing.id);
+      touchRecentFile(filePath);
       return;
     }
 
@@ -401,6 +436,7 @@ export function App() {
       };
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(filePath);
+      touchRecentFile(filePath);
     } catch (err) {
       alert(`Could not open file ${filePath}`);
     }
@@ -476,12 +512,13 @@ export function App() {
             new CustomEvent('agy:diagram-file-saved', { detail: { path: tab.path } })
           );
         }
+        touchRecentFile(tab.path);
         loadWorkspace();
       } catch (err) {
         console.error(`Failed to save file: ${err}`);
       }
     },
-    [activeTabId, tabs, loadWorkspace]
+    [activeTabId, tabs, loadWorkspace, touchRecentFile]
   );
 
   // Select tab (with auto-save on previous tab if dirty)
@@ -492,16 +529,20 @@ export function App() {
         handleSaveFile(activeTabId, currentTab.content);
       }
     }
+    const nextTab = tabs.find((t) => t.id === id);
+    if (nextTab) {
+      touchRecentFile(nextTab.path);
+    }
     setActiveTabId(id);
   };
 
   // Close tab
-  const handleCloseTab = (id: string, e?: React.MouseEvent) => {
+  const handleCloseTab = (id: string, e?: React.MouseEvent, skipClosedHistory = false) => {
     if (e) e.stopPropagation();
     openTabIdsRef.current.delete(id);
     delete tabViewStatesRef.current[id];
     const tabToClose = tabs.find((t) => t.id === id);
-    if (tabToClose?.isDirty) {
+    if (tabToClose?.isDirty && !skipClosedHistory) {
       if (autoSave) {
         handleSaveFile(tabToClose.id, tabToClose.content);
       } else if (!confirm(`Save changes to ${tabToClose.name} before closing?`)) {
@@ -509,6 +550,13 @@ export function App() {
       } else {
         handleSaveFile(tabToClose.id, tabToClose.content);
       }
+    }
+
+    if (!skipClosedHistory && tabToClose && isTrackableRecentPath(tabToClose.path)) {
+      setClosedTabs((prev) => [
+        tabToClose.path,
+        ...prev.filter((p) => p !== tabToClose.path),
+      ].slice(0, 20));
     }
 
     const nextTabs = tabs.filter((t) => t.id !== id);
@@ -520,9 +568,46 @@ export function App() {
 
   // Close all other tabs except target
   const handleCloseOtherTabs = useCallback((id: string) => {
-    setTabs((prev) => prev.filter((t) => t.id === id));
+    setTabs((prev) => {
+      const closingPaths = prev
+        .filter((t) => t.id !== id && isTrackableRecentPath(t.path))
+        .map((t) => t.path);
+      if (closingPaths.length > 0) {
+        setClosedTabs((prevClosed) => [
+          ...closingPaths.reverse(),
+          ...prevClosed.filter((p) => !closingPaths.includes(p)),
+        ].slice(0, 20));
+      }
+      return prev.filter((t) => t.id === id);
+    });
     setActiveTabId(id);
   }, []);
+
+  // Reopen the most recently closed tab (Ctrl+Shift+T)
+  const handleReopenClosedTab = useCallback(async () => {
+    const openPaths = new Set(tabs.map((t) => t.path));
+    const idx = closedTabs.findIndex((p) => !openPaths.has(p));
+    if (idx === -1) {
+      showToast('No recently closed tabs to reopen', 'error', 1800);
+      return;
+    }
+    const targetPath = closedTabs[idx];
+    setClosedTabs((prev) => prev.filter((_, i) => i !== idx));
+    await handleOpenFile(targetPath);
+  }, [tabs, closedTabs, showToast]);
+
+  const handleTogglePinRecent = useCallback((path: string) => {
+    setRecentFiles((prev) => togglePinRecentFile(prev, path));
+  }, []);
+
+  const handleRemoveRecent = useCallback((path: string) => {
+    setRecentFiles((prev) => removeRecentFile(prev, path));
+  }, []);
+
+  const handleClearRecent = useCallback(() => {
+    setRecentFiles((prev) => clearRecentFiles(prev, false));
+    showToast('Cleared recent files');
+  }, [showToast]);
 
   // Copy note file name
   const copyFileName = useCallback((path: string) => {
@@ -686,6 +771,9 @@ export function App() {
         }
       }
 
+      setRecentFiles((prev) => remapRecentFilesForMove(prev, oldPath, newPath));
+      setClosedTabs((prev) => prev.map((p) => remapMovedPath(p, oldPath, newPath)));
+
       const itemName = newPath.split('/').pop() || newPath;
       const linkCount = result?.updatedLinks || 0;
       const fileCount = result?.updatedFiles?.length || 0;
@@ -727,7 +815,9 @@ export function App() {
     try {
       await deleteFile(path);
       await loadWorkspace();
-      handleCloseTab(path);
+      setRecentFiles((prev) => removeRecentFilesByPrefix(prev, path));
+      setClosedTabs((prev) => prev.filter((p) => p !== path && !p.startsWith(`${path}/`)));
+      handleCloseTab(path, undefined, true);
     } catch (err) {
       alert(`Error deleting: ${err}`);
     }
@@ -883,6 +973,9 @@ export function App() {
       } else if (!e.altKey && !e.shiftKey && key === 'n') {
         e.preventDefault();
         handleNewTab();
+      } else if (!e.altKey && e.shiftKey && key === 't') {
+        e.preventDefault();
+        handleReopenClosedTab();
       } else if (!e.altKey && !e.shiftKey && key === 'w') {
         e.preventDefault();
         if (activeTabId) handleCloseTab(activeTabId);
@@ -894,7 +987,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTabId, tabs, activeTab, handleSaveFile, handleSaveAs, handleNativeOpenFile, copyFileName, copyRelativePath, copyFullPath]);
+  }, [activeTabId, tabs, activeTab, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
 
   return (
     <div className="flex flex-col h-full bg-workspace-bg text-workspace-text select-none">
@@ -918,6 +1011,11 @@ export function App() {
               onQuickOpen={() => setIsQuickOpen(true)}
               onNewMermaidDiagram={handleNewMermaidTab}
               onNewExcalidrawDrawing={handleNewExcalidrawTab}
+              recentFiles={recentFiles}
+              onOpenRecent={handleOpenFile}
+              onClearRecent={handleClearRecent}
+              onReopenClosedTab={handleReopenClosedTab}
+              canReopenClosedTab={closedTabs.length > 0}
               onSave={() => handleSaveFile()}
               onSaveAs={handleSaveAs}
               onPrint={() => activeTab && setIsPrintModal(true)}
@@ -1062,7 +1160,11 @@ export function App() {
                   root={tree}
                   workspaceRoot={serverInfo?.workspace}
                   activeFilePath={activeTab?.path}
+                  recentFiles={recentFiles}
                   onOpenFile={handleOpenFile}
+                  onTogglePinRecent={handleTogglePinRecent}
+                  onRemoveRecent={handleRemoveRecent}
+                  onClearRecent={handleClearRecent}
                   onCreateFile={handleCreateFile}
                   onRenameItem={handleRenameItem}
                   onMoveItem={handleMoveItem}
@@ -1217,6 +1319,7 @@ export function App() {
         isOpen={isQuickOpen}
         onClose={() => setIsQuickOpen(false)}
         root={tree}
+        recentFiles={recentFiles}
         onOpenFile={handleOpenFile}
       />
 

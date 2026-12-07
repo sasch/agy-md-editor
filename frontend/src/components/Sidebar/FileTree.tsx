@@ -26,8 +26,11 @@ import {
   X,
   Workflow,
   PenTool,
+  Clock,
+  Pin,
 } from 'lucide-react';
 import { isExcalidrawFile, isMermaidFile } from '../../utils/diagramFiles';
+import { RecentFileEntry, formatCompactRelativeTime } from '../../utils/recentFiles';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 import { MoveItemModal, MoveTargetItem } from './MoveItemModal';
 
@@ -41,12 +44,17 @@ const SORT_OPTIONS: { mode: ExplorerSortMode; label: string }[] = [
 ];
 
 const SORT_STORAGE_KEY = 'agy_explorer_sort_mode';
+const RECENT_OPEN_STORAGE_KEY = 'agy_recent_section_open';
 
 interface FileTreeProps {
   root: FileNode | null;
   workspaceRoot?: string;
   activeFilePath?: string;
+  recentFiles?: RecentFileEntry[];
   onOpenFile: (path: string) => void;
+  onTogglePinRecent?: (path: string) => void;
+  onRemoveRecent?: (path: string) => void;
+  onClearRecent?: () => void;
   onCreateFile: (parentPath: string, name: string, isDir: boolean) => Promise<void>;
   onRenameItem: (oldPath: string, newPath: string) => Promise<boolean>;
   onMoveItem: (sourcePath: string, targetDirPath: string) => Promise<boolean>;
@@ -528,7 +536,11 @@ export const FileTree: React.FC<FileTreeProps> = ({
   root,
   workspaceRoot,
   activeFilePath,
+  recentFiles = [],
   onOpenFile,
+  onTogglePinRecent,
+  onRemoveRecent,
+  onClearRecent,
   onCreateFile,
   onRenameItem,
   onMoveItem,
@@ -551,6 +563,18 @@ export const FileTree: React.FC<FileTreeProps> = ({
   const [moveModalItem, setMoveModalItem] = useState<MoveTargetItem | null>(null);
 
   const [filterQuery, setFilterQuery] = useState('');
+  const [isRecentOpen, setIsRecentOpen] = useState<boolean>(() => {
+    const saved = localStorage.getItem(RECENT_OPEN_STORAGE_KEY);
+    return saved !== null ? saved === 'true' : true;
+  });
+
+  const toggleRecentSection = () => {
+    setIsRecentOpen((prev) => {
+      const next = !prev;
+      localStorage.setItem(RECENT_OPEN_STORAGE_KEY, String(next));
+      return next;
+    });
+  };
   const [sortMode, setSortMode] = useState<ExplorerSortMode>(() => {
     const saved = localStorage.getItem(SORT_STORAGE_KEY);
     if (
@@ -1044,6 +1068,24 @@ export const FileTree: React.FC<FileTreeProps> = ({
   const isFiltering = filterQuery.trim().length > 0;
   const isRootDropHighlight = draggedNode !== null && dropTargetDir === '';
 
+  const duplicateRecentNames = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of recentFiles) {
+      const base = entry.path.split(/[/\\]/).pop() || entry.path;
+      counts.set(base, (counts.get(base) || 0) + 1);
+    }
+    const dups = new Set<string>();
+    for (const [name, count] of counts.entries()) {
+      if (count > 1) dups.add(name);
+    }
+    return dups;
+  }, [recentFiles]);
+
+  const hasUnpinnedRecent = useMemo(
+    () => recentFiles.some((entry) => !entry.pinned),
+    [recentFiles]
+  );
+
   return (
     <div
       tabIndex={-1}
@@ -1158,6 +1200,121 @@ export const FileTree: React.FC<FileTreeProps> = ({
           )}
         </div>
       </div>
+
+      {/* Collapsible Recent Files Section */}
+      {!isFiltering && recentFiles.length > 0 && (
+        <div className="border-b border-workspace-border shrink-0">
+          <div className="flex items-center justify-between px-2.5 py-1.5">
+            <button
+              type="button"
+              onClick={toggleRecentSection}
+              className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider uppercase text-workspace-muted hover:text-workspace-text transition-colors min-w-0"
+            >
+              {isRecentOpen ? (
+                <ChevronDown className="w-3 h-3 shrink-0 text-zinc-500" />
+              ) : (
+                <ChevronRight className="w-3 h-3 shrink-0 text-zinc-500" />
+              )}
+              <Clock className="w-3 h-3 shrink-0 text-blue-400/80" />
+              <span className="truncate">Recent</span>
+              <span className="text-[10px] font-mono text-zinc-500 font-normal">
+                {recentFiles.length}
+              </span>
+            </button>
+
+            {onClearRecent && hasUnpinnedRecent && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClearRecent();
+                }}
+                title="Clear unpinned recent files"
+                className="text-[10px] text-zinc-500 hover:text-zinc-200 px-1.5 py-0.5 rounded hover:bg-workspace-surface transition-colors"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          {isRecentOpen && (
+            <div className="max-h-48 overflow-y-auto px-1 pb-1.5 space-y-0.5">
+              {recentFiles.map((entry) => {
+                const fileName = entry.path.split(/[/\\]/).pop() || entry.path;
+                const parentDir = getParentDir(entry.path);
+                const showParent = duplicateRecentNames.has(fileName) && parentDir;
+                const isSelected = activeFilePath === entry.path;
+
+                return (
+                  <div
+                    key={entry.path}
+                    onClick={() => onOpenFile(entry.path)}
+                    title={entry.path}
+                    className={`group flex items-center gap-1.5 pl-4 pr-1.5 py-1 cursor-pointer text-xs rounded transition-colors ${
+                      isSelected
+                        ? 'bg-workspace-accent/20 text-blue-400 font-medium'
+                        : 'text-workspace-muted hover:text-workspace-text hover:bg-workspace-surface'
+                    }`}
+                  >
+                    {getFileIcon(fileName)}
+                    <div className="flex items-baseline gap-1.5 min-w-0 flex-1">
+                      <span className="truncate">{fileName}</span>
+                      {showParent && (
+                        <span className="truncate text-[10px] text-zinc-500 font-normal">
+                          {parentDir}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {entry.pinned && (
+                        <Pin className="w-3 h-3 text-amber-400/90 group-hover:hidden" />
+                      )}
+                      {!entry.pinned && (
+                        <span className="text-[10px] font-mono text-zinc-500 group-hover:hidden pr-0.5">
+                          {formatCompactRelativeTime(entry.lastUsedAt)}
+                        </span>
+                      )}
+
+                      {onTogglePinRecent && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onTogglePinRecent(entry.path);
+                          }}
+                          title={entry.pinned ? 'Unpin from Recent' : 'Pin to top of Recent'}
+                          className={`hidden group-hover:flex p-0.5 rounded hover:bg-workspace-border transition-colors ${
+                            entry.pinned
+                              ? 'text-amber-400 hover:text-amber-300'
+                              : 'text-zinc-500 hover:text-zinc-200'
+                          }`}
+                        >
+                          <Pin className="w-3 h-3" />
+                        </button>
+                      )}
+
+                      {onRemoveRecent && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRemoveRecent(entry.path);
+                          }}
+                          title="Remove from Recent"
+                          className="hidden group-hover:flex p-0.5 rounded hover:bg-workspace-border text-zinc-500 hover:text-zinc-200 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Tree Scroll Container (also serves as Workspace Root drop target) */}
       <div
