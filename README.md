@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.9.1)
+# AGY Markdown Editor (v0.10.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -40,6 +40,10 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - **Right-Side Outline Sidebar (`Ctrl+Alt+O`)**: Collapsible, mouse-resizable Obsidian-style heading outline working live in both WYSIWYG and Raw modes with quick keyword filtering, active-heading scroll tracking, and click-to-jump (auto-unfolding collapsed chapters). Left sidebars (Explorer, Search, Git) are also mouse-resizable with persisted widths and double-click to reset.
   - **Note Linking & Autocomplete**: Type `@` or press <kbd>Ctrl+K</kbd> to search workspace notes and instantly insert relative markdown links. Hover any external URL or internal note link to preview the full URL/path in a dark floating tooltip; external URLs open in your OS default browser.
   - **Frontmatter Visual Card**: Clean YAML frontmatter card rendered only when frontmatter is present (collapsed by default when opening notes), with "+ Properties" button to add on demand.
+- **📐 Mermaid & Excalidraw Diagrams (Standalone & Inline)**:
+  - Open, view, and edit standalone **Mermaid** (`.mmd`, `.mermaid`) diagrams with Preview / Split / Code modes, scroll-wheel zoom, drag-to-pan, Dark/Light canvas toggle, and Copy SVG / Export SVG & PNG.
+  - Open, view, and interactively edit **Excalidraw** (`.excalidraw`) and **Obsidian Excalidraw** (`.excalidraw.md`, supporting both `json` and LZ-String `compressed-json`) files with safe View mode, 1-click Edit unlock, Raw source view, bundled offline fonts, and lossless frontmatter / `# Text Elements` round-tripping.
+  - Renders inline ` ```mermaid ` fenced blocks and embedded diagrams (`![](...)` and Obsidian `![[...]]`) live inside Markdown notes with a **fullscreen 600% zoom & pan lightbox** and full **Print / Save as PDF** support.
 - **🖨️ Print & Save as PDF (`Ctrl+P`)**:
   - Live in-app Print Preview modal wired to the native OS print dialog on Linux (WebKitGTK) and Windows (WebView2) for crisp vector PDFs and paper output.
   - Configurable light/dark print theme, paper size (A4/Letter), orientation, margins, font scale, optional YAML frontmatter and title/date header, Raw Markdown source printing, folded chapter handling, and `<!-- pagebreak -->` support, with settings persisted across sessions.
@@ -52,7 +56,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🔤 Simultaneous English + German Spellcheck**:
   - Built-in 100% offline dual-language spell checking (EN + DE simultaneously) with red wavy underlines, right-click suggestions, personal dictionary, and language selector in Settings.
 - **🪟 Dynamic Window Title**:
-  - Live window title displaying: `AGY Markdown Editor v0.9.1 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.10.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **🌿 Built-in Git Source Control & Graph**:

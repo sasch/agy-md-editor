@@ -28,17 +28,48 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({ isOpen
 
         {/* Changelog Timeline */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6 text-xs text-zinc-300">
-          {/* v0.9.1 */}
+          {/* v0.10.0 */}
           <div className="relative pl-6 border-l-2 border-purple-500/50 space-y-2">
             <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-purple-600 flex items-center justify-center ring-4 ring-zinc-900">
               <Sparkles className="w-2.5 h-2.5 text-white" />
             </div>
 
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white">v0.9.1</h3>
+              <h3 className="text-sm font-bold text-white">v0.10.0</h3>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-mono font-medium">
                 Current Release
               </span>
+            </div>
+            <p className="text-zinc-400 text-[11px]">December 2026</p>
+
+            <ul className="space-y-1.5 pt-1 text-zinc-300">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Standalone Mermaid Diagram Viewer &amp; Editor (<code>.mmd</code>, <code>.mermaid</code>):</strong> Opens in Preview mode with quick toggles to Split (Code + Live Preview) and Code modes, smooth scroll-wheel zoom, drag-to-pan, Fit-to-View, Dark/Light canvas toggle, non-blocking syntax error banner, Copy SVG, and native SVG/PNG export.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Standalone Excalidraw Viewer &amp; Full Interactive Canvas (<code>.excalidraw</code> &amp; Obsidian <code>.excalidraw.md</code>):</strong> Opens in safe View mode with 1-click Edit unlock and Raw source inspection, bundled offline fonts, Dark/Light canvas toggle, Copy SVG, and SVG/PNG export. Full round-trip saving for Obsidian <code>.excalidraw.md</code> preserves YAML frontmatter, syncs <code># Text Elements</code>, and retains original <code>compressed-json</code> or <code>json</code> encoding.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Inline Markdown Diagrams &amp; Fullscreen Zoom Lightbox:</strong> Renders fenced <code>```mermaid</code> blocks inline (with Edit Code toggle) as well as Markdown (<code>![](...)</code>) and Obsidian wikilink (<code>![[...]]</code>) diagram embeds with live auto-refresh. Click any inline diagram or press <strong>Zoom</strong> to open a fullscreen 600% pan &amp; zoom viewer.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Print Preview, Explorer &amp; Link Safety:</strong> Added diagram rendering to <strong>Print / Save as PDF (<kbd>Ctrl+P</kbd>)</strong>, distinct Mermaid/Excalidraw icons across Explorer, Tabs, and Quick Open, quick-create actions for new diagrams with starter templates, and link-rewriter protection for <code>.excalidraw.md</code> files.</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* v0.9.1 */}
+          <div className="relative pl-6 border-l-2 border-zinc-700 space-y-2">
+            <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-zinc-700 flex items-center justify-center ring-4 ring-zinc-900">
+              <CheckCircle2 className="w-2.5 h-2.5 text-zinc-300" />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-white">v0.9.1</h3>
             </div>
             <p className="text-zinc-400 text-[11px]">December 2026</p>
 
