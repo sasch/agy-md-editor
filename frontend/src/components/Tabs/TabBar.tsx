@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { TabItem } from '../../types/workspace';
-import { X, FileText, Plus, Copy, File, Folder } from 'lucide-react';
+import { X, FileText, Plus, Copy, File, Folder, Workflow, PenTool } from 'lucide-react';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
+import { isExcalidrawFile, isMermaidFile } from '../../utils/diagramFiles';
 
 interface TabBarProps {
   tabs: TabItem[];
@@ -103,7 +104,13 @@ export const TabBar: React.FC<TabBarProps> = ({
                   : 'bg-workspace-bg text-workspace-muted hover:bg-workspace-surface/50 hover:text-workspace-text'
               }`}
             >
-              <FileText className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-workspace-accent' : 'text-workspace-muted'}`} />
+              {isExcalidrawFile(tab.name) ? (
+                <PenTool className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-indigo-400' : 'text-indigo-400/70'}`} />
+              ) : isMermaidFile(tab.name) ? (
+                <Workflow className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-purple-400' : 'text-purple-400/70'}`} />
+              ) : (
+                <FileText className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-workspace-accent' : 'text-workspace-muted'}`} />
+              )}
               <span className="truncate flex-1">{tab.name}</span>
 
               {tab.isDirty ? (

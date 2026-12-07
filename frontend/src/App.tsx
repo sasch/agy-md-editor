@@ -25,6 +25,18 @@ import {
 import { TabBar } from './components/Tabs/TabBar';
 import { FileTree } from './components/Sidebar/FileTree';
 import { WysiwygEditor } from './components/Editor/WysiwygEditor';
+import { MermaidEditor } from './components/Editor/MermaidEditor';
+import { ExcalidrawEditor } from './components/Editor/ExcalidrawEditor';
+import {
+  getFileKind,
+  isDiagramFile,
+  isMermaidFile,
+  isExcalidrawFile,
+  isObsidianExcalidrawFile,
+  STARTER_MERMAID_TEMPLATE,
+  createStarterExcalidrawJson,
+  createStarterObsidianExcalidrawMd,
+} from './utils/diagramFiles';
 import { QuickOpenModal } from './components/Search/QuickOpenModal';
 import { GlobalSearchPanel } from './components/Search/GlobalSearchPanel';
 import { GitSidebar } from './components/Git/GitSidebar';
@@ -281,6 +293,11 @@ export function App() {
   // Real-time filesystem events from native Wails backend watcher
   useEffect(() => {
     const unsubFile = onFileChanged((changedPath) => {
+      if (isDiagramFile(changedPath)) {
+        window.dispatchEvent(
+          new CustomEvent('agy:diagram-file-saved', { detail: { path: changedPath } })
+        );
+      }
       setTabs((prevTabs) =>
         prevTabs.map((t) => {
           if (t.path === changedPath && !t.isDirty) {
@@ -315,6 +332,7 @@ export function App() {
     'ini', 'env', 'sh', 'bash', 'zsh', 'py', 'js', 'jsx', 'ts', 'tsx',
     'css', 'scss', 'html', 'htm', 'xml', 'sql', 'go', 'rs', 'c', 'h',
     'cpp', 'hpp', 'java', 'rb', 'php', 'conf', 'cfg', 'base',
+    'mmd', 'mermaid', 'excalidraw',
   ]);
 
   const isEditableTextFile = (filePath: string): boolean => {
@@ -403,6 +421,37 @@ export function App() {
     setActiveTabId(id);
   };
 
+  // Create new untitled Mermaid diagram tab
+  const handleNewMermaidTab = () => {
+    const id = `untitled-${Date.now()}.mmd`;
+    const newTab: TabItem = {
+      id,
+      path: id,
+      name: 'Untitled.mmd',
+      content: STARTER_MERMAID_TEMPLATE,
+      originalContent: '',
+      isDirty: true,
+    };
+    setTabs((prev) => [...prev, newTab]);
+    setActiveTabId(id);
+  };
+
+  // Create new untitled Excalidraw drawing tab
+  const handleNewExcalidrawTab = () => {
+    const id = `untitled-${Date.now()}.excalidraw`;
+    const starter = createStarterExcalidrawJson();
+    const newTab: TabItem = {
+      id,
+      path: id,
+      name: 'Untitled.excalidraw',
+      content: starter,
+      originalContent: '',
+      isDirty: true,
+    };
+    setTabs((prev) => [...prev, newTab]);
+    setActiveTabId(id);
+  };
+
   // Save active file or specified tab
   const handleSaveFile = useCallback(
     async (tabId?: string, customContent?: string) => {
@@ -422,6 +471,11 @@ export function App() {
               : t
           )
         );
+        if (isDiagramFile(tab.path)) {
+          window.dispatchEvent(
+            new CustomEvent('agy:diagram-file-saved', { detail: { path: tab.path } })
+          );
+        }
         loadWorkspace();
       } catch (err) {
         console.error(`Failed to save file: ${err}`);
@@ -520,6 +574,15 @@ export function App() {
     const fullPath = parentPath ? `${parentPath}/${name}` : name;
     try {
       await createFile(fullPath, isDir);
+      if (!isDir) {
+        if (isMermaidFile(fullPath)) {
+          await saveFile(fullPath, STARTER_MERMAID_TEMPLATE);
+        } else if (isObsidianExcalidrawFile(fullPath)) {
+          await saveFile(fullPath, createStarterObsidianExcalidrawMd());
+        } else if (isExcalidrawFile(fullPath)) {
+          await saveFile(fullPath, createStarterExcalidrawJson());
+        }
+      }
       await loadWorkspace();
       if (!isDir && isEditableTextFile(fullPath)) {
         await handleOpenFile(fullPath);
@@ -687,7 +750,7 @@ export function App() {
   // Open file via native OS dialog
   const handleNativeOpenFile = useCallback(async () => {
     try {
-      const selectedPath = await openFileDialog('Open Markdown File');
+      const selectedPath = await openFileDialog('Open File');
       if (selectedPath) {
         const wsRoot = serverInfo?.workspace || '';
         const tabPath = resolveTabPath(selectedPath, wsRoot);
@@ -704,7 +767,7 @@ export function App() {
     if (!currentTab) return;
     try {
       const defaultName = currentTab.name || 'note.md';
-      const destPath = await saveFileDialog('Save Note As', defaultName);
+      const destPath = await saveFileDialog('Save File As', defaultName);
       if (destPath) {
         await saveFileAs(destPath, currentTab.content);
         await loadWorkspace();
@@ -853,6 +916,8 @@ export function App() {
             <MenuBar
               onOpenFile={handleNativeOpenFile}
               onQuickOpen={() => setIsQuickOpen(true)}
+              onNewMermaidDiagram={handleNewMermaidTab}
+              onNewExcalidrawDrawing={handleNewExcalidrawTab}
               onSave={() => handleSaveFile()}
               onSaveAs={handleSaveAs}
               onPrint={() => activeTab && setIsPrintModal(true)}
@@ -1050,35 +1115,78 @@ export function App() {
 
           {/* Active Tab View */}
           {activeTab ? (
-            <div className="flex-1 min-h-0" style={{ fontSize: `${editorSettings.fontSize}px` }}>
-              <WysiwygEditor
-                key={activeTab.id}
-                content={activeTab.content}
-                filePath={activeTab.path}
-                isDirty={activeTab.isDirty}
-                workspaceTree={tree}
-                autoSave={autoSave}
-                spellcheckMode={editorSettings.spellcheckMode}
-                smartTypography={editorSettings.smartTypography}
-                showLineNumbers={editorSettings.lineNumbers}
-                wordWrap={editorSettings.wordWrap}
-                showOutline={isOutlineOpen}
-                onCloseOutline={() => setOutlineOpen(false)}
-                outlineWidth={outlineWidth}
-                onResizeOutline={handleResizeOutline}
-                onResetOutlineWidth={handleResetOutline}
-                initialViewState={tabViewStatesRef.current[activeTab.id]}
-                onSaveViewState={(state) => {
-                  if (openTabIdsRef.current.has(activeTab.id)) {
-                    tabViewStatesRef.current[activeTab.id] = state;
-                  }
-                }}
-                onRawModeChange={(isRaw) => setActiveTabIsRawMode(isRaw)}
-                onOpenFile={handleOpenFile}
-                onContentChange={handleContentChange}
-                onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
-              />
-            </div>
+            (() => {
+              const fileKind = getFileKind(activeTab.path);
+              if (fileKind === 'mermaid') {
+                return (
+                  <div className="flex-1 min-h-0">
+                    <MermaidEditor
+                      key={activeTab.id}
+                      content={activeTab.content}
+                      filePath={activeTab.path}
+                      isDirty={activeTab.isDirty}
+                      autoSave={autoSave}
+                      autoSaveMode={editorSettings.autoSaveMode}
+                      showLineNumbers={editorSettings.lineNumbers}
+                      wordWrap={editorSettings.wordWrap}
+                      onContentChange={handleContentChange}
+                      onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
+                      onToast={showToast}
+                    />
+                  </div>
+                );
+              }
+              if (fileKind === 'excalidraw') {
+                return (
+                  <div className="flex-1 min-h-0">
+                    <ExcalidrawEditor
+                      key={activeTab.id}
+                      content={activeTab.content}
+                      filePath={activeTab.path}
+                      isDirty={activeTab.isDirty}
+                      autoSave={autoSave}
+                      autoSaveMode={editorSettings.autoSaveMode}
+                      showLineNumbers={editorSettings.lineNumbers}
+                      wordWrap={editorSettings.wordWrap}
+                      onContentChange={handleContentChange}
+                      onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
+                      onToast={showToast}
+                    />
+                  </div>
+                );
+              }
+              return (
+                <div className="flex-1 min-h-0" style={{ fontSize: `${editorSettings.fontSize}px` }}>
+                  <WysiwygEditor
+                    key={activeTab.id}
+                    content={activeTab.content}
+                    filePath={activeTab.path}
+                    isDirty={activeTab.isDirty}
+                    workspaceTree={tree}
+                    autoSave={autoSave}
+                    spellcheckMode={editorSettings.spellcheckMode}
+                    smartTypography={editorSettings.smartTypography}
+                    showLineNumbers={editorSettings.lineNumbers}
+                    wordWrap={editorSettings.wordWrap}
+                    showOutline={isOutlineOpen}
+                    onCloseOutline={() => setOutlineOpen(false)}
+                    outlineWidth={outlineWidth}
+                    onResizeOutline={handleResizeOutline}
+                    onResetOutlineWidth={handleResetOutline}
+                    initialViewState={tabViewStatesRef.current[activeTab.id]}
+                    onSaveViewState={(state) => {
+                      if (openTabIdsRef.current.has(activeTab.id)) {
+                        tabViewStatesRef.current[activeTab.id] = state;
+                      }
+                    }}
+                    onRawModeChange={(isRaw) => setActiveTabIsRawMode(isRaw)}
+                    onOpenFile={handleOpenFile}
+                    onContentChange={handleContentChange}
+                    onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
+                  />
+                </div>
+              );
+            })()
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-zinc-500 select-none">
               <FileText className="w-12 h-12 stroke-[1.2] text-zinc-600 mb-3" />
@@ -1163,6 +1271,7 @@ export function App() {
         filePath={activeTab?.path ?? ''}
         content={activeTab?.content ?? ''}
         isRawMode={activeTabIsRawMode}
+        workspaceTree={tree}
       />
 
       <Toast message={toast?.message ?? null} variant={toast?.variant} />

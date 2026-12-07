@@ -229,3 +229,47 @@ func TestMoveFolderRewritesExternalLinksAndPreservesInternalLinks(t *testing.T) 
 		t.Fatalf("b.md should keep unchanged internal link:\ngot:  %q\nwant: %q", gotB, wantB)
 	}
 }
+
+func TestRenameDiagramLinksAndSkipExcalidrawMd(t *testing.T) {
+	wsDir := t.TempDir()
+	ws, err := New(wsDir)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+
+	excalidrawContent := "---\nexcalidraw-plugin: parsed\n---\n# Text Elements\nSee [Note](note.md)\n%%\n## Drawing\n```json\n{\"type\":\"excalidraw\",\"elements\":[]}\n```\n%%\n"
+	if err := ws.WriteFile("sketch.excalidraw.md", excalidrawContent); err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.WriteFile("flow.mmd", "flowchart TD\n  A --> B\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.WriteFile("note.md", "![Flow](flow.mmd)\n![Sketch](sketch.excalidraw.md)\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Moving note.md should not mutate sketch.excalidraw.md
+	if _, err := ws.RenameItem("note.md", "docs/note.md"); err != nil {
+		t.Fatalf("RenameItem note.md failed: %v", err)
+	}
+	gotSketch, err := ws.ReadFile("sketch.excalidraw.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotSketch != excalidrawContent {
+		t.Fatalf("sketch.excalidraw.md should not be modified by Markdown link rewriter:\ngot:  %q\nwant: %q", gotSketch, excalidrawContent)
+	}
+
+	// Moving flow.mmd should rewrite the embed link in docs/note.md
+	if _, err := ws.RenameItem("flow.mmd", "diagrams/flow.mmd"); err != nil {
+		t.Fatalf("RenameItem flow.mmd failed: %v", err)
+	}
+	gotNote, err := ws.ReadFile("docs/note.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantNote := "![Flow](../diagrams/flow.mmd)\n![Sketch](../sketch.excalidraw.md)\n"
+	if gotNote != wantNote {
+		t.Fatalf("docs/note.md mismatch:\ngot:  %q\nwant: %q", gotNote, wantNote)
+	}
+}

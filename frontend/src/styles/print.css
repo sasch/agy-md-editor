@@ -651,6 +651,51 @@
   background-color: #18181b;
 }
 
+/* Printed Mermaid & Excalidraw diagrams */
+.agy-print-diagram {
+  margin: 1rem 0;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.agy-print-doc.agy-print-light .agy-print-diagram {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.agy-print-doc.agy-print-dark .agy-print-diagram {
+  background-color: #121215;
+  border: 1px solid #27272a;
+}
+
+.agy-print-diagram svg {
+  max-width: 100% !important;
+  height: auto !important;
+  display: block;
+}
+
+.agy-print-diagram-standalone {
+  margin: 0;
+  padding: 0.5rem;
+  border: none !important;
+}
+
+.agy-print-diagram-error {
+  font-size: 0.85em;
+  color: #b91c1c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.agy-print-doc.agy-print-dark .agy-print-diagram-error {
+  color: #fca5a5;
+}
+
 /* ==========================================================================
    Actual @media print output rules
    ========================================================================== */

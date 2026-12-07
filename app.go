@@ -458,15 +458,27 @@ func (a *App) OpenFileDialog(title string) (string, error) {
 		defaultDir = a.ws.Root
 	}
 	if title == "" {
-		title = "Open Markdown File"
+		title = "Open File"
 	}
 	return wailsRuntime.OpenFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{
 		Title:            title,
 		DefaultDirectory: defaultDir,
 		Filters: []wailsRuntime.FileFilter{
 			{
+				DisplayName: "Notes & Diagrams (*.md;*.markdown;*.txt;*.mmd;*.mermaid;*.excalidraw)",
+				Pattern:     "*.md;*.markdown;*.txt;*.mmd;*.mermaid;*.excalidraw",
+			},
+			{
 				DisplayName: "Markdown Files (*.md;*.markdown;*.txt)",
 				Pattern:     "*.md;*.markdown;*.txt",
+			},
+			{
+				DisplayName: "Mermaid Diagrams (*.mmd;*.mermaid)",
+				Pattern:     "*.mmd;*.mermaid",
+			},
+			{
+				DisplayName: "Excalidraw Drawings (*.excalidraw;*.excalidraw.md)",
+				Pattern:     "*.excalidraw;*.excalidraw.md",
 			},
 			{
 				DisplayName: "All Files (*.*)",
@@ -486,22 +498,50 @@ func (a *App) SaveFileDialog(title, defaultFilename string) (string, error) {
 		defaultDir = a.ws.Root
 	}
 	if title == "" {
-		title = "Save Note As"
+		title = "Save File As"
+	}
+	lowerName := strings.ToLower(defaultFilename)
+	var filters []wailsRuntime.FileFilter
+	switch {
+	case strings.HasSuffix(lowerName, ".svg"):
+		filters = []wailsRuntime.FileFilter{
+			{DisplayName: "SVG Image (*.svg)", Pattern: "*.svg"},
+			{DisplayName: "All Files (*.*)", Pattern: "*.*"},
+		}
+	case strings.HasSuffix(lowerName, ".png"):
+		filters = []wailsRuntime.FileFilter{
+			{DisplayName: "PNG Image (*.png)", Pattern: "*.png"},
+			{DisplayName: "All Files (*.*)", Pattern: "*.*"},
+		}
+	case strings.HasSuffix(lowerName, ".mmd") || strings.HasSuffix(lowerName, ".mermaid"):
+		filters = []wailsRuntime.FileFilter{
+			{DisplayName: "Mermaid Diagrams (*.mmd;*.mermaid)", Pattern: "*.mmd;*.mermaid"},
+			{DisplayName: "All Files (*.*)", Pattern: "*.*"},
+		}
+	case strings.HasSuffix(lowerName, ".excalidraw.md"):
+		filters = []wailsRuntime.FileFilter{
+			{DisplayName: "Obsidian Excalidraw (*.excalidraw.md)", Pattern: "*.excalidraw.md"},
+			{DisplayName: "Excalidraw Drawings (*.excalidraw)", Pattern: "*.excalidraw"},
+			{DisplayName: "All Files (*.*)", Pattern: "*.*"},
+		}
+	case strings.HasSuffix(lowerName, ".excalidraw"):
+		filters = []wailsRuntime.FileFilter{
+			{DisplayName: "Excalidraw Drawings (*.excalidraw)", Pattern: "*.excalidraw"},
+			{DisplayName: "All Files (*.*)", Pattern: "*.*"},
+		}
+	default:
+		filters = []wailsRuntime.FileFilter{
+			{DisplayName: "Markdown Files (*.md)", Pattern: "*.md"},
+			{DisplayName: "Mermaid Diagrams (*.mmd;*.mermaid)", Pattern: "*.mmd;*.mermaid"},
+			{DisplayName: "Excalidraw Drawings (*.excalidraw)", Pattern: "*.excalidraw"},
+			{DisplayName: "All Files (*.*)", Pattern: "*.*"},
+		}
 	}
 	return wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
 		Title:            title,
 		DefaultDirectory: defaultDir,
 		DefaultFilename:  defaultFilename,
-		Filters: []wailsRuntime.FileFilter{
-			{
-				DisplayName: "Markdown Files (*.md)",
-				Pattern:     "*.md",
-			},
-			{
-				DisplayName: "All Files (*.*)",
-				Pattern:     "*.*",
-			},
-		},
+		Filters:          filters,
 	})
 }
 
@@ -515,6 +555,22 @@ func (a *App) SaveFileAs(targetPath, content string) error {
 		return err
 	}
 	return os.WriteFile(targetPath, []byte(content), 0644)
+}
+
+// SaveBase64FileAs decodes base64 binary data (e.g. exported PNG) and writes it to targetPath
+func (a *App) SaveBase64FileAs(targetPath, base64Data string) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+
+	data, err := base64.StdEncoding.DecodeString(base64Data)
+	if err != nil {
+		return fmt.Errorf("failed to decode base64 file data: %w", err)
+	}
+	dir := filepath.Dir(targetPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	return os.WriteFile(targetPath, data, 0644)
 }
 
 // SetWindowTitle dynamically updates the native desktop window title

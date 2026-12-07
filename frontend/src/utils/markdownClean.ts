@@ -1,4 +1,5 @@
 import { preprocessHtmlComments } from '../components/Editor/HtmlCommentExtension';
+import { preprocessDiagramEmbeds } from '../components/Editor/DiagramEmbedExtension';
 
 // Optional list/task/blockquote prefix before a date at the start of a line
 // e.g. "", "  ", "- ", "  - ", "* ", "- [ ] ", "- [x] ", "> "
@@ -49,6 +50,7 @@ export function preprocessMarkdown(markdown: string): string {
   );
   out = out.replace(LEADING_ZERO_DATE_LINE, '$1$2\\.$3');
   out = out.replace(MONTH_NAME_DATE_LINE, '$1$2\\.$3');
+  out = preprocessDiagramEmbeds(out);
   return preprocessHtmlComments(out);
 }
 

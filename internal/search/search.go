@@ -39,9 +39,9 @@ func SearchContent(ws *workspace.Workspace, query string) ([]SearchResult, error
 			return nil
 		}
 
-		// Only search markdown and text files
+		// Only search markdown, diagram source, and text files
 		ext := strings.ToLower(filepath.Ext(name))
-		if ext != ".md" && ext != ".markdown" && ext != ".txt" && ext != ".json" && ext != ".yaml" && ext != ".yml" {
+		if ext != ".md" && ext != ".markdown" && ext != ".txt" && ext != ".json" && ext != ".yaml" && ext != ".yml" && ext != ".mmd" && ext != ".mermaid" {
 			return nil
 		}
 

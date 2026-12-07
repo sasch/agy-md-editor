@@ -26,6 +26,9 @@ var (
 
 func isMarkdownFile(relPath string) bool {
 	lower := strings.ToLower(relPath)
+	if strings.HasSuffix(lower, ".excalidraw.md") {
+		return false
+	}
 	return strings.HasSuffix(lower, ".md") || strings.HasSuffix(lower, ".markdown")
 }
 

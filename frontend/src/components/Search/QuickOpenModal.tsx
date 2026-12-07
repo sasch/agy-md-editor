@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Fuse from 'fuse.js';
 import { FileNode } from '../../types/workspace';
-import { Search, FileText } from 'lucide-react';
+import { Search, FileText, Workflow, PenTool } from 'lucide-react';
+import { isExcalidrawFile, isMermaidFile } from '../../utils/diagramFiles';
 
 interface QuickOpenModalProps {
   isOpen: boolean;
@@ -131,7 +132,13 @@ export const QuickOpenModal: React.FC<QuickOpenModalProps> = ({
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    {isExcalidrawFile(file.name) ? (
+                      <PenTool className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-white' : 'text-indigo-400'}`} />
+                    ) : isMermaidFile(file.name) ? (
+                      <Workflow className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-white' : 'text-purple-400'}`} />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                    )}
                     <span className="truncate">{file.name}</span>
                   </div>
                   <span
