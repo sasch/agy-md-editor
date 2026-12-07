@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   Workflow,
   PenTool,
+  Maximize2,
 } from 'lucide-react';
 import { FileNode } from '../../types/workspace';
 import { readFile } from '../../utils/api';
@@ -20,6 +21,7 @@ import {
 } from '../../utils/diagramFiles';
 import { DiagramTheme, renderMermaidSvg } from '../../utils/mermaidRenderer';
 import { renderExcalidrawContentToSvg } from '../../utils/excalidrawFormat';
+import { DiagramLightboxModal } from './DiagramLightboxModal';
 
 function escapeAttr(value: string): string {
   return value
@@ -141,9 +143,11 @@ const DiagramEmbedNodeView: React.FC<NodeViewProps> = ({ node, extension }) => {
 
   const [theme, setTheme] = useState<DiagramTheme>('dark');
   const [svg, setSvg] = useState<string>('');
+  const [rawMermaidSource, setRawMermaidSource] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState<number>(0);
+  const [isLightboxOpen, setIsLightboxOpen] = useState<boolean>(false);
 
   const currentFilePath = options.getCurrentFilePath?.() || '';
   const workspaceTree = options.getWorkspaceTree?.() || null;
@@ -193,6 +197,7 @@ const DiagramEmbedNodeView: React.FC<NodeViewProps> = ({ node, extension }) => {
         if (cancelled) return;
 
         if (isMermaidFile(resolvedPath)) {
+          setRawMermaidSource(fileContent);
           if (!fileContent.trim()) {
             setSvg('');
             setError('Empty Mermaid diagram');
@@ -201,6 +206,7 @@ const DiagramEmbedNodeView: React.FC<NodeViewProps> = ({ node, extension }) => {
             if (!cancelled) setSvg(res.svg);
           }
         } else if (isExcalidrawFile(resolvedPath)) {
+          setRawMermaidSource(undefined);
           const rendered = await renderExcalidrawContentToSvg(fileContent, resolvedPath, theme);
           if (!cancelled) {
             if (!rendered) {
@@ -283,6 +289,22 @@ const DiagramEmbedNodeView: React.FC<NodeViewProps> = ({ node, extension }) => {
             <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
+          {svg && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsLightboxOpen(true);
+              }}
+              title="Open fullscreen zoom & pan viewer"
+              className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors"
+            >
+              <Maximize2 className="w-3 h-3" />
+              <span>Zoom</span>
+            </button>
+          )}
+
           {resolvedPath && options.onOpenFile && (
             <button
               type="button"
@@ -299,19 +321,33 @@ const DiagramEmbedNodeView: React.FC<NodeViewProps> = ({ node, extension }) => {
 
       {/* Rendered Diagram Preview */}
       <div
+        onClick={() => {
+          if (svg) setIsLightboxOpen(true);
+        }}
         onDoubleClick={handleOpenInTab}
-        title={resolvedPath ? 'Double-click to open diagram in tab' : undefined}
-        className={`p-4 flex items-center justify-center overflow-x-auto min-h-[96px] cursor-pointer transition-colors ${
-          theme === 'dark' ? 'bg-[#121215]' : 'bg-white'
-        }`}
+        title={svg ? 'Click to zoom · Double-click to open in tab' : undefined}
+        className={`group relative p-4 flex items-center justify-center overflow-x-auto min-h-[96px] transition-colors ${
+          svg ? 'cursor-zoom-in' : 'cursor-pointer'
+        } ${theme === 'dark' ? 'bg-[#121215]' : 'bg-white'}`}
       >
         {loading && !svg ? (
           <span className="text-xs text-zinc-500">Loading diagram…</span>
         ) : svg ? (
-          <div
-            className="max-w-full agy-embedded-diagram-svg"
-            dangerouslySetInnerHTML={{ __html: svg }}
-          />
+          <>
+            <div
+              className="max-w-full agy-embedded-diagram-svg"
+              dangerouslySetInnerHTML={{ __html: svg }}
+            />
+            <span
+              className={`pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-2 right-2.5 text-[10px] font-mono px-2 py-0.5 rounded ${
+                theme === 'dark'
+                  ? 'bg-zinc-900/85 text-zinc-400 border border-zinc-800'
+                  : 'bg-white/90 text-zinc-600 border border-zinc-200'
+              }`}
+            >
+              Click to zoom
+            </span>
+          </>
         ) : (
           <div className="flex items-center gap-2 text-xs text-amber-300/90 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -319,6 +355,17 @@ const DiagramEmbedNodeView: React.FC<NodeViewProps> = ({ node, extension }) => {
           </div>
         )}
       </div>
+
+      <DiagramLightboxModal
+        isOpen={isLightboxOpen}
+        onClose={() => setIsLightboxOpen(false)}
+        title={displayName}
+        kind={diagramKind}
+        svg={svg}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        mermaidCode={rawMermaidSource}
+      />
     </NodeViewWrapper>
   );
 };

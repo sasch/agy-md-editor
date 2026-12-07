@@ -10,12 +10,14 @@ import {
   Check,
   AlertTriangle,
   Workflow,
+  Maximize2,
 } from 'lucide-react';
 import {
   DiagramTheme,
   renderMermaidSvg,
   copySvgToClipboard,
 } from '../../utils/mermaidRenderer';
+import { DiagramLightboxModal } from './DiagramLightboxModal';
 
 const MermaidCodeBlockView: React.FC<NodeViewProps> = ({ node, extension }) => {
   const language = String(node.attrs.language || '').trim().toLowerCase();
@@ -28,6 +30,7 @@ const MermaidCodeBlockView: React.FC<NodeViewProps> = ({ node, extension }) => {
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
   useEffect(() => {
     if (!isMermaid) return;
@@ -139,18 +142,34 @@ const MermaidCodeBlockView: React.FC<NodeViewProps> = ({ node, extension }) => {
           </button>
 
           {svg && (
-            <button
-              type="button"
-              onClick={handleCopySvg}
-              title="Copy SVG to Clipboard"
-              className="p-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors"
-            >
-              {copied ? (
-                <Check className="w-3 h-3 text-emerald-400" />
-              ) : (
-                <Copy className="w-3 h-3" />
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsLightboxOpen(true);
+                }}
+                title="Open fullscreen zoom & pan viewer"
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-blue-600/90 hover:bg-blue-500 text-white text-[11px] font-medium transition-colors"
+              >
+                <Maximize2 className="w-3 h-3" />
+                <span>Zoom</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopySvg}
+                title="Copy SVG to Clipboard"
+                className="p-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors"
+              >
+                {copied ? (
+                  <Check className="w-3 h-3 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -167,21 +186,34 @@ const MermaidCodeBlockView: React.FC<NodeViewProps> = ({ node, extension }) => {
       {/* Rendered SVG Diagram */}
       <div
         contentEditable={false}
-        onDoubleClick={() => setShowCode(true)}
-        title="Double-click to edit Mermaid code"
-        className={`p-4 overflow-x-auto flex flex-col items-center justify-center min-h-[72px] transition-colors ${
-          theme === 'dark' ? 'bg-[#121215]' : 'bg-white'
-        }`}
+        onClick={() => {
+          if (svg) setIsLightboxOpen(true);
+        }}
+        title={svg ? 'Click to open fullscreen zoom & pan viewer' : undefined}
+        className={`group relative p-4 overflow-x-auto flex flex-col items-center justify-center min-h-[72px] transition-colors ${
+          svg ? 'cursor-zoom-in' : ''
+        } ${theme === 'dark' ? 'bg-[#121215]' : 'bg-white'}`}
       >
         {!codeText.trim() ? (
           <span className="text-xs text-zinc-500 italic">
             Type Mermaid syntax above (e.g. flowchart TD) to render live preview…
           </span>
         ) : svg ? (
-          <div
-            className="max-w-full agy-mermaid-inline-svg"
-            dangerouslySetInnerHTML={{ __html: svg }}
-          />
+          <>
+            <div
+              className="max-w-full agy-mermaid-inline-svg"
+              dangerouslySetInnerHTML={{ __html: svg }}
+            />
+            <span
+              className={`pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-2 right-2.5 text-[10px] font-mono px-2 py-0.5 rounded ${
+                theme === 'dark'
+                  ? 'bg-zinc-900/85 text-zinc-400 border border-zinc-800'
+                  : 'bg-white/90 text-zinc-600 border border-zinc-200'
+              }`}
+            >
+              Click to zoom
+            </span>
+          </>
         ) : error ? (
           <div className="w-full max-w-xl p-3 rounded-lg bg-red-950/80 border border-red-500/40 text-red-200 text-xs font-mono">
             <div className="flex items-center gap-1.5 font-sans font-semibold text-red-300 mb-1">
@@ -203,6 +235,17 @@ const MermaidCodeBlockView: React.FC<NodeViewProps> = ({ node, extension }) => {
           </div>
         )}
       </div>
+
+      <DiagramLightboxModal
+        isOpen={isLightboxOpen}
+        onClose={() => setIsLightboxOpen(false)}
+        title="Mermaid Diagram"
+        kind="mermaid"
+        svg={svg}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        mermaidCode={codeText}
+      />
     </NodeViewWrapper>
   );
 };
