@@ -91,6 +91,15 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     keywords: ['tab', 'exit'],
   },
   {
+    id: 'reopen-closed-tab',
+    category: 'File & Window',
+    action: 'Reopen Last Closed Tab',
+    description: 'Reopen the most recently closed file tab in the current workspace',
+    keys: ['Ctrl', 'Shift', 'T'],
+    scope: 'Global',
+    keywords: ['recent', 'last', 'closed', 'tab', 'restore', 'history'],
+  },
+  {
     id: 'print',
     category: 'File & Window',
     action: 'Print / Save as PDF...',
@@ -158,11 +167,11 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   {
     id: 'quick-open',
     category: 'Search & Navigation',
-    action: 'Quick Open (Fuzzy Finder)',
-    description: 'Fuzzy-search and open any file in the workspace',
+    action: 'Quick Open / Recent Files',
+    description: 'Open recent files immediately or fuzzy-search any file in the workspace',
     keys: ['Ctrl', 'Shift', 'P'],
     scope: 'Global',
-    keywords: ['goto', 'file', 'fuzzy', 'palette'],
+    keywords: ['goto', 'file', 'fuzzy', 'palette', 'recent', 'last', 'history'],
   },
   {
     id: 'global-search',
