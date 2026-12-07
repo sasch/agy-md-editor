@@ -10,6 +10,10 @@ export function CheckForUpdate() {
   return window['go']['main']['App']['CheckForUpdate']();
 }
 
+export function CopyPNGToClipboard(arg1) {
+  return window['go']['main']['App']['CopyPNGToClipboard'](arg1);
+}
+
 export function CreateItem(arg1, arg2) {
   return window['go']['main']['App']['CreateItem'](arg1, arg2);
 }

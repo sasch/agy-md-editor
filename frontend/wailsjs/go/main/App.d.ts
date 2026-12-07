@@ -10,6 +10,8 @@ export function AssetHandler():Promise<http.Handler>;
 
 export function CheckForUpdate():Promise<updater.UpdateInfo>;
 
+export function CopyPNGToClipboard(arg1:string):Promise<void>;
+
 export function CreateItem(arg1:string,arg2:boolean):Promise<void>;
 
 export function DeleteItem(arg1:string):Promise<void>;

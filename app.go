@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/pkg/browser"
+	"github.com/sasch/agy-md-editor/internal/clipboard"
 	"github.com/sasch/agy-md-editor/internal/config"
 	"github.com/sasch/agy-md-editor/internal/git"
 	"github.com/sasch/agy-md-editor/internal/search"
@@ -571,6 +572,15 @@ func (a *App) SaveBase64FileAs(targetPath, base64Data string) error {
 		return err
 	}
 	return os.WriteFile(targetPath, data, 0644)
+}
+
+// CopyPNGToClipboard decodes base64 PNG data and writes the image directly to the OS clipboard.
+func (a *App) CopyPNGToClipboard(base64Data string) error {
+	data, err := base64.StdEncoding.DecodeString(base64Data)
+	if err != nil {
+		return fmt.Errorf("failed to decode base64 PNG data: %w", err)
+	}
+	return clipboard.CopyPNG(data)
 }
 
 // SetWindowTitle dynamically updates the native desktop window title

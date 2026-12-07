@@ -71,6 +71,10 @@ export async function saveBase64FileAs(path: string, base64Data: string): Promis
   return App.SaveBase64FileAs(path, base64Data);
 }
 
+export async function copyPNGToClipboard(base64Data: string): Promise<void> {
+  return App.CopyPNGToClipboard(base64Data);
+}
+
 export async function setWindowTitle(title: string): Promise<void> {
   return App.SetWindowTitle(title);
 }

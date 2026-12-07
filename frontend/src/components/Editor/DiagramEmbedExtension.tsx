@@ -10,6 +10,9 @@ import {
   Workflow,
   PenTool,
   Maximize2,
+  Image as ImageIcon,
+  ImageDown,
+  Check,
 } from 'lucide-react';
 import { FileNode } from '../../types/workspace';
 import { readFile } from '../../utils/api';
@@ -19,7 +22,14 @@ import {
   isMermaidFile,
   resolveDiagramEmbedTarget,
 } from '../../utils/diagramFiles';
-import { DiagramTheme, renderMermaidSvg } from '../../utils/mermaidRenderer';
+import {
+  DiagramTheme,
+  renderMermaidSvg,
+  exportMermaidToPngBase64,
+  svgStringToPngBase64,
+  copyPngBase64ToClipboard,
+  saveExportedPng,
+} from '../../utils/mermaidRenderer';
 import { renderExcalidrawContentToSvg } from '../../utils/excalidrawFormat';
 import { DiagramLightboxModal } from './DiagramLightboxModal';
 
@@ -148,6 +158,15 @@ const DiagramEmbedNodeView: React.FC<NodeViewProps> = ({ node, extension }) => {
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState<number>(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState<boolean>(false);
+  const [copiedPng, setCopiedPng] = useState<boolean>(false);
+  const [statusNote, setStatusNote] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  const showStatus = (text: string, isError = false) => {
+    setStatusNote({ text, isError });
+    window.setTimeout(() => {
+      setStatusNote((cur) => (cur?.text === text ? null : cur));
+    }, isError ? 3500 : 1800);
+  };
 
   const currentFilePath = options.getCurrentFilePath?.() || '';
   const workspaceTree = options.getWorkspaceTree?.() || null;
@@ -243,6 +262,41 @@ const DiagramEmbedNodeView: React.FC<NodeViewProps> = ({ node, extension }) => {
 
   const displayName = alt || (resolvedPath ? resolvedPath.split('/').pop() : target) || target;
 
+  const buildEmbedPngBase64 = async (): Promise<string> => {
+    if (diagramKind === 'mermaid' && rawMermaidSource) {
+      return exportMermaidToPngBase64(rawMermaidSource, theme);
+    }
+    return svgStringToPngBase64(svg, theme === 'dark' ? '#18181b' : '#ffffff', 2);
+  };
+
+  const handleCopyPng = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!svg) return;
+    try {
+      const pngBase64 = await buildEmbedPngBase64();
+      await copyPngBase64ToClipboard(pngBase64);
+      setCopiedPng(true);
+      window.setTimeout(() => setCopiedPng(false), 1600);
+    } catch (err: any) {
+      showStatus(err?.message || 'Copy PNG failed', true);
+    }
+  };
+
+  const handleDownloadPng = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!svg) return;
+    try {
+      const baseName = displayName.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'diagram';
+      const pngBase64 = await buildEmbedPngBase64();
+      const saved = await saveExportedPng(`${baseName}.png`, pngBase64);
+      if (saved) showStatus('Saved PNG');
+    } catch (err: any) {
+      showStatus(err?.message || 'Download PNG failed', true);
+    }
+  };
+
   return (
     <NodeViewWrapper
       as="div"
@@ -289,20 +343,63 @@ const DiagramEmbedNodeView: React.FC<NodeViewProps> = ({ node, extension }) => {
             <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
-          {svg && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setIsLightboxOpen(true);
-              }}
-              title="Open fullscreen zoom & pan viewer"
-              className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors"
+          {statusNote && (
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                statusNote.isError
+                  ? 'bg-red-500/20 text-red-300 border border-red-500/30'
+                  : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+              }`}
             >
-              <Maximize2 className="w-3 h-3" />
-              <span>Zoom</span>
-            </button>
+              {statusNote.text}
+            </span>
+          )}
+
+          {svg && (
+            <>
+              <button
+                type="button"
+                onClick={handleCopyPng}
+                title="Copy Diagram as PNG Image to Clipboard"
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors"
+              >
+                {copiedPng ? (
+                  <>
+                    <Check className="w-3 h-3 text-emerald-400" />
+                    <span className="text-emerald-300">PNG Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <ImageIcon className="w-3 h-3 text-sky-400" />
+                    <span className="hidden sm:inline">Copy PNG</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadPng}
+                title="Download Diagram as PNG"
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors"
+              >
+                <ImageDown className="w-3 h-3 text-emerald-400" />
+                <span className="hidden md:inline">PNG</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsLightboxOpen(true);
+                }}
+                title="Open fullscreen zoom & pan viewer"
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors"
+              >
+                <Maximize2 className="w-3 h-3" />
+                <span>Zoom</span>
+              </button>
+            </>
           )}
 
           {resolvedPath && options.onOpenFile && (

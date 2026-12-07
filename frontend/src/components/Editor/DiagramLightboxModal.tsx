@@ -11,6 +11,7 @@ import {
   Copy,
   Check,
   Download,
+  Image as ImageIcon,
   ImageDown,
   Workflow,
   PenTool,
@@ -18,6 +19,7 @@ import {
 import {
   DiagramTheme,
   copySvgToClipboard,
+  copyPngBase64ToClipboard,
   saveExportedSvg,
   saveExportedPng,
   exportMermaidToPngBase64,
@@ -80,9 +82,18 @@ export const DiagramLightboxModal: React.FC<DiagramLightboxModalProps> = ({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copiedSvg, setCopiedSvg] = useState(false);
+  const [copiedPng, setCopiedPng] = useState(false);
+  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+
+  const showFeedback = (text: string, isError = false) => {
+    setFeedback({ text, isError });
+    window.setTimeout(() => {
+      setFeedback((cur) => (cur?.text === text ? null : cur));
+    }, isError ? 4000 : 2000);
+  };
 
   const fitToScreen = useCallback(() => {
     const container = canvasRef.current;
@@ -168,14 +179,34 @@ export const DiagramLightboxModal: React.FC<DiagramLightboxModalProps> = ({
     dragStartRef.current = null;
   };
 
+  const buildPngBase64 = async (): Promise<string> => {
+    if (kind === 'mermaid' && mermaidCode) {
+      return exportMermaidToPngBase64(mermaidCode, theme);
+    }
+    return svgStringToPngBase64(svg, theme === 'dark' ? '#18181b' : '#ffffff', 2);
+  };
+
   const handleCopySvg = async () => {
     if (!svg) return;
     try {
       await copySvgToClipboard(svg);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // ignore clipboard errors
+      setCopiedSvg(true);
+      window.setTimeout(() => setCopiedSvg(false), 1500);
+    } catch (err: any) {
+      showFeedback(err?.message || 'Failed to copy SVG', true);
+    }
+  };
+
+  const handleCopyPng = async () => {
+    if (!svg) return;
+    try {
+      const pngBase64 = await buildPngBase64();
+      await copyPngBase64ToClipboard(pngBase64);
+      setCopiedPng(true);
+      showFeedback('PNG copied to clipboard');
+      window.setTimeout(() => setCopiedPng(false), 1600);
+    } catch (err: any) {
+      showFeedback(err?.message || 'Failed to copy PNG to clipboard', true);
     }
   };
 
@@ -185,9 +216,10 @@ export const DiagramLightboxModal: React.FC<DiagramLightboxModalProps> = ({
   const handleExportSvg = async () => {
     if (!svg) return;
     try {
-      await saveExportedSvg(`${sanitizeFilename(title)}.svg`, svg);
-    } catch {
-      // ignore cancelled/failed export
+      const saved = await saveExportedSvg(`${sanitizeFilename(title)}.svg`, svg);
+      if (saved) showFeedback('Saved SVG');
+    } catch (err: any) {
+      showFeedback(err?.message || 'Failed to save SVG', true);
     }
   };
 
@@ -195,13 +227,11 @@ export const DiagramLightboxModal: React.FC<DiagramLightboxModalProps> = ({
     if (!svg) return;
     try {
       const baseName = sanitizeFilename(title);
-      const pngBase64 =
-        kind === 'mermaid' && mermaidCode
-          ? await exportMermaidToPngBase64(mermaidCode, theme)
-          : await svgStringToPngBase64(svg, theme === 'dark' ? '#18181b' : '#ffffff', 2);
-      await saveExportedPng(`${baseName}.png`, pngBase64);
-    } catch {
-      // ignore cancelled/failed export
+      const pngBase64 = await buildPngBase64();
+      const saved = await saveExportedPng(`${baseName}.png`, pngBase64);
+      if (saved) showFeedback('Saved PNG');
+    } catch (err: any) {
+      showFeedback(err?.message || 'Failed to save PNG', true);
     }
   };
 
@@ -301,34 +331,50 @@ export const DiagramLightboxModal: React.FC<DiagramLightboxModalProps> = ({
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={handleCopySvg}
-            title="Copy SVG to Clipboard"
-            className="flex items-center gap-1 px-2 py-1 rounded-md hover:bg-zinc-800 text-xs text-zinc-300 hover:text-white transition-colors"
+            onClick={handleCopyPng}
+            title="Copy PNG Image to Clipboard"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-100 font-medium transition-colors"
           >
-            {copied ? (
+            {copiedPng ? (
               <Check className="w-3.5 h-3.5 text-emerald-400" />
             ) : (
-              <Copy className="w-3.5 h-3.5" />
+              <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
             )}
-            <span className="hidden lg:inline">{copied ? 'Copied' : 'Copy SVG'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportSvg}
-            title="Export as SVG"
-            className="flex items-center gap-1 px-2 py-1 rounded-md hover:bg-zinc-800 text-xs text-zinc-300 hover:text-white transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">SVG</span>
+            <span className="hidden sm:inline">{copiedPng ? 'PNG Copied' : 'Copy PNG'}</span>
           </button>
           <button
             type="button"
             onClick={handleExportPng}
-            title="Export as PNG"
-            className="flex items-center gap-1 px-2 py-1 rounded-md hover:bg-zinc-800 text-xs text-zinc-300 hover:text-white transition-colors"
+            title="Download as PNG"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-600/90 hover:bg-blue-500 text-xs text-white font-medium transition-colors"
           >
             <ImageDown className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">PNG</span>
+            <span className="hidden sm:inline">Download PNG</span>
+          </button>
+
+          <span className="mx-1 h-4 w-px bg-zinc-700" />
+
+          <button
+            type="button"
+            onClick={handleCopySvg}
+            title="Copy SVG to Clipboard"
+            className="flex items-center gap-1 px-2 py-1 rounded-md hover:bg-zinc-800 text-xs text-zinc-300 hover:text-white transition-colors"
+          >
+            {copiedSvg ? (
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
+            <span className="hidden xl:inline">{copiedSvg ? 'Copied' : 'Copy SVG'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportSvg}
+            title="Download as SVG"
+            className="flex items-center gap-1 px-2 py-1 rounded-md hover:bg-zinc-800 text-xs text-zinc-300 hover:text-white transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">SVG</span>
           </button>
 
           <span className="mx-1 h-4 w-px bg-zinc-700" />
@@ -374,6 +420,18 @@ export const DiagramLightboxModal: React.FC<DiagramLightboxModalProps> = ({
           }}
           dangerouslySetInnerHTML={{ __html: svg }}
         />
+
+        {feedback && (
+          <div
+            className={`absolute bottom-3 left-4 z-20 px-3 py-1.5 rounded-lg text-xs font-medium shadow-xl border ${
+              feedback.isError
+                ? 'bg-red-950/95 text-red-200 border-red-500/50'
+                : 'bg-zinc-900/95 text-emerald-300 border-emerald-500/40'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
 
         <div
           className={`pointer-events-none absolute bottom-3 right-4 z-10 text-[11px] font-mono px-2.5 py-1 rounded-md ${

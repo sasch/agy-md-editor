@@ -11,6 +11,7 @@ import {
   Moon,
   Copy,
   Download,
+  Image as ImageIcon,
   ImageDown,
   Save,
   Check,
@@ -27,6 +28,7 @@ import {
   saveExportedSvg,
   saveExportedPng,
   copySvgToClipboard,
+  copyPngBase64ToClipboard,
 } from '../../utils/mermaidRenderer';
 import {
   getDiagramDisplayName,
@@ -245,6 +247,17 @@ export const MermaidEditor: React.FC<MermaidEditorProps> = ({
     }
   };
 
+  const handleCopyPng = async () => {
+    if (!code.trim()) return;
+    try {
+      const pngBase64 = await exportMermaidToPngBase64(code, theme);
+      await copyPngBase64ToClipboard(pngBase64);
+      onToast?.('Copied Mermaid PNG to clipboard');
+    } catch (err: any) {
+      onToast?.(err?.message || 'Failed to copy PNG to clipboard', 'error');
+    }
+  };
+
   const handleExportSvg = async () => {
     if (!renderedSvg) return;
     try {
@@ -408,33 +421,43 @@ export const MermaidEditor: React.FC<MermaidEditorProps> = ({
             <>
               <button
                 type="button"
+                onClick={handleCopyPng}
+                disabled={!renderedSvg}
+                title="Copy Diagram as PNG Image to Clipboard"
+                className="flex items-center gap-1 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-200 disabled:opacity-40 transition-colors"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
+                <span className="hidden lg:inline">Copy PNG</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportPng}
+                disabled={!renderedSvg}
+                title="Download as PNG"
+                className="flex items-center gap-1 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-200 disabled:opacity-40 transition-colors"
+              >
+                <ImageDown className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden lg:inline">PNG</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleCopySvg}
                 disabled={!renderedSvg}
                 title="Copy SVG to Clipboard"
                 className="flex items-center gap-1 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-300 disabled:opacity-40 transition-colors"
               >
                 <Copy className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">Copy SVG</span>
+                <span className="hidden xl:inline">Copy SVG</span>
               </button>
               <button
                 type="button"
                 onClick={handleExportSvg}
                 disabled={!renderedSvg}
-                title="Export as SVG"
+                title="Download as SVG"
                 className="flex items-center gap-1 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-300 disabled:opacity-40 transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span className="hidden xl:inline">SVG</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleExportPng}
-                disabled={!renderedSvg}
-                title="Export as PNG"
-                className="flex items-center gap-1 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-300 disabled:opacity-40 transition-colors"
-              >
-                <ImageDown className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">PNG</span>
               </button>
               <span className="mx-1 h-4 w-px bg-workspace-border" />
             </>

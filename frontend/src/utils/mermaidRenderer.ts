@@ -1,5 +1,5 @@
 import mermaid from 'mermaid';
-import { saveBase64FileAs, saveFileAs, saveFileDialog } from './api';
+import { copyPNGToClipboard, saveBase64FileAs, saveFileAs, saveFileDialog } from './api';
 
 export type DiagramTheme = 'dark' | 'light';
 
@@ -69,16 +69,21 @@ export function renderMermaidSvg(
     const id = `agy-mermaid-${Date.now()}-${++renderCounter}`;
     const htmlLabels = options?.htmlLabels ?? true;
 
-    mermaid.initialize({
+    const config: Record<string, any> = {
       startOnLoad: false,
       securityLevel: 'strict',
       theme: theme === 'dark' ? 'dark' : 'default',
+      htmlLabels,
       fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
       flowchart: { htmlLabels, useMaxWidth: false },
+      class: { htmlLabels },
+      state: { htmlLabels },
       sequence: { useMaxWidth: false },
       gantt: { useMaxWidth: false },
       suppressErrorRendering: true,
-    });
+    };
+
+    mermaid.initialize(config);
 
     try {
       const { svg } = await mermaid.render(id, trimmed);
@@ -100,7 +105,105 @@ export function renderMermaidSvg(
 }
 
 /**
- * Converts an SVG markup string to a PNG base64 string (without data URL prefix).
+ * Replaces any remaining `<foreignObject>` nodes with pure SVG `<text>` elements
+ * so `<canvas>.toDataURL()` never throws a SecurityError (tainted canvas) on
+ * diagram types that ignore `htmlLabels: false`.
+ */
+function replaceForeignObjectsWithSvgText(
+  svgEl: SVGSVGElement,
+  fallbackTextColor: string
+): void {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const foreignObjects = Array.from(svgEl.querySelectorAll('foreignObject'));
+
+  for (const fo of foreignObjects) {
+    const rawText = (fo.textContent || '')
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    const x = parseFloat(fo.getAttribute('x') || '0') || 0;
+    const y = parseFloat(fo.getAttribute('y') || '0') || 0;
+    const w = parseFloat(fo.getAttribute('width') || '0') || 0;
+    const h = parseFloat(fo.getAttribute('height') || '0') || 0;
+
+    if (rawText.length === 0) {
+      fo.remove();
+      continue;
+    }
+
+    const textEl = svgEl.ownerDocument.createElementNS(SVG_NS, 'text');
+    const centerX = w > 0 ? x + w / 2 : x;
+    const lineHeight = 16;
+    const totalTextHeight = rawText.length * lineHeight;
+    const startY = h > 0 ? y + (h - totalTextHeight) / 2 + 12 : y + 12;
+
+    textEl.setAttribute('x', String(centerX));
+    textEl.setAttribute('y', String(startY));
+    textEl.setAttribute('text-anchor', w > 0 ? 'middle' : 'start');
+    textEl.setAttribute('fill', fallbackTextColor);
+    textEl.setAttribute('font-size', '13');
+    textEl.setAttribute(
+      'font-family',
+      'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+    );
+
+    rawText.forEach((line, idx) => {
+      const tspan = svgEl.ownerDocument.createElementNS(SVG_NS, 'tspan');
+      tspan.setAttribute('x', String(centerX));
+      if (idx > 0) {
+        tspan.setAttribute('dy', String(lineHeight));
+      }
+      tspan.textContent = line;
+      textEl.appendChild(tspan);
+    });
+
+    fo.replaceWith(textEl);
+  }
+}
+
+function parseSvgElement(svgString: string): SVGSVGElement | null {
+  let prepared = svgString.trim();
+  if (!prepared.includes('xmlns="http://www.w3.org/2000/svg"')) {
+    prepared = prepared.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+
+  // Repair void HTML tags that Mermaid occasionally emits inside SVG markup
+  const xmlSafe = prepared
+    .replace(/<br\s*>/gi, '<br/>')
+    .replace(/<hr\s*>/gi, '<hr/>');
+
+  const parser = new DOMParser();
+  const xmlDoc = parser.parseFromString(xmlSafe, 'image/svg+xml');
+  if (!xmlDoc.querySelector('parsererror')) {
+    const svg = xmlDoc.querySelector('svg');
+    if (svg) return svg as SVGSVGElement;
+  }
+
+  // Fallback: parse via HTML parser (tolerates HTML fragments) then serialize
+  const htmlContainer = document.createElement('div');
+  htmlContainer.innerHTML = prepared;
+  const htmlSvg = htmlContainer.querySelector('svg');
+  if (htmlSvg) {
+    htmlSvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    return htmlSvg as SVGSVGElement;
+  }
+  return null;
+}
+
+function utf8ToBase64(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Converts an SVG markup string to a crisp PNG base64 string (without data URL prefix).
  */
 export async function svgStringToPngBase64(
   svgString: string,
@@ -109,32 +212,44 @@ export async function svgStringToPngBase64(
 ): Promise<string> {
   const { width, height } = extractSvgDimensions(svgString);
   const pad = 24;
-  const outWidth = Math.max(1, Math.round((width + pad * 2) * scale));
-  const outHeight = Math.max(1, Math.round((height + pad * 2) * scale));
 
-  // Ensure explicit width/height attributes on root SVG so the browser rasterizes cleanly
+  // Clamp scale so huge diagrams stay within safe browser canvas dimension limits (4096px)
+  const maxDim = 4096;
+  const effectiveScale = Math.min(
+    scale,
+    maxDim / Math.max(1, width + pad * 2),
+    maxDim / Math.max(1, height + pad * 2)
+  );
+  const outWidth = Math.max(1, Math.round((width + pad * 2) * effectiveScale));
+  const outHeight = Math.max(1, Math.round((height + pad * 2) * effectiveScale));
+
+  const isDarkBg =
+    backgroundColor.toLowerCase() === '#18181b' ||
+    backgroundColor.toLowerCase() === '#121215' ||
+    backgroundColor.toLowerCase() === '#09090b';
+
   let preparedSvg = svgString;
-  if (!preparedSvg.includes('xmlns="http://www.w3.org/2000/svg"')) {
-    preparedSvg = preparedSvg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-  }
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(preparedSvg, 'image/svg+xml');
-  const svgEl = doc.querySelector('svg');
+  const svgEl = parseSvgElement(svgString);
   if (svgEl) {
+    svgEl.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     svgEl.setAttribute('width', String(width));
     svgEl.setAttribute('height', String(height));
     if (!svgEl.getAttribute('viewBox')) {
       svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
     }
+    // Strip any leftover foreignObjects so HTML5 canvas export never taints
+    replaceForeignObjectsWithSvgText(svgEl, isDarkBg ? '#e4e4e7' : '#18181b');
     preparedSvg = new XMLSerializer().serializeToString(svgEl);
+  } else if (!preparedSvg.includes('xmlns="http://www.w3.org/2000/svg"')) {
+    preparedSvg = preparedSvg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
   }
 
-  const encoded = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(preparedSvg)}`;
+  const encoded = `data:image/svg+xml;base64,${utf8ToBase64(preparedSvg)}`;
 
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Failed to rasterize SVG image'));
+    image.onerror = () => reject(new Error('Failed to rasterize SVG image to PNG'));
     image.src = encoded;
   });
 
@@ -148,7 +263,7 @@ export async function svgStringToPngBase64(
 
   ctx.fillStyle = backgroundColor;
   ctx.fillRect(0, 0, outWidth, outHeight);
-  ctx.scale(scale, scale);
+  ctx.scale(effectiveScale, effectiveScale);
   ctx.drawImage(img, pad, pad, width, height);
 
   const dataUrl = canvas.toDataURL('image/png');
@@ -167,6 +282,15 @@ export async function exportMermaidToPngBase64(
   if (!svg) throw new Error('Diagram is empty');
   const bg = theme === 'dark' ? '#18181b' : '#ffffff';
   return svgStringToPngBase64(svg, bg, 2);
+}
+
+function base64ToPngBlob(pngBase64: string): Blob {
+  const binary = atob(pngBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: 'image/png' });
 }
 
 function triggerBrowserDownload(filename: string, blob: Blob): void {
@@ -191,15 +315,22 @@ export async function saveExportedSvg(
     ? defaultFilename
     : `${defaultFilename}.svg`;
 
-  try {
+  const hasWails =
+    typeof window !== 'undefined' &&
+    Boolean((window as any)?.go?.main?.App?.SaveFileDialog);
+
+  if (hasWails) {
     const chosenPath = await saveFileDialog('Export SVG', normalizedName);
     if (!chosenPath) return null;
     await saveFileAs(chosenPath, svgString);
     return chosenPath;
-  } catch {
-    triggerBrowserDownload(normalizedName, new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' }));
-    return normalizedName;
   }
+
+  triggerBrowserDownload(
+    normalizedName,
+    new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' })
+  );
+  return normalizedName;
 }
 
 /**
@@ -213,20 +344,56 @@ export async function saveExportedPng(
     ? defaultFilename
     : `${defaultFilename}.png`;
 
-  try {
+  const hasWails =
+    typeof window !== 'undefined' &&
+    Boolean((window as any)?.go?.main?.App?.SaveFileDialog);
+
+  if (hasWails) {
     const chosenPath = await saveFileDialog('Export PNG', normalizedName);
     if (!chosenPath) return null;
     await saveBase64FileAs(chosenPath, pngBase64);
     return chosenPath;
-  } catch {
-    const binary = atob(pngBase64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    triggerBrowserDownload(normalizedName, new Blob([bytes], { type: 'image/png' }));
-    return normalizedName;
   }
+
+  triggerBrowserDownload(normalizedName, base64ToPngBlob(pngBase64));
+  return normalizedName;
+}
+
+/**
+ * Copies a base64-encoded PNG image directly to the OS clipboard.
+ * Uses native Go backend clipboard support in Wails desktop (reliable across
+ * Windows WebView2 and Linux WebKitGTK), falling back to the Web Clipboard API.
+ */
+export async function copyPngBase64ToClipboard(pngBase64: string): Promise<void> {
+  const hasWailsCopy =
+    typeof window !== 'undefined' &&
+    Boolean((window as any)?.go?.main?.App?.CopyPNGToClipboard);
+
+  let nativeErr: unknown = null;
+  if (hasWailsCopy) {
+    try {
+      await copyPNGToClipboard(pngBase64);
+      return;
+    } catch (err) {
+      nativeErr = err;
+    }
+  }
+
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.clipboard &&
+    typeof navigator.clipboard.write === 'function' &&
+    typeof ClipboardItem !== 'undefined'
+  ) {
+    const blob = base64ToPngBlob(pngBase64);
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    return;
+  }
+
+  if (nativeErr) {
+    throw nativeErr instanceof Error ? nativeErr : new Error(String(nativeErr));
+  }
+  throw new Error('PNG clipboard copy is not supported in this environment');
 }
 
 export async function copySvgToClipboard(svgString: string): Promise<void> {

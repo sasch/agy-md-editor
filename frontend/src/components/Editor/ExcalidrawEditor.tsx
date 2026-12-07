@@ -9,6 +9,7 @@ import {
   Moon,
   Copy,
   Download,
+  Image as ImageIcon,
   ImageDown,
   Save,
   Check,
@@ -29,6 +30,7 @@ import {
   saveExportedSvg,
   saveExportedPng,
   copySvgToClipboard,
+  copyPngBase64ToClipboard,
 } from '../../utils/mermaidRenderer';
 import { getDiagramDisplayName } from '../../utils/diagramFiles';
 
@@ -319,6 +321,21 @@ export const ExcalidrawEditor: React.FC<ExcalidrawEditorProps> = ({
     }
   };
 
+  const handleCopyPng = async () => {
+    try {
+      const { elements, appState, files } = getActiveExportScene();
+      if (!elements.some((el) => el && !el.isDeleted)) {
+        onToast?.('Canvas is empty', 'error');
+        return;
+      }
+      const pngBase64 = await exportSceneToPngBase64(elements, appState, files, canvasTheme);
+      await copyPngBase64ToClipboard(pngBase64);
+      onToast?.('Copied Excalidraw PNG to clipboard');
+    } catch (err: any) {
+      onToast?.(err?.message || 'Failed to copy PNG', 'error');
+    }
+  };
+
   const handleExportSvg = async () => {
     try {
       const { elements, appState, files } = getActiveExportScene();
@@ -455,30 +472,39 @@ export const ExcalidrawEditor: React.FC<ExcalidrawEditorProps> = ({
 
               <button
                 type="button"
+                onClick={handleCopyPng}
+                title="Copy PNG Image to Clipboard"
+                className="flex items-center gap-1 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-200 transition-colors"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
+                <span className="hidden lg:inline">Copy PNG</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportPng}
+                title="Download as PNG"
+                className="flex items-center gap-1 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-200 transition-colors"
+              >
+                <ImageDown className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden lg:inline">PNG</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleCopySvg}
                 title="Copy SVG to Clipboard"
                 className="flex items-center gap-1 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-300 transition-colors"
               >
                 <Copy className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">Copy SVG</span>
+                <span className="hidden xl:inline">Copy SVG</span>
               </button>
               <button
                 type="button"
                 onClick={handleExportSvg}
-                title="Export as SVG"
+                title="Download as SVG"
                 className="flex items-center gap-1 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-300 transition-colors"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span className="hidden xl:inline">SVG</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleExportPng}
-                title="Export as PNG"
-                className="flex items-center gap-1 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-300 transition-colors"
-              >
-                <ImageDown className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">PNG</span>
               </button>
               <span className="mx-1 h-4 w-px bg-workspace-border" />
             </>

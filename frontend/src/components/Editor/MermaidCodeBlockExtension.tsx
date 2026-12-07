@@ -11,11 +11,16 @@ import {
   AlertTriangle,
   Workflow,
   Maximize2,
+  Image as ImageIcon,
+  ImageDown,
 } from 'lucide-react';
 import {
   DiagramTheme,
   renderMermaidSvg,
   copySvgToClipboard,
+  copyPngBase64ToClipboard,
+  exportMermaidToPngBase64,
+  saveExportedPng,
 } from '../../utils/mermaidRenderer';
 import { DiagramLightboxModal } from './DiagramLightboxModal';
 
@@ -29,8 +34,17 @@ const MermaidCodeBlockView: React.FC<NodeViewProps> = ({ node, extension }) => {
   const [theme, setTheme] = useState<DiagramTheme>('dark');
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedSvg, setCopiedSvg] = useState(false);
+  const [copiedPng, setCopiedPng] = useState(false);
+  const [statusNote, setStatusNote] = useState<{ text: string; isError?: boolean } | null>(null);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+
+  const showStatus = (text: string, isError = false) => {
+    setStatusNote({ text, isError });
+    window.setTimeout(() => {
+      setStatusNote((cur) => (cur?.text === text ? null : cur));
+    }, isError ? 3500 : 1800);
+  };
 
   useEffect(() => {
     if (!isMermaid) return;
@@ -82,10 +96,39 @@ const MermaidCodeBlockView: React.FC<NodeViewProps> = ({ node, extension }) => {
     if (!svg) return;
     try {
       await copySvgToClipboard(svg);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // ignore clipboard errors
+      setCopiedSvg(true);
+      window.setTimeout(() => setCopiedSvg(false), 1500);
+    } catch (err: any) {
+      showStatus(err?.message || 'Copy SVG failed', true);
+    }
+  };
+
+  const handleCopyPng = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!codeText.trim()) return;
+    try {
+      const pngBase64 = await exportMermaidToPngBase64(codeText, theme);
+      await copyPngBase64ToClipboard(pngBase64);
+      setCopiedPng(true);
+      window.setTimeout(() => setCopiedPng(false), 1600);
+    } catch (err: any) {
+      showStatus(err?.message || 'Copy PNG failed', true);
+    }
+  };
+
+  const handleDownloadPng = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!codeText.trim()) return;
+    try {
+      const pngBase64 = await exportMermaidToPngBase64(codeText, theme);
+      const saved = await saveExportedPng('mermaid-diagram.png', pngBase64);
+      if (saved) {
+        showStatus('Saved PNG');
+      }
+    } catch (err: any) {
+      showStatus(err?.message || 'Download PNG failed', true);
     }
   };
 
@@ -141,6 +184,18 @@ const MermaidCodeBlockView: React.FC<NodeViewProps> = ({ node, extension }) => {
             )}
           </button>
 
+          {statusNote && (
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
+                statusNote.isError
+                  ? 'bg-red-500/20 text-red-300 border border-red-500/30'
+                  : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+              }`}
+            >
+              {statusNote.text}
+            </span>
+          )}
+
           {svg && (
             <>
               <button
@@ -159,11 +214,40 @@ const MermaidCodeBlockView: React.FC<NodeViewProps> = ({ node, extension }) => {
 
               <button
                 type="button"
+                onClick={handleCopyPng}
+                title="Copy Diagram as PNG Image to Clipboard"
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors"
+              >
+                {copiedPng ? (
+                  <>
+                    <Check className="w-3 h-3 text-emerald-400" />
+                    <span className="text-emerald-300">PNG Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <ImageIcon className="w-3 h-3 text-sky-400" />
+                    <span className="hidden sm:inline">Copy PNG</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadPng}
+                title="Download Diagram as PNG"
+                className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors"
+              >
+                <ImageDown className="w-3 h-3 text-emerald-400" />
+                <span className="hidden md:inline">PNG</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleCopySvg}
                 title="Copy SVG to Clipboard"
                 className="p-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors"
               >
-                {copied ? (
+                {copiedSvg ? (
                   <Check className="w-3 h-3 text-emerald-400" />
                 ) : (
                   <Copy className="w-3 h-3" />
