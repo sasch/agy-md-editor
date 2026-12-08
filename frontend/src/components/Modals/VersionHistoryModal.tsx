@@ -28,17 +28,44 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({ isOpen
 
         {/* Changelog Timeline */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6 text-xs text-zinc-300">
-          {/* v0.11.0 */}
+          {/* v0.11.1 */}
           <div className="relative pl-6 border-l-2 border-purple-500/50 space-y-2">
             <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-purple-600 flex items-center justify-center ring-4 ring-zinc-900">
               <Sparkles className="w-2.5 h-2.5 text-white" />
             </div>
 
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white">v0.11.0</h3>
+              <h3 className="text-sm font-bold text-white">v0.11.1</h3>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-mono font-medium">
                 Current Release
               </span>
+            </div>
+            <p className="text-zinc-400 text-[11px]">December 2026</p>
+
+            <ul className="space-y-1.5 pt-1 text-zinc-300">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Lossless Blank-Line Preservation:</strong> Extra blank lines are no longer stripped when saving in WYSIWYG mode. Plain <code>\n</code> blank lines are preserved everywhere in the file (between blocks, at the top and bottom, after YAML frontmatter, and inside blockquotes) and remain editable empty lines in WYSIWYG.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Task List Spacing &amp; Paste Fidelity:</strong> Tight task lists stay tight, while intentional single or multiple blank lines between list and task items are preserved on load, edit, paste, and save.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Print Preview &amp; PDF Parity:</strong> Extra blank lines are rendered in Print Preview and PDF export so printed documents match WYSIWYG spacing.</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* v0.11.0 */}
+          <div className="relative pl-6 border-l-2 border-zinc-700 space-y-2">
+            <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-zinc-700 flex items-center justify-center ring-4 ring-zinc-900">
+              <CheckCircle2 className="w-2.5 h-2.5 text-zinc-300" />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-white">v0.11.0</h3>
             </div>
             <p className="text-zinc-400 text-[11px]">December 2026</p>
 
