@@ -365,6 +365,10 @@
   line-height: 1.65;
 }
 
+.agy-print-doc p:empty::before {
+  content: "\00a0";
+}
+
 .agy-print-doc p:first-child {
   margin-top: 0;
 }
