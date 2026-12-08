@@ -21,6 +21,7 @@ import {
 import { renderMermaidSvg } from './mermaidRenderer';
 import { renderExcalidrawContentToSvg } from './excalidrawFormat';
 import { preprocessDiagramEmbeds } from '../components/Editor/DiagramEmbedExtension';
+import { preprocessBlankLines } from './markdownClean';
 
 export type PrintTheme = 'light' | 'dark';
 export type PrintPaperSize = 'A4' | 'Letter';
@@ -140,7 +141,7 @@ export interface ParsedFrontmatter {
  * top-level YAML fields into clean key-value entries for print rendering.
  */
 export function parseNoteFrontmatter(raw: string): ParsedFrontmatter {
-  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n)*/);
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n(?:\r?\n)?)?/);
   if (!match) {
     return { raw: null, entries: [], body: raw };
   }
@@ -262,9 +263,11 @@ const PAGEBREAK_INNER_REGEX = /^\s*page[\s-]?break\s*$/i;
  * - Strips all other HTML comments (including `<!-- gtid:... -->` metadata) completely.
  */
 function preprocessMarkdownForPrint(markdown: string): string {
-  let out = markdown.replace(/^(\s*[-*+]\s+)\\\[([ xX])\\\](.*)$/gm, '$1[$2]$3');
+  let out = markdown.replace(/\r\n/g, '\n');
+  out = out.replace(/^(\s*[-*+]\s+)\\\[([ xX])\\\](.*)$/gm, '$1[$2]$3');
   out = out.replace(LEADING_ZERO_DATE_LINE, '$1$2\\.$3');
   out = out.replace(MONTH_NAME_DATE_LINE, '$1$2\\.$3');
+  out = preprocessBlankLines(out);
 
   const lines = out.split('\n');
   let inFence = false;

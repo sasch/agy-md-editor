@@ -57,6 +57,7 @@ import { resolveRelativePath } from '../../utils/path';
 import { uploadImage, openURL } from '../../utils/api';
 import { spellchecker, SpellcheckMode } from '../../utils/spellchecker';
 import { HtmlComment } from './HtmlCommentExtension';
+import { BlankLineParagraph } from './BlankLineParagraphExtension';
 import { MermaidCodeBlock } from './MermaidCodeBlockExtension';
 import { DiagramEmbed } from './DiagramEmbedExtension';
 import {
@@ -115,13 +116,19 @@ interface WysiwygEditorProps {
   onRawModeChange?: (isRawMode: boolean) => void;
 }
 
-// Extend TaskList with `tight: true` so prosemirror-markdown serializes tight todo lists without blank lines
-const TightTaskList = TaskList.extend({
+// Extend TaskList so tight task lists stay tight while intentional blank lines
+// between task items (loose lists) are detected on load and preserved on save.
+const PreservingTaskList = TaskList.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
       tight: {
         default: true,
+        parseHTML: (element) =>
+          element.getAttribute('data-tight') === 'true' || !element.querySelector(':scope > li > p'),
+        renderHTML: (attributes) => ({
+          'data-tight': attributes.tight ? 'true' : 'false',
+        }),
       },
     };
   },
@@ -149,13 +156,14 @@ const SafeOrderedList = OrderedList.extend({
   },
 });
 
-// Separate YAML frontmatter (--- ... ---) from Markdown body, preserving the exact raw prefix
+// Separate YAML frontmatter (--- ... ---) from Markdown body, consuming only the standard
+// separator (up to 1 blank line) so any extra blank lines after frontmatter stay editable in the body.
 function parseFrontmatter(raw: string): {
   frontmatter: string | null;
   body: string;
   rawPrefix: string | null;
 } {
-  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n)*/);
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n(?:\r?\n)?)?/);
   if (match) {
     return {
       frontmatter: match[1],
@@ -171,6 +179,7 @@ function parseFrontmatter(raw: string): {
 }
 
 // Combine YAML frontmatter and Markdown body cleanly, keeping the original prefix verbatim if untouched
+// and preserving any leading blank lines in the body when frontmatter is edited.
 function combineFrontmatter(
   frontmatter: string | null,
   body: string,
@@ -184,8 +193,7 @@ function combineFrontmatter(
     return `${rawPrefix.replace(/\r\n/g, '\n')}${body}`;
   }
   const cleanFm = frontmatter.trim();
-  const cleanBody = body.trimStart();
-  return `---\n${cleanFm}\n---\n\n${cleanBody}`;
+  return body.length > 0 ? `---\n${cleanFm}\n---\n\n${body}` : `---\n${cleanFm}\n---\n`;
 }
 
 export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
@@ -394,12 +402,14 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
+        paragraph: false,
         orderedList: false,
         codeBlock: false,
         heading: {
           levels: [1, 2, 3, 4, 5, 6],
         },
       }),
+      BlankLineParagraph,
       MermaidCodeBlock.configure({
         HTMLAttributes: {
           class: 'rounded-lg bg-zinc-900 p-4 font-mono text-xs my-3 text-zinc-200 border border-zinc-800',
@@ -446,7 +456,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           class: 'border border-zinc-700 px-3 py-2 text-xs text-zinc-300',
         },
       }),
-      TightTaskList.configure({
+      PreservingTaskList.configure({
         HTMLAttributes: {
           class: 'space-y-1 my-2 list-none p-0',
         },
