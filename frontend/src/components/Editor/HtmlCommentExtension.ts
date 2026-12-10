@@ -8,49 +8,79 @@ function escapeAttr(value: string): string {
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/\r/g, '&#13;')
+    .replace(/\n/g, '&#10;');
+}
+
+const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const COMMENT_REGEX = /(?:\\?<!--|\\?&lt;!--)([\s\S]*?)(?:--\\?>|--\\?&gt;)/g;
+
+function replaceCommentsInChunk(chunk: string): string {
+  // Split by inline code spans (single or multi-backtick) so comments inside code stay untouched
+  const parts = chunk.split(/(`+[^`]*`+)/g);
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 1) return part;
+      return part.replace(COMMENT_REGEX, (_match, inner: string) => {
+        return `<span data-html-comment="${escapeAttr(inner)}">comment</span>`;
+      });
+    })
+    .join('');
 }
 
 /**
- * Converts raw or escaped Markdown HTML comments (`<!-- ... -->`, `\<!-- ... -->`,
- * `&lt;!-- ... --&gt;`) outside fenced code blocks and inline code spans into
- * `<span data-html-comment="...">comment</span>` placeholders so TipTap parses
- * them into styled, lossless inline nodes.
+ * Converts raw or escaped Markdown HTML comments (single-line or multiline
+ * `<!-- ... -->`, `\<!-- ... -->`, `&lt;!-- ... --&gt;`) outside fenced code
+ * blocks and inline code spans into `<span data-html-comment="...">comment</span>`
+ * placeholders so TipTap parses them into styled, lossless inline nodes.
  */
 export function preprocessHtmlComments(markdown: string): string {
   const lines = markdown.split('\n');
   let inFence = false;
   let fenceChar = '';
+  let fenceLen = 0;
 
-  const commentRegex = /(?:\\?<!--|\\?&lt;!--)([\s\S]*?)(?:--\\?>|--\\?&gt;)/g;
+  const out: string[] = [];
+  let nonFenceBuf: string[] = [];
 
-  return lines
-    .map((line) => {
-      const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
-      if (fenceMatch) {
-        if (!inFence) {
-          inFence = true;
-          fenceChar = fenceMatch[1][0];
-        } else if (fenceMatch[1][0] === fenceChar) {
-          inFence = false;
-          fenceChar = '';
-        }
-        return line;
+  const flushNonFence = () => {
+    if (nonFenceBuf.length === 0) return;
+    out.push(replaceCommentsInChunk(nonFenceBuf.join('\n')));
+    nonFenceBuf = [];
+  };
+
+  for (const line of lines) {
+    if (inFence) {
+      out.push(line);
+      const closeRe = new RegExp(`^ {0,3}${fenceChar === '`' ? '`' : '~'}{${fenceLen},}[ \\t]*$`);
+      if (closeRe.test(line)) {
+        inFence = false;
+        fenceChar = '';
+        fenceLen = 0;
       }
-      if (inFence) return line;
+      continue;
+    }
 
-      // Split by inline code spans so we never touch comments inside backticks
-      const parts = line.split(/(`[^`]*`)/g);
-      return parts
-        .map((part, idx) => {
-          if (idx % 2 === 1) return part;
-          return part.replace(commentRegex, (_match, inner: string) => {
-            return `<span data-html-comment="${escapeAttr(inner)}">comment</span>`;
-          });
-        })
-        .join('');
-    })
-    .join('\n');
+    const fenceOpen = line.match(FENCE_OPEN_RE);
+    if (fenceOpen) {
+      const marker = fenceOpen[1];
+      const info = fenceOpen[2] || '';
+      if (marker[0] !== '`' || !info.includes('`')) {
+        flushNonFence();
+        inFence = true;
+        fenceChar = marker[0];
+        fenceLen = marker.length;
+        out.push(line);
+        continue;
+      }
+    }
+
+    nonFenceBuf.push(line);
+  }
+
+  flushNonFence();
+  return out.join('\n');
 }
 
 /**

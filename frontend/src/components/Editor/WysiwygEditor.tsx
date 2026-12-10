@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
-import { wrappingInputRule } from '@tiptap/core';
+import { Editor, wrappingInputRule } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import OrderedList from '@tiptap/extension-ordered-list';
 import { Markdown } from 'tiptap-markdown';
@@ -362,6 +362,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   }, [filePath]);
 
   const handlePasteImageRef = useRef<(file: File) => Promise<void>>(() => Promise.resolve());
+  const editorRef = useRef<Editor | null>(null);
 
   const getCurrentDoc = useCallback(() => {
     if (isRawMode) {
@@ -370,7 +371,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     if (!isDirtyRef.current) {
       return originalDiskContentRef.current;
     }
-    const bodyMd = editor ? cleanMarkdownOutput((editor.storage as any).markdown.getMarkdown()) : '';
+    const ed = editorRef.current;
+    const bodyMd = ed && !ed.isDestroyed ? cleanMarkdownOutput((ed.storage as any).markdown.getMarkdown()) : '';
     return applyFileFormat(
       combineFrontmatter(frontmatterRef.current, bodyMd, rawPrefixRef.current, frontmatterDirtyRef.current),
       fileFormatRef.current
@@ -688,7 +690,6 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     },
   });
 
-  const editorRef = useRef(editor);
   editorRef.current = editor;
 
   const handlePasteImage = useCallback(async (file: File) => {
@@ -836,7 +837,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       displayUrl = href.startsWith('www.') ? `https://${href}` : href;
     } else {
       try {
-        displayUrl = resolveRelativePath(filePathRef.current, decodeURIComponent(href));
+        displayUrl = resolveRelativePath(filePathRef.current, href);
       } catch {
         displayUrl = href;
       }
@@ -1118,7 +1119,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
               const url = lk.href.startsWith('www.') ? `https://${lk.href}` : lk.href;
               openURL(url);
             } else if (onOpenFileRef.current) {
-              const resolved = resolveRelativePath(filePathRef.current, decodeURIComponent(lk.href));
+              const resolved = resolveRelativePath(filePathRef.current, lk.href);
               onOpenFileRef.current(resolved);
             }
           },
@@ -1565,7 +1566,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     }
   }, [findQuery, isRawMode, replaceText]);
 
-  // Handle Ctrl+S, Ctrl+K, Ctrl+F (Find), and Ctrl+H (Find & Replace)
+  // Handle Ctrl+K, Ctrl+F (Find), and Ctrl+H (Find & Replace) — Ctrl+S is handled globally in App.tsx
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
@@ -1574,9 +1575,6 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'h') {
         e.preventDefault();
         openFindBar(true);
-      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        triggerSave();
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         handleOpenLinkModal();
@@ -1584,7 +1582,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [triggerSave, handleOpenLinkModal, openFindBar]);
+  }, [handleOpenLinkModal, openFindBar]);
 
   const handleRawValueChange = useCallback(
     (newText: string) => {
