@@ -105,7 +105,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 space-y-2">
               <div className="flex items-center gap-2 text-red-400 font-medium">
                 <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>Update Check Failed</span>
+                <span>{installError ? 'Update Install Failed' : 'Update Check Failed'}</span>
               </div>
               <p className="text-zinc-300 leading-relaxed break-words">{activeError}</p>
             </div>

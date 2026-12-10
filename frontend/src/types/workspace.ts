@@ -31,6 +31,7 @@ export interface TabItem {
   originalContent: string;
   isDirty: boolean;
   cursorLine?: number;
+  cursorLineNonce?: number;
   cursorCh?: number;
 }
 

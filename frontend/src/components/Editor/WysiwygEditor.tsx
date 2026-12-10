@@ -102,6 +102,9 @@ interface WysiwygEditorProps {
   workspaceTree?: FileNode | null;
   onOpenFile?: (path: string) => void;
   autoSave?: boolean;
+  autoSaveMode?: 'blur' | 'debounce';
+  cursorLine?: number;
+  cursorLineNonce?: number;
   spellcheckMode?: SpellcheckMode;
   smartTypography?: boolean;
   showLineNumbers?: boolean;
@@ -205,6 +208,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   workspaceTree,
   onOpenFile,
   autoSave = true,
+  autoSaveMode = 'blur',
+  cursorLine,
+  cursorLineNonce,
   spellcheckMode = 'both',
   smartTypography = true,
   showLineNumbers = true,
@@ -318,6 +324,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
   const isDirtyRef = useRef(isDirty);
   const autoSaveRef = useRef(autoSave);
+  const autoSaveModeRef = useRef<'blur' | 'debounce'>(autoSaveMode);
   const spellcheckModeRef = useRef<SpellcheckMode>(spellcheckMode);
   const smartTypographyRef = useRef<boolean>(smartTypography);
 
@@ -327,9 +334,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     onOpenFileRef.current = onOpenFile;
     isDirtyRef.current = isDirty;
     autoSaveRef.current = autoSave;
+    autoSaveModeRef.current = autoSaveMode;
     spellcheckModeRef.current = spellcheckMode;
     smartTypographyRef.current = smartTypography;
-  }, [filePath, workspaceTree, onOpenFile, isDirty, autoSave, spellcheckMode, smartTypography]);
+  }, [filePath, workspaceTree, onOpenFile, isDirty, autoSave, autoSaveMode, spellcheckMode, smartTypography]);
 
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const [linkSelectedText, setLinkSelectedText] = useState('');
@@ -382,22 +390,45 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
   // Auto-save on window blur, beforeunload, or unmount
   useEffect(() => {
-    const handleBlur = () => {
-      if (autoSaveRef.current && isDirtyRef.current) {
+    const canAutoSave = () =>
+      autoSaveRef.current && isDirtyRef.current && !filePathRef.current.startsWith('untitled-');
+    const handleWindowBlur = () => {
+      if (canAutoSave() && autoSaveModeRef.current === 'blur') {
         triggerSaveRef.current();
       }
     };
-    window.addEventListener('blur', handleBlur);
-    window.addEventListener('beforeunload', handleBlur);
+    const handleBeforeUnload = () => {
+      if (canAutoSave()) {
+        triggerSaveRef.current();
+      }
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
-      window.removeEventListener('blur', handleBlur);
-      window.removeEventListener('beforeunload', handleBlur);
-      if (autoSaveRef.current && isDirtyRef.current) {
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      if (canAutoSave()) {
         triggerSaveRef.current();
       }
     };
   }, []);
+
+  // Debounced auto-save when autoSaveMode === 'debounce'
+  useEffect(() => {
+    if (!autoSave || autoSaveMode !== 'debounce' || !isDirty || filePath.startsWith('untitled-')) return;
+    const timer = window.setTimeout(() => {
+      if (
+        autoSaveRef.current &&
+        autoSaveModeRef.current === 'debounce' &&
+        isDirtyRef.current &&
+        !filePathRef.current.startsWith('untitled-')
+      ) {
+        triggerSaveRef.current();
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [rawText, isDirty, autoSave, autoSaveMode, filePath]);
 
   const editor = useEditor({
     extensions: [
@@ -646,7 +677,12 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       onContentChange(fullDoc);
     },
     onBlur: () => {
-      if (autoSaveRef.current && isDirtyRef.current) {
+      if (
+        autoSaveRef.current &&
+        autoSaveModeRef.current === 'blur' &&
+        isDirtyRef.current &&
+        !filePathRef.current.startsWith('untitled-')
+      ) {
         triggerSaveRef.current();
       }
     },
@@ -871,6 +907,49 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       editor.off('selectionUpdate', syncWysiwygHeadings);
     };
   }, [editor, syncWysiwygHeadings]);
+
+  // Scroll to target line when opened from Global Search
+  useEffect(() => {
+    if (!cursorLine || cursorLine < 1) return;
+    if (isRawMode) {
+      requestAnimationFrame(() => {
+        rawEditorRef.current?.scrollToLine(cursorLine);
+      });
+      return;
+    }
+    const ed = editorRef.current;
+    if (!ed || ed.isDestroyed) return;
+    const lines = rawText.split(/\r?\n/);
+    const targetLineText = (lines[cursorLine - 1] || '').trim().replace(/^#+\s+|^[-*+]\s+(?:\[[ xX]\]\s+)?|^>\s+/, '').trim();
+    requestAnimationFrame(() => {
+      if (!ed || ed.isDestroyed) return;
+      let targetPos: number | null = null;
+      if (targetLineText) {
+        const needle = targetLineText.slice(0, 60).toLowerCase();
+        ed.state.doc.descendants((node, pos) => {
+          if (targetPos !== null) return false;
+          if (node.isTextblock && node.textContent.toLowerCase().includes(needle)) {
+            targetPos = pos + 1;
+            return false;
+          }
+          return true;
+        });
+      }
+      if (targetPos !== null) {
+        unfoldHeadingContainingPos(ed, targetPos, foldStorageKeyRef.current);
+        ed.chain().focus().setTextSelection(Math.min(targetPos, ed.state.doc.content.size)).run();
+        const dom = ed.view.domAtPos(targetPos).node as HTMLElement | null;
+        const el = dom?.nodeType === Node.ELEMENT_NODE ? dom : dom?.parentElement;
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else if (scrollContainerRef.current && lines.length > 1) {
+        const ratio = Math.min(1, Math.max(0, (cursorLine - 1) / (lines.length - 1)));
+        scrollContainerRef.current.scrollTop = Math.round(
+          ratio * Math.max(0, scrollContainerRef.current.scrollHeight - scrollContainerRef.current.clientHeight)
+        );
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cursorLine, cursorLineNonce, editor, isRawMode]);
 
   // Restore saved per-tab scroll & cursor position when switching back to an open tab
   useEffect(() => {

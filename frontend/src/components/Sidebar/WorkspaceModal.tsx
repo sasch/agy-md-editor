@@ -6,6 +6,7 @@ interface WorkspaceModalProps {
   isOpen: boolean;
   currentWorkspace?: string;
   onClose: () => void;
+  onBeforeSwitch?: () => Promise<boolean>;
   onSwitched: (newWorkspace: string) => void;
 }
 
@@ -13,6 +14,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
   isOpen,
   currentWorkspace,
   onClose,
+  onBeforeSwitch,
   onSwitched,
 }) => {
   const [pathInput, setPathInput] = useState('');
@@ -25,7 +27,9 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
     if (isOpen) {
       setPathInput('');
       setError('');
-      fetchRecentWorkspaces().then(setRecentList).catch(console.error);
+      fetchRecentWorkspaces()
+        .then((list) => setRecentList(Array.isArray(list) ? list : []))
+        .catch(console.error);
       setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [isOpen]);
@@ -39,11 +43,15 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
     setLoading(true);
     setError('');
     try {
+      if (onBeforeSwitch) {
+        const proceed = await onBeforeSwitch();
+        if (!proceed) return;
+      }
       const switched = await switchWorkspace(clean);
       onSwitched(switched);
       onClose();
     } catch (err: any) {
-      setError(err.message || 'Failed to open directory');
+      setError(err?.message || (typeof err === 'string' ? err : '') || 'Failed to open directory');
     } finally {
       setLoading(false);
     }
@@ -57,7 +65,9 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
         await handleOpen(selected);
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to open directory dialog');
+      setError(
+        err?.message || (typeof err === 'string' ? err : '') || 'Failed to open directory dialog'
+      );
     }
   };
 

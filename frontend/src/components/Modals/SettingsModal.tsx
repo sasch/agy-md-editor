@@ -35,6 +35,10 @@ export function loadSettings(): EditorSettings {
     if (raw) {
       return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
     }
+    const legacyAutoSave = localStorage.getItem('agy_autosave');
+    if (legacyAutoSave !== null) {
+      return { ...DEFAULT_SETTINGS, autoSave: legacyAutoSave === 'true' };
+    }
   } catch (err) {
     console.error('Failed to load settings', err);
   }

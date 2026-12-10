@@ -20,6 +20,7 @@ import {
   quitApp,
   onMenuAction,
   checkForUpdate,
+  switchWorkspace,
   UpdateInfo,
 } from './utils/api';
 import { TabBar } from './components/Tabs/TabBar';
@@ -55,7 +56,7 @@ import { GlobalSearchPanel } from './components/Search/GlobalSearchPanel';
 import { GitSidebar } from './components/Git/GitSidebar';
 import { WorkspaceModal } from './components/Sidebar/WorkspaceModal';
 import { MenuBar } from './components/Menu/MenuBar';
-import { SettingsModal, EditorSettings, loadSettings } from './components/Modals/SettingsModal';
+import { SettingsModal, EditorSettings, loadSettings, saveSettings } from './components/Modals/SettingsModal';
 import { AboutModal } from './components/Modals/AboutModal';
 import { VersionHistoryModal } from './components/Modals/VersionHistoryModal';
 import { UpdateModal } from './components/Modals/UpdateModal';
@@ -80,8 +81,11 @@ export function App() {
   const [tabs, setTabs] = useState<TabItem[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const tabViewStatesRef = useRef<Record<string, TabViewState>>({});
+  const tabsRef = useRef<TabItem[]>([]);
+  tabsRef.current = tabs;
   const openTabIdsRef = useRef<Set<string>>(new Set());
   openTabIdsRef.current = new Set(tabs.map((t) => t.id));
+  const defaultWorkspaceAppliedRef = useRef(false);
   const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | null>('explorer');
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isWorkspaceModal, setIsWorkspaceModal] = useState(false);
@@ -101,10 +105,7 @@ export function App() {
   const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
   const [toast, setToast] = useState<{ message: string; variant: ToastVariant } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const [autoSave, setAutoSave] = useState<boolean>(() => {
-    const saved = localStorage.getItem('agy_autosave');
-    return saved !== null ? saved === 'true' : true;
-  });
+  const autoSave = editorSettings.autoSave;
   const [isOutlineOpen, setIsOutlineOpen] = useState<boolean>(() => {
     return localStorage.getItem('agy_outline_open') === 'true';
   });
@@ -158,13 +159,13 @@ export function App() {
     });
   }, []);
 
-  const toggleAutoSave = () => {
-    setAutoSave((prev) => {
-      const next = !prev;
-      localStorage.setItem('agy_autosave', String(next));
+  const toggleAutoSave = useCallback(() => {
+    setEditorSettings((prev) => {
+      const next = { ...prev, autoSave: !prev.autoSave };
+      saveSettings(next);
       return next;
     });
-  };
+  }, []);
 
   const [restoredWorkspace, setRestoredWorkspace] = useState<string | null>(null);
   const [recentFiles, setRecentFiles] = useState<RecentFileEntry[]>([]);
@@ -192,6 +193,33 @@ export function App() {
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace]);
+
+  // Apply configured Default Workspace Folder once on launch if set
+  useEffect(() => {
+    if (defaultWorkspaceAppliedRef.current || !serverInfo?.workspace) return;
+    defaultWorkspaceAppliedRef.current = true;
+    const configured = editorSettings.defaultWorkspace.trim();
+    if (!configured) return;
+    const normCurrent = serverInfo.workspace.replace(/\\/g, '/').replace(/\/+$/, '');
+    const normTarget = configured.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (normCurrent.toLowerCase() === normTarget.toLowerCase()) return;
+    switchWorkspace(configured)
+      .then(() => loadWorkspace())
+      .catch((err) => {
+        console.warn('Could not open configured default workspace:', err);
+      });
+  }, [serverInfo?.workspace, editorSettings.defaultWorkspace, loadWorkspace]);
+
+  // Auto-refresh Git status on interval when enabled in Settings
+  useEffect(() => {
+    if (!editorSettings.gitAutoRefresh) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchGitStatus().then(setGitStatus).catch(console.error);
+      }
+    }, 15000);
+    return () => window.clearInterval(interval);
+  }, [editorSettings.gitAutoRefresh]);
 
   // Check for GitHub Releases updates
   const runUpdateCheck = useCallback(async (silent: boolean) => {
@@ -223,20 +251,21 @@ export function App() {
     runUpdateCheck(false);
   }, [runUpdateCheck]);
 
-  // Save all dirty tabs before replacing the binary and restarting
+  // Save all dirty non-untitled tabs before replacing the binary and restarting
   const handleSaveAllDirtyTabs = useCallback(async () => {
-    const dirtyTabs = tabs.filter((t) => t.isDirty);
+    const dirtyTabs = tabsRef.current.filter((t) => t.isDirty && !t.id.startsWith('untitled-'));
     for (const tab of dirtyTabs) {
       await saveFile(tab.path, tab.content);
     }
     if (dirtyTabs.length > 0) {
+      const savedIds = new Set(dirtyTabs.map((t) => t.id));
       setTabs((prev) =>
         prev.map((t) =>
-          t.isDirty ? { ...t, originalContent: t.content, isDirty: false } : t
+          savedIds.has(t.id) ? { ...t, originalContent: t.content, isDirty: false } : t
         )
       );
     }
-  }, [tabs]);
+  }, []);
 
   // Restore open tabs & recent files from localStorage when workspace is loaded or switched
   useEffect(() => {
@@ -258,7 +287,7 @@ export function App() {
         Promise.allSettled(
           paths.map(async (p) => {
             const content = await readFile(p);
-            const name = p.split('/').pop() || p;
+            const name = p.split(/[/\\]/).pop() || p;
             const tab: TabItem = {
               id: p,
               path: p,
@@ -332,22 +361,20 @@ export function App() {
           new CustomEvent('agy:diagram-file-saved', { detail: { path: changedPath } })
         );
       }
-      setTabs((prevTabs) =>
-        prevTabs.map((t) => {
-          if (t.path === changedPath && !t.isDirty) {
-            readFile(changedPath).then((content) => {
-              setTabs((currentTabs) =>
-                currentTabs.map((ct) =>
-                  ct.path === changedPath && !ct.isDirty
-                    ? { ...ct, content, originalContent: content }
-                    : ct
-                )
-              );
-            });
-          }
-          return t;
-        })
-      );
+      const targetTab = tabsRef.current.find((t) => t.path === changedPath && !t.isDirty);
+      if (targetTab) {
+        readFile(changedPath)
+          .then((content) => {
+            setTabs((currentTabs) =>
+              currentTabs.map((ct) =>
+                ct.path === changedPath && !ct.isDirty
+                  ? { ...ct, content, originalContent: content }
+                  : ct
+              )
+            );
+          })
+          .catch((err) => console.warn(`Failed to reload ${changedPath}:`, err));
+      }
     });
 
     const unsubTree = onTreeChanged(() => {
@@ -415,8 +442,15 @@ export function App() {
     }
 
     // Check if already open
-    const existing = tabs.find((t) => t.path === filePath);
+    const existing = tabsRef.current.find((t) => t.path === filePath);
     if (existing) {
+      if (line !== undefined) {
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === existing.id ? { ...t, cursorLine: line, cursorLineNonce: Date.now() } : t
+          )
+        );
+      }
       setActiveTabId(existing.id);
       touchRecentFile(filePath);
       return;
@@ -433,12 +467,14 @@ export function App() {
         originalContent: content,
         isDirty: false,
         cursorLine: line,
+        cursorLineNonce: line !== undefined ? Date.now() : undefined,
       };
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(filePath);
       touchRecentFile(filePath);
     } catch (err) {
-      alert(`Could not open file ${filePath}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(`Could not open "${filePath}": ${msg}`, 'error', 4000);
     }
   };
 
@@ -488,15 +524,133 @@ export function App() {
     setActiveTabId(id);
   };
 
+  // Normalize a native OS file path relative to the active workspace when inside it
+  const resolveTabPath = useCallback((selectedPath: string, wsRoot: string): string => {
+    if (!wsRoot) return selectedPath;
+    const normSel = selectedPath.replace(/\\/g, '/');
+    const normRoot = wsRoot.replace(/\\/g, '/').replace(/\/+$/, '');
+    const isWindows = /^[a-zA-Z]:\//.test(normRoot) || /^[a-zA-Z]:\//.test(normSel);
+    const cmpSel = isWindows ? normSel.toLowerCase() : normSel;
+    const cmpRoot = isWindows ? normRoot.toLowerCase() : normRoot;
+    if (cmpSel.startsWith(cmpRoot + '/')) {
+      return normSel.slice(normRoot.length + 1);
+    }
+    return selectedPath;
+  }, []);
+
+  // Save As via native OS dialog (replaces untitled tab in place, or refreshes target tab)
+  const handleSaveAs = useCallback(
+    async (tabId?: string, customContent?: string): Promise<boolean> => {
+      const targetId = tabId || activeTabId;
+      const currentTab = tabsRef.current.find((t) => t.id === targetId);
+      if (!currentTab) return false;
+
+      const contentToSave = customContent !== undefined ? customContent : currentTab.content;
+      try {
+        const defaultName = currentTab.name || 'note.md';
+        const destPath = await saveFileDialog('Save File As', defaultName);
+        if (!destPath) return false;
+
+        await saveFileAs(destPath, contentToSave);
+        await loadWorkspace();
+        const wsRoot = serverInfo?.workspace || '';
+        const tabPath = resolveTabPath(destPath, wsRoot);
+        const tabName = tabPath.split(/[/\\]/).pop() || tabPath;
+
+        const isUntitled = currentTab.id.startsWith('untitled-');
+        setTabs((prev) => {
+          const existingIdx = prev.findIndex((t) => t.path === tabPath && t.id !== currentTab.id);
+          if (isUntitled) {
+            if (existingIdx !== -1) {
+              // Overwrote another already-open file: drop untitled tab and refresh target tab
+              return prev
+                .filter((t) => t.id !== currentTab.id)
+                .map((t) =>
+                  t.path === tabPath
+                    ? { ...t, content: contentToSave, originalContent: contentToSave, isDirty: false }
+                    : t
+                );
+            }
+            // Replace untitled tab in place
+            return prev.map((t) =>
+              t.id === currentTab.id
+                ? {
+                    ...t,
+                    id: tabPath,
+                    path: tabPath,
+                    name: tabName,
+                    content: contentToSave,
+                    originalContent: contentToSave,
+                    isDirty: false,
+                  }
+                : t
+            );
+          }
+          if (existingIdx !== -1) {
+            return prev.map((t) =>
+              t.path === tabPath
+                ? { ...t, content: contentToSave, originalContent: contentToSave, isDirty: false }
+                : t
+            );
+          }
+          if (tabPath === currentTab.path) {
+            return prev.map((t) =>
+              t.id === currentTab.id
+                ? { ...t, content: contentToSave, originalContent: contentToSave, isDirty: false }
+                : t
+            );
+          }
+          return [
+            ...prev,
+            {
+              id: tabPath,
+              path: tabPath,
+              name: tabName,
+              content: contentToSave,
+              originalContent: contentToSave,
+              isDirty: false,
+            },
+          ];
+        });
+
+        if (isUntitled && tabViewStatesRef.current[currentTab.id]) {
+          tabViewStatesRef.current[tabPath] = tabViewStatesRef.current[currentTab.id];
+          delete tabViewStatesRef.current[currentTab.id];
+        }
+        setActiveTabId(tabPath);
+        touchRecentFile(tabPath);
+        if (isDiagramFile(tabPath)) {
+          window.dispatchEvent(
+            new CustomEvent('agy:diagram-file-saved', { detail: { path: tabPath } })
+          );
+        }
+        showToast(`Saved "${tabName}"`);
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error('Failed to save file as', err);
+        showToast(`Could not save file: ${msg}`, 'error', 4000);
+        return false;
+      }
+    },
+    [activeTabId, serverInfo?.workspace, loadWorkspace, resolveTabPath, touchRecentFile, showToast]
+  );
+
   // Save active file or specified tab
   const handleSaveFile = useCallback(
-    async (tabId?: string, customContent?: string) => {
+    async (tabId?: string, customContent?: string, isAutoSave = false): Promise<boolean> => {
       const targetId = tabId || activeTabId;
-      if (!targetId) return;
-      const tab = tabs.find((t) => t.id === targetId);
-      if (!tab) return;
+      if (!targetId) return false;
+      const tab = tabsRef.current.find((t) => t.id === targetId);
+      if (!tab) return false;
 
       const contentToSave = customContent !== undefined ? customContent : tab.content;
+
+      // Never auto-write literal `untitled-*.md` files; prompt Save As on manual save
+      if (tab.id.startsWith('untitled-')) {
+        if (isAutoSave) return false;
+        return handleSaveAs(tab.id, contentToSave);
+      }
 
       try {
         await saveFile(tab.path, contentToSave);
@@ -514,22 +668,66 @@ export function App() {
         }
         touchRecentFile(tab.path);
         loadWorkspace();
+        return true;
       } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
         console.error(`Failed to save file: ${err}`);
+        showToast(`Could not save "${tab.name}": ${msg}`, 'error', 4000);
+        return false;
       }
     },
-    [activeTabId, tabs, loadWorkspace, touchRecentFile]
+    [activeTabId, handleSaveAs, loadWorkspace, touchRecentFile, showToast]
+  );
+
+  // Flush or confirm unsaved changes across a set of tabs before destructive actions
+  const confirmOrSaveDirtyTabs = useCallback(
+    async (targetTabs: TabItem[], actionLabel: string): Promise<boolean> => {
+      const dirtyTabs = targetTabs.filter((t) => t.isDirty);
+      if (dirtyTabs.length === 0) return true;
+
+      const dirtyNamed = dirtyTabs.filter((t) => !t.id.startsWith('untitled-'));
+      const dirtyUntitled = dirtyTabs.filter((t) => t.id.startsWith('untitled-'));
+
+      if (autoSave) {
+        for (const tab of dirtyNamed) {
+          const ok = await handleSaveFile(tab.id, tab.content, false);
+          if (!ok) return false;
+        }
+        if (dirtyUntitled.length > 0) {
+          const names = dirtyUntitled.map((t) => t.name).join(', ');
+          if (
+            !confirm(
+              `You have unsaved untitled notes (${names}). Discard them and ${actionLabel}?`
+            )
+          ) {
+            return false;
+          }
+        }
+        return true;
+      }
+
+      const names = dirtyTabs.map((t) => t.name).join(', ');
+      if (confirm(`Save changes to ${names} before ${actionLabel}?`)) {
+        for (const tab of dirtyTabs) {
+          const ok = await handleSaveFile(tab.id, tab.content, false);
+          if (!ok) return false;
+        }
+        return true;
+      }
+      return confirm(`Discard unsaved changes to ${names} and ${actionLabel}?`);
+    },
+    [autoSave, handleSaveFile]
   );
 
   // Select tab (with auto-save on previous tab if dirty)
   const handleSelectTab = (id: string) => {
     if (activeTabId && activeTabId !== id) {
-      const currentTab = tabs.find((t) => t.id === activeTabId);
-      if (currentTab?.isDirty && autoSave) {
-        handleSaveFile(activeTabId, currentTab.content);
+      const currentTab = tabsRef.current.find((t) => t.id === activeTabId);
+      if (currentTab?.isDirty && autoSave && !currentTab.id.startsWith('untitled-')) {
+        void handleSaveFile(activeTabId, currentTab.content, true);
       }
     }
-    const nextTab = tabs.find((t) => t.id === id);
+    const nextTab = tabsRef.current.find((t) => t.id === id);
     if (nextTab) {
       touchRecentFile(nextTab.path);
     }
@@ -537,51 +735,79 @@ export function App() {
   };
 
   // Close tab
-  const handleCloseTab = (id: string, e?: React.MouseEvent, skipClosedHistory = false) => {
-    if (e) e.stopPropagation();
-    openTabIdsRef.current.delete(id);
-    delete tabViewStatesRef.current[id];
-    const tabToClose = tabs.find((t) => t.id === id);
-    if (tabToClose?.isDirty && !skipClosedHistory) {
-      if (autoSave) {
-        handleSaveFile(tabToClose.id, tabToClose.content);
-      } else if (!confirm(`Save changes to ${tabToClose.name} before closing?`)) {
-        // user clicked cancel, discard changes
-      } else {
-        handleSaveFile(tabToClose.id, tabToClose.content);
+  const handleCloseTab = useCallback(
+    async (id: string, e?: React.MouseEvent, skipClosedHistory = false) => {
+      if (e) e.stopPropagation();
+      const tabToClose = tabsRef.current.find((t) => t.id === id);
+      if (!tabToClose) return;
+
+      if (tabToClose.isDirty && !skipClosedHistory) {
+        const isUntitled = tabToClose.id.startsWith('untitled-');
+        if (autoSave && !isUntitled) {
+          const ok = await handleSaveFile(tabToClose.id, tabToClose.content, false);
+          if (!ok) return;
+        } else if (confirm(`Save changes to ${tabToClose.name} before closing?`)) {
+          const ok = await handleSaveFile(tabToClose.id, tabToClose.content, false);
+          if (!ok) return;
+        }
       }
-    }
 
-    if (!skipClosedHistory && tabToClose && isTrackableRecentPath(tabToClose.path)) {
-      setClosedTabs((prev) => [
-        tabToClose.path,
-        ...prev.filter((p) => p !== tabToClose.path),
-      ].slice(0, 20));
-    }
+      openTabIdsRef.current.delete(id);
+      delete tabViewStatesRef.current[id];
 
-    const nextTabs = tabs.filter((t) => t.id !== id);
-    setTabs(nextTabs);
-    if (activeTabId === id) {
-      setActiveTabId(nextTabs.length > 0 ? nextTabs[nextTabs.length - 1].id : null);
-    }
-  };
+      if (!skipClosedHistory && isTrackableRecentPath(tabToClose.path)) {
+        setClosedTabs((prev) =>
+          [tabToClose.path, ...prev.filter((p) => p !== tabToClose.path)].slice(0, 20)
+        );
+      }
+
+      const nextTabs = tabsRef.current.filter((t) => t.id !== id);
+      setTabs(nextTabs);
+      if (activeTabId === id) {
+        setActiveTabId(nextTabs.length > 0 ? nextTabs[nextTabs.length - 1].id : null);
+      }
+    },
+    [activeTabId, autoSave, handleSaveFile]
+  );
 
   // Close all other tabs except target
-  const handleCloseOtherTabs = useCallback((id: string) => {
-    setTabs((prev) => {
-      const closingPaths = prev
-        .filter((t) => t.id !== id && isTrackableRecentPath(t.path))
+  const handleCloseOtherTabs = useCallback(
+    async (id: string) => {
+      const others = tabsRef.current.filter((t) => t.id !== id);
+      if (others.length === 0) return;
+
+      const proceed = await confirmOrSaveDirtyTabs(others, 'closing other tabs');
+      if (!proceed) return;
+
+      for (const tab of others) {
+        openTabIdsRef.current.delete(tab.id);
+        delete tabViewStatesRef.current[tab.id];
+      }
+
+      const closingPaths = others
+        .filter((t) => isTrackableRecentPath(t.path))
         .map((t) => t.path);
       if (closingPaths.length > 0) {
-        setClosedTabs((prevClosed) => [
-          ...closingPaths.reverse(),
-          ...prevClosed.filter((p) => !closingPaths.includes(p)),
-        ].slice(0, 20));
+        setClosedTabs((prevClosed) =>
+          [...closingPaths.reverse(), ...prevClosed.filter((p) => !closingPaths.includes(p))].slice(
+            0,
+            20
+          )
+        );
       }
-      return prev.filter((t) => t.id === id);
-    });
-    setActiveTabId(id);
-  }, []);
+
+      setTabs((prev) => prev.filter((t) => t.id === id));
+      setActiveTabId(id);
+    },
+    [confirmOrSaveDirtyTabs]
+  );
+
+  // Quit app safely after flushing or confirming dirty tabs
+  const handleQuitApp = useCallback(async () => {
+    const proceed = await confirmOrSaveDirtyTabs(tabsRef.current, 'quitting');
+    if (!proceed) return;
+    quitApp();
+  }, [confirmOrSaveDirtyTabs]);
 
   // Reopen the most recently closed tab (Ctrl+Shift+T)
   const handleReopenClosedTab = useCallback(async () => {
@@ -611,7 +837,7 @@ export function App() {
 
   // Copy note file name
   const copyFileName = useCallback((path: string) => {
-    const name = path.split('/').pop() || path;
+    const name = path.split(/[/\\]/).pop() || path;
     navigator.clipboard.writeText(name);
     showToast(`Copied file name: "${name}"`);
   }, [showToast]);
@@ -619,20 +845,21 @@ export function App() {
   // Copy relative path from workspace root
   const copyRelativePath = useCallback((path: string) => {
     const wsRoot = serverInfo?.workspace || '';
-    let relPath = path;
-    if (wsRoot && path.startsWith(wsRoot)) {
-      relPath = path.slice(wsRoot.length).replace(/^[/\\]+/, '');
-    }
+    const relPath = resolveTabPath(path, wsRoot);
     navigator.clipboard.writeText(relPath);
     showToast(`Copied relative path: "${relPath}"`);
-  }, [serverInfo?.workspace, showToast]);
+  }, [serverInfo?.workspace, resolveTabPath, showToast]);
 
   // Copy full absolute path
   const copyFullPath = useCallback((path: string) => {
     const wsRoot = serverInfo?.workspace || '';
+    const isAbs = path.startsWith('/') || /^[a-zA-Z]:[/\\]/.test(path);
     let fullPath = path;
-    if (wsRoot && !path.startsWith('/') && !path.startsWith(wsRoot)) {
-      fullPath = `${wsRoot}/${path}`.replace(/\/+/g, '/');
+    if (wsRoot && !isAbs) {
+      const sep = wsRoot.includes('\\') ? '\\' : '/';
+      const cleanRoot = wsRoot.replace(/[/\\]+$/, '');
+      const cleanRel = path.replace(/^[/\\]+/, '').replace(/[/\\]/g, sep);
+      fullPath = `${cleanRoot}${sep}${cleanRel}`;
     }
     navigator.clipboard.writeText(fullPath);
     showToast(`Copied full path to clipboard`);
@@ -809,7 +1036,7 @@ export function App() {
     return handleMoveOrRenameItem(sourcePath, newPath, 'Moved');
   };
 
-  // Delete file
+  // Delete file or folder (also closing any open tabs inside a deleted folder)
   const handleDeleteFile = async (path: string) => {
     if (!confirm(`Are you sure you want to delete ${path}?`)) return;
     try {
@@ -817,24 +1044,25 @@ export function App() {
       await loadWorkspace();
       setRecentFiles((prev) => removeRecentFilesByPrefix(prev, path));
       setClosedTabs((prev) => prev.filter((p) => p !== path && !p.startsWith(`${path}/`)));
-      handleCloseTab(path, undefined, true);
-    } catch (err) {
-      alert(`Error deleting: ${err}`);
-    }
-  };
 
-  // Normalize a native OS file path relative to the active workspace when inside it
-  const resolveTabPath = (selectedPath: string, wsRoot: string): string => {
-    if (!wsRoot) return selectedPath;
-    const normSel = selectedPath.replace(/\\/g, '/');
-    const normRoot = wsRoot.replace(/\\/g, '/').replace(/\/+$/, '');
-    const isWindows = /^[a-zA-Z]:\//.test(normRoot) || /^[a-zA-Z]:\//.test(normSel);
-    const cmpSel = isWindows ? normSel.toLowerCase() : normSel;
-    const cmpRoot = isWindows ? normRoot.toLowerCase() : normRoot;
-    if (cmpSel.startsWith(cmpRoot + '/')) {
-      return normSel.slice(normRoot.length + 1);
+      const prefix = `${path}/`;
+      const affected = tabsRef.current.filter((t) => t.path === path || t.path.startsWith(prefix));
+      if (affected.length > 0) {
+        const affectedIds = new Set(affected.map((t) => t.id));
+        for (const t of affected) {
+          openTabIdsRef.current.delete(t.id);
+          delete tabViewStatesRef.current[t.id];
+        }
+        const remaining = tabsRef.current.filter((t) => !affectedIds.has(t.id));
+        setTabs(remaining);
+        if (activeTabId && affectedIds.has(activeTabId)) {
+          setActiveTabId(remaining.length > 0 ? remaining[remaining.length - 1].id : null);
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(`Error deleting "${path}": ${msg}`, 'error', 4000);
     }
-    return selectedPath;
   };
 
   // Open file via native OS dialog
@@ -849,26 +1077,7 @@ export function App() {
     } catch (err) {
       console.error('Failed to open file dialog', err);
     }
-  }, [serverInfo?.workspace, handleOpenFile]);
-
-  // Save As via native OS dialog
-  const handleSaveAs = useCallback(async () => {
-    const currentTab = tabs.find((t) => t.id === activeTabId);
-    if (!currentTab) return;
-    try {
-      const defaultName = currentTab.name || 'note.md';
-      const destPath = await saveFileDialog('Save File As', defaultName);
-      if (destPath) {
-        await saveFileAs(destPath, currentTab.content);
-        await loadWorkspace();
-        const wsRoot = serverInfo?.workspace || '';
-        const tabPath = resolveTabPath(destPath, wsRoot);
-        handleOpenFile(tabPath);
-      }
-    } catch (err) {
-      console.error('Failed to save file as', err);
-    }
-  }, [activeTabId, tabs, serverInfo?.workspace, loadWorkspace, handleOpenFile]);
+  }, [serverInfo?.workspace, resolveTabPath, handleOpenFile]);
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
 
@@ -876,7 +1085,7 @@ export function App() {
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = serverInfo?.workspace
-      ? serverInfo.workspace.split('/').pop() || serverInfo.workspace
+      ? serverInfo.workspace.split(/[/\\]/).pop() || serverInfo.workspace
       : '';
     let title = 'AGY Markdown Editor v0.11.1';
     if (activeName && wsName) {
@@ -978,16 +1187,16 @@ export function App() {
         handleReopenClosedTab();
       } else if (!e.altKey && !e.shiftKey && key === 'w') {
         e.preventDefault();
-        if (activeTabId) handleCloseTab(activeTabId);
+        if (activeTabId) void handleCloseTab(activeTabId);
       } else if (!e.altKey && !e.shiftKey && key === 'q') {
         e.preventDefault();
-        quitApp();
+        void handleQuitApp();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTabId, tabs, activeTab, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
+  }, [activeTabId, tabs, activeTab, autoSave, toggleOutline, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
 
   return (
     <div className="flex flex-col h-full bg-workspace-bg text-workspace-text select-none">
@@ -1020,7 +1229,7 @@ export function App() {
               onSaveAs={handleSaveAs}
               onPrint={() => activeTab && setIsPrintModal(true)}
               onOpenWorkspace={() => setIsWorkspaceModal(true)}
-              onExit={quitApp}
+              onExit={() => void handleQuitApp()}
               onOpenSettings={() => setIsSettingsModal(true)}
               onOpenAbout={() => setIsAboutModal(true)}
               onOpenVersionHistory={() => setIsVersionHistoryModal(true)}
@@ -1142,7 +1351,7 @@ export function App() {
             }`}
           >
             <GitBranch className="w-5 h-5" />
-            {gitStatus && !gitStatus.clean && (
+            {gitStatus && gitStatus.isRepo && !gitStatus.clean && (
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-orange-500" />
             )}
           </button>
@@ -1266,6 +1475,9 @@ export function App() {
                     isDirty={activeTab.isDirty}
                     workspaceTree={tree}
                     autoSave={autoSave}
+                    autoSaveMode={editorSettings.autoSaveMode}
+                    cursorLine={activeTab.cursorLine}
+                    cursorLineNonce={activeTab.cursorLineNonce}
                     spellcheckMode={editorSettings.spellcheckMode}
                     smartTypography={editorSettings.smartTypography}
                     showLineNumbers={editorSettings.lineNumbers}
@@ -1327,7 +1539,9 @@ export function App() {
         isOpen={isWorkspaceModal}
         currentWorkspace={serverInfo?.workspace}
         onClose={() => setIsWorkspaceModal(false)}
+        onBeforeSwitch={() => confirmOrSaveDirtyTabs(tabsRef.current, 'switching workspaces')}
         onSwitched={() => {
+          tabViewStatesRef.current = {};
           setTabs([]);
           setActiveTabId(null);
           loadWorkspace();
@@ -1339,7 +1553,6 @@ export function App() {
         onClose={() => setIsSettingsModal(false)}
         onSettingsChanged={(newSettings) => {
           setEditorSettings(newSettings);
-          setAutoSave(newSettings.autoSave);
         }}
       />
 
