@@ -146,3 +146,26 @@ func TestGoGitPullWithoutPATH(t *testing.T) {
 		t.Fatalf("second goGitPull() (already up to date) should not fail: %v", err)
 	}
 }
+
+func TestOptionInjectionGuards(t *testing.T) {
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gm := New(ws)
+
+	if _, err := gm.Clone("--upload-pack=touch /tmp/pwn", false); err == nil {
+		t.Fatalf("expected Clone to reject flag-like URL")
+	}
+
+	// Initialize a minimal repo so SetRemoteURL & CommitDetail reach validation
+	if _, err := gogit.PlainInit(ws.Root, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := gm.SetRemoteURL("--evil-flag"); err == nil {
+		t.Fatalf("expected SetRemoteURL to reject flag-like URL")
+	}
+	if _, err := gm.CommitDetail("--format=%H"); err == nil {
+		t.Fatalf("expected CommitDetail to reject non-hex flag hash")
+	}
+}

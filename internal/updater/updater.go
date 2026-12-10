@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -288,11 +289,48 @@ func probeReleaseAsset(client *http.Client, candidateURL, expectedAsset, current
 	return "", "", 0
 }
 
+// validateDownloadURL ensures the update URL strictly points to a release asset
+// under GitHubRepo without path traversal, userinfo, query, or scheme tricks.
+func validateDownloadURL(rawURL string) error {
+	if !strings.HasPrefix(rawURL, AllowedPrefix) {
+		return fmt.Errorf("untrusted update download URL")
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Errorf("invalid update download URL: %w", err)
+	}
+	if u.Scheme != "https" || !strings.EqualFold(u.Host, "github.com") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("untrusted update download URL")
+	}
+	if strings.Contains(u.Path, "..") || strings.Contains(u.RawPath, "..") {
+		return fmt.Errorf("untrusted update download URL")
+	}
+	expectedPathPrefix := "/" + GitHubRepo + "/releases/download/"
+	cleaned := path.Clean(u.Path)
+	if !strings.HasPrefix(cleaned, expectedPathPrefix) {
+		return fmt.Errorf("untrusted update download URL")
+	}
+	rest := strings.TrimPrefix(cleaned, expectedPathPrefix)
+	parts := strings.Split(rest, "/")
+	if len(parts) != 2 || !isSafeReleaseTag(parts[0]) || parts[1] == "" {
+		return fmt.Errorf("untrusted update download URL")
+	}
+	return nil
+}
+
+func isAllowedDownloadHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "github.com" || h == "objects.githubusercontent.com" || h == "release-assets.githubusercontent.com" {
+		return true
+	}
+	return strings.HasSuffix(h, ".githubusercontent.com")
+}
+
 // DownloadAndInstall streams the new binary from GitHub and safely replaces the running executable.
 // Returns the path of the updated executable so the caller can relaunch it.
 func DownloadAndInstall(downloadURL string, onProgress func(percent int, downloaded, total int64)) (string, error) {
-	if !strings.HasPrefix(downloadURL, AllowedPrefix) {
-		return "", fmt.Errorf("untrusted update download URL")
+	if err := validateDownloadURL(downloadURL); err != nil {
+		return "", err
 	}
 
 	exePath, err := os.Executable()
@@ -303,7 +341,18 @@ func DownloadAndInstall(downloadURL string, onProgress func(percent int, downloa
 		exePath = resolved
 	}
 
-	client := &http.Client{Timeout: 5 * time.Minute}
+	client := &http.Client{
+		Timeout: 5 * time.Minute,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects during update download")
+			}
+			if req.URL.Scheme != "https" || !isAllowedDownloadHost(req.URL.Hostname()) {
+				return fmt.Errorf("untrusted redirect target during update download: %s", req.URL.Host)
+			}
+			return nil
+		},
+	}
 	req, err := http.NewRequest("GET", downloadURL, nil)
 	if err != nil {
 		return "", err
@@ -416,13 +465,13 @@ func verifyReleaseChecksum(client *http.Client, downloadURL, actualSHA string) e
 
 	req, err := http.NewRequest("GET", checksumURL, nil)
 	if err != nil {
-		return nil
+		return fmt.Errorf("failed to create checksums request: %w", err)
 	}
 	req.Header.Set("User-Agent", "agy-md-editor/"+AppVersion)
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil
+		return fmt.Errorf("failed to fetch checksums.txt: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -452,7 +501,7 @@ func verifyReleaseChecksum(client *http.Client, downloadURL, actualSHA string) e
 			}
 		}
 	}
-	return nil
+	return fmt.Errorf("checksums.txt does not contain an entry for %s", assetName)
 }
 
 // isNewerVersion compares semantic versions like "0.5.0" > "0.4.6".

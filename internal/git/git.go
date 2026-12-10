@@ -7,12 +7,25 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/sasch/agy-md-editor/internal/workspace"
 )
+
+var commitHashRe = regexp.MustCompile(`^[0-9a-fA-F]{4,40}$`)
+
+func validateRepoURL(cleaned string) error {
+	if cleaned == "" {
+		return fmt.Errorf("repository URL cannot be empty")
+	}
+	if strings.HasPrefix(cleaned, "-") || strings.ContainsAny(cleaned, "\x00\r\n") {
+		return fmt.Errorf("invalid repository URL")
+	}
+	return nil
+}
 
 type GitStatus struct {
 	IsRepo         bool     `json:"isRepo"`
@@ -108,6 +121,7 @@ func (m *Manager) run(args ...string) (string, error) {
 		return "", fmt.Errorf("git executable not found")
 	}
 	cmd := exec.Command(gitBin, args...)
+	hideWindow(cmd)
 	cmd.Dir = m.ws.Root
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
@@ -137,7 +151,7 @@ func (m *Manager) Status() (*GitStatus, error) {
 		return m.goGitStatus()
 	}
 
-	out, err := m.run("status", "--porcelain=v1", "-b")
+	out, err := m.run("-c", "core.quotepath=false", "status", "--porcelain=v1", "-b")
 	if err != nil {
 		return &GitStatus{
 			IsRepo:         false,
@@ -197,10 +211,13 @@ func (m *Manager) Status() (*GitStatus, error) {
 		status.Clean = false
 		if code == "??" {
 			status.Untracked = append(status.Untracked, file)
-		} else if code[0] != ' ' && code[0] != '?' {
-			status.Staged = append(status.Staged, file)
 		} else {
-			status.Modified = append(status.Modified, file)
+			if code[0] != ' ' && code[0] != '?' {
+				status.Staged = append(status.Staged, file)
+			}
+			if code[1] != ' ' && code[1] != '?' {
+				status.Modified = append(status.Modified, file)
+			}
 		}
 	}
 
@@ -258,8 +275,8 @@ func RepoNameFromURL(repoURL string) string {
 // Returns the directory path of the cloned repository.
 func (m *Manager) Clone(repoURL string, intoSubfolder bool) (string, error) {
 	cleaned := NormalizeRepoURL(repoURL)
-	if cleaned == "" {
-		return "", fmt.Errorf("repository URL cannot be empty")
+	if err := validateRepoURL(cleaned); err != nil {
+		return "", err
 	}
 
 	var targetDir string
@@ -284,12 +301,12 @@ func (m *Manager) Clone(repoURL string, intoSubfolder bool) (string, error) {
 	}
 
 	if !intoSubfolder {
-		if _, err := m.run("clone", cleaned, "."); err != nil {
+		if _, err := m.run("clone", "--", cleaned, "."); err != nil {
 			return "", err
 		}
 		return m.ws.Root, nil
 	}
-	if _, err := m.run("clone", cleaned, targetDir); err != nil {
+	if _, err := m.run("clone", "--", cleaned, targetDir); err != nil {
 		return "", err
 	}
 	return targetDir, nil
@@ -301,8 +318,8 @@ func (m *Manager) SetRemoteURL(remoteURL string) error {
 		return fmt.Errorf("not a git repository")
 	}
 	cleaned := NormalizeRepoURL(remoteURL)
-	if cleaned == "" {
-		return fmt.Errorf("remote URL cannot be empty")
+	if err := validateRepoURL(cleaned); err != nil {
+		return fmt.Errorf("remote URL is invalid: %w", err)
 	}
 
 	if m.findGitBinary() == "" {
@@ -310,10 +327,10 @@ func (m *Manager) SetRemoteURL(remoteURL string) error {
 	}
 
 	if _, err := m.run("remote", "get-url", "origin"); err == nil {
-		_, err = m.run("remote", "set-url", "origin", cleaned)
+		_, err = m.run("remote", "set-url", "origin", "--", cleaned)
 		return err
 	}
-	_, err := m.run("remote", "add", "origin", cleaned)
+	_, err := m.run("remote", "add", "origin", "--", cleaned)
 	return err
 }
 
@@ -485,6 +502,9 @@ func (m *Manager) CommitDetail(hash string) (*GitCommitDetail, error) {
 	h := strings.TrimSpace(hash)
 	if h == "" {
 		return nil, fmt.Errorf("commit hash cannot be empty")
+	}
+	if !commitHashRe.MatchString(h) {
+		return nil, fmt.Errorf("invalid commit hash %q", h)
 	}
 	if m.findGitBinary() == "" {
 		return m.goGitCommitDetail(h)

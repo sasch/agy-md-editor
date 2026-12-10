@@ -21,19 +21,25 @@ type SearchResult struct {
 
 // SearchContent scans all text files in workspace for query string
 func SearchContent(ws *workspace.Workspace, query string) ([]SearchResult, error) {
-	var results []SearchResult
-	queryLower := strings.ToLower(query)
+	results := make([]SearchResult, 0)
+	trimmedQuery := strings.TrimSpace(query)
+	if ws == nil || trimmedQuery == "" {
+		return results, nil
+	}
+	queryLower := strings.ToLower(trimmedQuery)
 
 	err := filepath.WalkDir(ws.Root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		name := d.Name()
-		if strings.HasPrefix(name, ".") || name == "node_modules" || name == "dist" || name == "vendor" {
-			if d.IsDir() {
-				return filepath.SkipDir
+		if path != ws.Root {
+			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "dist" || name == "vendor" {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
 			}
-			return nil
 		}
 		if d.IsDir() {
 			return nil
@@ -57,6 +63,7 @@ func SearchContent(ws *workspace.Workspace, query string) ([]SearchResult, error
 		defer file.Close()
 
 		scanner := bufio.NewScanner(file)
+		scanner.Buffer(make([]byte, 0, 64*1024), 2*1024*1024)
 		lineNum := 0
 		var matches []SearchMatch
 

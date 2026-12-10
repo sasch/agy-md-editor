@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -227,29 +226,41 @@ func (w *Workspace) RenameItem(oldRel, newRel string) (*MoveResult, error) {
 	return res, nil
 }
 
-// DeleteItem moves a file or directory to system trash or .trash archive directory
+// DeleteItem moves a file or directory to the OS trash/recycle bin, falling back
+// to an external user cache trash directory so deleted items are never committed to Git.
 func (w *Workspace) DeleteItem(rel string) error {
 	abs, err := w.ResolvePath(rel)
 	if err != nil {
 		return err
 	}
+	if abs == w.Root {
+		return fmt.Errorf("cannot delete workspace root")
+	}
+	if _, err := os.Stat(abs); err != nil {
+		return err
+	}
 
-	// Try using 'gio trash' on Linux
-	if _, err := exec.LookPath("gio"); err == nil {
-		cmd := exec.Command("gio", "trash", abs)
-		if out, err := cmd.CombinedOutput(); err == nil {
-			return nil
-		} else {
-			_ = out
+	if err := moveToSystemTrash(abs); err == nil {
+		return nil
+	}
+
+	// Fallback outside workspace first so deleted files are never picked up by `git add -A`
+	if cacheDir, err := os.UserCacheDir(); err == nil && cacheDir != "" {
+		extTrash := filepath.Join(cacheDir, "agy-md-editor", "trash")
+		if mkErr := os.MkdirAll(extTrash, 0755); mkErr == nil {
+			dest := filepath.Join(extTrash, fmt.Sprintf("%d_%s", time.Now().UnixNano(), filepath.Base(abs)))
+			if mvErr := os.Rename(abs, dest); mvErr == nil {
+				return nil
+			}
 		}
 	}
 
-	// Fallback to moving to <workspace>/.trash/<timestamp>_<name>
+	// Same-filesystem fallback if external cache dir is on another mount
 	trashDir := filepath.Join(w.Root, ".trash")
 	if err := os.MkdirAll(trashDir, 0755); err != nil {
 		return err
 	}
-	dest := filepath.Join(trashDir, fmt.Sprintf("%d_%s", time.Now().Unix(), filepath.Base(abs)))
+	dest := filepath.Join(trashDir, fmt.Sprintf("%d_%s", time.Now().UnixNano(), filepath.Base(abs)))
 	return os.Rename(abs, dest)
 }
 
@@ -270,18 +281,27 @@ func (w *Workspace) SaveImage(filename string, r io.Reader) (string, error) {
 		base = "image"
 	}
 	timestamp := time.Now().Format("20060102-150405")
-	uniqueName := fmt.Sprintf("%s-%s%s", base, timestamp, ext)
-	destPath := filepath.Join(assetsDir, uniqueName)
 
-	// If file exists in same second, append millisecond suffix
-	if _, err := os.Stat(destPath); err == nil {
-		uniqueName = fmt.Sprintf("%s-%s-%d%s", base, timestamp, time.Now().Nanosecond()/1e6, ext)
-		destPath = filepath.Join(assetsDir, uniqueName)
+	var out *os.File
+	var uniqueName string
+	for attempt := 0; attempt < 1000; attempt++ {
+		if attempt == 0 {
+			uniqueName = fmt.Sprintf("%s-%s%s", base, timestamp, ext)
+		} else {
+			uniqueName = fmt.Sprintf("%s-%s-%d%s", base, timestamp, attempt, ext)
+		}
+		destPath := filepath.Join(assetsDir, uniqueName)
+		f, err := os.OpenFile(destPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if err == nil {
+			out = f
+			break
+		}
+		if !os.IsExist(err) {
+			return "", err
+		}
 	}
-
-	out, err := os.Create(destPath)
-	if err != nil {
-		return "", err
+	if out == nil {
+		return "", fmt.Errorf("could not allocate unique image filename")
 	}
 	defer out.Close()
 

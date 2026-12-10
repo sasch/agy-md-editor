@@ -77,11 +77,13 @@ func (w *Watcher) watchRecursive(root string) error {
 			return nil
 		}
 		name := d.Name()
-		if strings.HasPrefix(name, ".") || name == "node_modules" || name == "dist" || name == "vendor" {
-			if d.IsDir() {
-				return filepath.SkipDir
+		if path != root {
+			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "dist" || name == "vendor" {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
 			}
-			return nil
 		}
 		if d.IsDir() {
 			return w.fsw.Add(path)
@@ -118,37 +120,70 @@ func (w *Watcher) loop() {
 			}
 			relSlash := filepath.ToSlash(rel)
 
-			// Debounce events for 150ms
-			w.mu.Lock()
-			last, exists := w.lastMap[relSlash]
+			// Debounce events per event category (tree vs write) for 150ms so a Write
+			// immediately following a Create is never dropped.
+			isTreeEvt := evt.Has(fsnotify.Create) || evt.Has(fsnotify.Remove) || evt.Has(fsnotify.Rename)
+			isWriteEvt := evt.Has(fsnotify.Write)
+
 			now := time.Now()
-			if exists && now.Sub(last) < 150*time.Millisecond {
-				w.mu.Unlock()
+			emitTree := false
+			emitFile := false
+
+			w.mu.Lock()
+			if len(w.lastMap) > 1000 {
+				for k, ts := range w.lastMap {
+					if now.Sub(ts) > time.Second {
+						delete(w.lastMap, k)
+					}
+				}
+			}
+			if isTreeEvt {
+				key := "tree:" + relSlash
+				if last, ok := w.lastMap[key]; !ok || now.Sub(last) >= 150*time.Millisecond {
+					w.lastMap[key] = now
+					emitTree = true
+				}
+			}
+			if isWriteEvt || evt.Has(fsnotify.Create) {
+				key := "write:" + relSlash
+				// Allow Write through even right after Create by keying Write separately from Create
+				if isWriteEvt {
+					if last, ok := w.lastMap[key]; !ok || now.Sub(last) >= 150*time.Millisecond {
+						w.lastMap[key] = now
+						emitFile = true
+					}
+				} else if emitTree {
+					emitFile = true
+				}
+			}
+			w.mu.Unlock()
+
+			if !emitTree && !emitFile {
 				continue
 			}
-			w.lastMap[relSlash] = now
-			w.mu.Unlock()
 
 			// Check if new directory was created
 			if evt.Has(fsnotify.Create) {
 				if fi, err := os.Stat(evt.Name); err == nil && fi.IsDir() {
 					_ = w.watchRecursive(evt.Name)
-					select {
-					case w.events <- WatchEvent{Type: TreeChanged}:
-					default:
+					if emitTree {
+						select {
+						case w.events <- WatchEvent{Type: TreeChanged}:
+						default:
+						}
 					}
 					continue
 				}
 			}
 
-			if evt.Has(fsnotify.Create) || evt.Has(fsnotify.Remove) || evt.Has(fsnotify.Rename) {
+			if emitTree {
 				select {
 				case w.events <- WatchEvent{Type: TreeChanged}:
 				default:
 				}
 			}
 
-			if evt.Has(fsnotify.Write) || evt.Has(fsnotify.Create) {
+			if emitFile {
 				select {
 				case w.events <- WatchEvent{Type: FileChanged, Path: relSlash}:
 				default:

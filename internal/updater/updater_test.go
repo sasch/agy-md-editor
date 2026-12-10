@@ -59,6 +59,42 @@ func TestVerifyReleaseChecksum(t *testing.T) {
 	if err := verifyReleaseChecksum(client, srv.URL+"/v0/agy-md-editor", "anything"); err != nil {
 		t.Fatalf("expected 404 checksums.txt to be allowed, got: %v", err)
 	}
+
+	// checksums.txt present (200) without an entry for the asset must fail closed
+	if err := verifyReleaseChecksum(client, srv.URL+"/v1/agy-md-editor.exe", validHash); err == nil {
+		t.Fatalf("expected error when checksums.txt omits target asset, got nil")
+	}
+
+	// Network failure fetching checksums.txt must fail closed
+	srv.Close()
+	if err := verifyReleaseChecksum(client, srv.URL+"/v1/agy-md-editor", validHash); err == nil {
+		t.Fatalf("expected error when checksums.txt fetch fails over network, got nil")
+	}
+}
+
+func TestValidateDownloadURL(t *testing.T) {
+	valid := []string{
+		"https://github.com/sasch/agy-md-editor/releases/download/v0.11.1/agy-md-editor",
+		"https://github.com/sasch/agy-md-editor/releases/download/v0.11.1/agy-md-editor.exe",
+	}
+	for _, u := range valid {
+		if err := validateDownloadURL(u); err != nil {
+			t.Errorf("expected valid URL %q, got error: %v", u, err)
+		}
+	}
+
+	invalid := []string{
+		"http://github.com/sasch/agy-md-editor/releases/download/v0.11.1/agy-md-editor",
+		"https://github.com/sasch/agy-md-editor/releases/download/../../../evil/repo/releases/download/v1/bin",
+		"https://github.com/sasch/agy-md-editor/releases/download/v0.11.1/agy-md-editor?foo=bar",
+		"https://github.com/sasch/agy-md-editor/releases/download/v0.11.1/sub/agy-md-editor",
+		"https://evil.example.com/sasch/agy-md-editor/releases/download/v0.11.1/agy-md-editor",
+	}
+	for _, u := range invalid {
+		if err := validateDownloadURL(u); err == nil {
+			t.Errorf("expected invalid URL %q to be rejected", u)
+		}
+	}
 }
 
 func TestCheckForUpdateFallbackOn403Redirect(t *testing.T) {

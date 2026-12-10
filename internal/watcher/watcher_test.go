@@ -1,6 +1,8 @@
 package watcher
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -34,5 +36,43 @@ func TestWatcherCloseClosesEventsChannel(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatalf("watchEvents consumer goroutine leaked after watcher.Close()")
+	}
+}
+
+func TestWatcherWatchesHiddenRootAndDoesNotDropImmediateWrite(t *testing.T) {
+	hiddenRoot := filepath.Join(t.TempDir(), ".vault")
+	if err := os.MkdirAll(hiddenRoot, 0755); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := workspace.New(hiddenRoot)
+	if err != nil {
+		t.Fatalf("workspace.New: %v", err)
+	}
+	wt, err := New(ws)
+	if err != nil {
+		t.Fatalf("watcher.New: %v", err)
+	}
+	defer wt.Close()
+
+	target := filepath.Join(hiddenRoot, "note.md")
+	if err := os.WriteFile(target, []byte("initial"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	gotTree := false
+	gotFile := false
+	deadline := time.After(2 * time.Second)
+	for !(gotTree && gotFile) {
+		select {
+		case evt := <-wt.Events():
+			if evt.Type == TreeChanged {
+				gotTree = true
+			}
+			if evt.Type == FileChanged && evt.Path == "note.md" {
+				gotFile = true
+			}
+		case <-deadline:
+			t.Fatalf("expected TreeChanged and FileChanged for note.md inside hidden root (gotTree=%v, gotFile=%v)", gotTree, gotFile)
+		}
 	}
 }
