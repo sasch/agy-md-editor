@@ -16,8 +16,6 @@ export function CreateItem(arg1:string,arg2:boolean):Promise<void>;
 
 export function DeleteItem(arg1:string):Promise<void>;
 
-export function ExecuteAgent(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
-
 export function GetGitCommitDetail(arg1:string):Promise<git.GitCommitDetail>;
 
 export function GetGitHistory(arg1:number):Promise<git.GitHistory>;

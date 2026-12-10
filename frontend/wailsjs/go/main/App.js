@@ -22,10 +22,6 @@ export function DeleteItem(arg1) {
   return window['go']['main']['App']['DeleteItem'](arg1);
 }
 
-export function ExecuteAgent(arg1, arg2, arg3, arg4) {
-  return window['go']['main']['App']['ExecuteAgent'](arg1, arg2, arg3, arg4);
-}
-
 export function GetGitCommitDetail(arg1) {
   return window['go']['main']['App']['GetGitCommitDetail'](arg1);
 }

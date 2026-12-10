@@ -458,33 +458,6 @@ func (a *App) AssetHandler() http.Handler {
 	})
 }
 
-// ExecuteAgent invokes local AI agent CLI or simulation
-func (a *App) ExecuteAgent(prompt, filePath, selection, target string) (string, error) {
-	a.mu.RLock()
-	wsRoot := ""
-	if a.ws != nil {
-		wsRoot = a.ws.Root
-	}
-	a.mu.RUnlock()
-
-	fullPrompt := prompt
-	if selection != "" {
-		fullPrompt = fmt.Sprintf("Context from %s:\n```\n%s\n```\n\nTask: %s", filePath, selection, prompt)
-	}
-
-	if claudePath, err := exec.LookPath("claude"); err == nil && target == "claude" {
-		cmd := exec.Command(claudePath, "-p", fullPrompt)
-		cmd.Dir = wsRoot
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			return fmt.Sprintf("Claude CLI returned error: %v\n%s", err, string(out)), nil
-		}
-		return string(out), nil
-	}
-
-	return fmt.Sprintf("Simulated AI response for note '%s':\n\nPrompt: %s\n\n(Tip: When 'claude' CLI is installed in PATH, this drawer directly streams live Claude CLI completions into your note!)", filePath, prompt), nil
-}
-
 // OpenFileDialog prompts the user to select an existing file
 func (a *App) OpenFileDialog(title string) (string, error) {
 	if a.ctx == nil {

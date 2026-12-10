@@ -7,22 +7,18 @@ import {
   GitStatus,
   MoveResult,
   SearchResult,
-  ServerInfo,
+  WorkspaceInfo,
 } from '../types/workspace';
 
-export async function fetchServerInfo(): Promise<ServerInfo> {
+export async function fetchWorkspaceInfo(): Promise<WorkspaceInfo> {
   try {
     const info = await App.GetWorkspaceInfo();
     return {
       workspace: info.root || 'Workspace',
-      port: 0,
-      token: '',
     };
-  } catch (err) {
+  } catch {
     return {
       workspace: 'Workspace',
-      port: 0,
-      token: '',
     };
   }
 }
@@ -87,13 +83,6 @@ export async function quitApp(): Promise<void> {
   return App.QuitApp();
 }
 
-export function onMenuAction(action: string, callback: () => void): () => void {
-  const unsub = runtime.EventsOn(`menu:${action}`, callback);
-  return () => {
-    if (typeof unsub === 'function') unsub();
-  };
-}
-
 export async function selectWorkspaceDialog(): Promise<string> {
   return App.SelectWorkspaceDialog();
 }
@@ -131,15 +120,6 @@ export async function uploadImage(file: File): Promise<string> {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
-}
-
-export async function executeAgent(req: {
-  prompt: string;
-  filePath?: string;
-  selection?: string;
-  target?: string;
-}): Promise<string> {
-  return App.ExecuteAgent(req.prompt, req.filePath || '', req.selection || '', req.target || 'claude');
 }
 
 export async function fetchGitStatus(): Promise<GitStatus> {

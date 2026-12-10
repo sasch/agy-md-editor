@@ -89,16 +89,6 @@ export interface GitCommitDetail {
   files: GitCommitFile[];
 }
 
-export interface ServerInfo {
+export interface WorkspaceInfo {
   workspace: string;
-  port: number;
-  lanIp?: string;
-  token: string;
-}
-
-export interface AgentPromptRequest {
-  prompt: string;
-  filePath?: string;
-  selection?: string;
-  target: 'claude' | 'antigravity' | 'custom';
 }

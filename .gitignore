@@ -7,9 +7,6 @@ agy-md-editor.exe
 *.exe
 
 # Node / Frontend
-web/node_modules/
-web/dist/
-web/.vite/
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
@@ -20,7 +17,6 @@ yarn-debug.log*
 yarn-error.log*
 
 # Go
-server/vendor/
 vendor/
 *.out
 *.test

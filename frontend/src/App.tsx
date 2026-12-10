@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { FileNode, TabItem, TabViewState, GitStatus, ServerInfo } from './types/workspace';
+import { FileNode, TabItem, TabViewState, GitStatus, WorkspaceInfo } from './types/workspace';
 import {
   fetchWorkspaceTree,
   readFile,
@@ -8,7 +8,7 @@ import {
   renameFile,
   deleteFile,
   fetchGitStatus,
-  fetchServerInfo,
+  fetchWorkspaceInfo,
   onFileChanged,
   onTreeChanged,
   openFileDialog,
@@ -18,7 +18,6 @@ import {
   openURL,
   openWithDefaultApp,
   quitApp,
-  onMenuAction,
   checkForUpdate,
   switchWorkspace,
   UpdateInfo,
@@ -102,7 +101,7 @@ export function App() {
   const startupUpdateCheckedRef = useRef(false);
   const [editorSettings, setEditorSettings] = useState<EditorSettings>(loadSettings);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
-  const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
+  const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo | null>(null);
   const [toast, setToast] = useState<{ message: string; variant: ToastVariant } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const autoSave = editorSettings.autoSave;
@@ -181,8 +180,8 @@ export function App() {
     try {
       const root = await fetchWorkspaceTree();
       setTree(root);
-      const info = await fetchServerInfo();
-      setServerInfo(info);
+      const info = await fetchWorkspaceInfo();
+      setWorkspaceInfo(info);
       const git = await fetchGitStatus();
       setGitStatus(git);
     } catch (err) {
@@ -196,11 +195,11 @@ export function App() {
 
   // Apply configured Default Workspace Folder once on launch if set
   useEffect(() => {
-    if (defaultWorkspaceAppliedRef.current || !serverInfo?.workspace) return;
+    if (defaultWorkspaceAppliedRef.current || !workspaceInfo?.workspace) return;
     defaultWorkspaceAppliedRef.current = true;
     const configured = editorSettings.defaultWorkspace.trim();
     if (!configured) return;
-    const normCurrent = serverInfo.workspace.replace(/\\/g, '/').replace(/\/+$/, '');
+    const normCurrent = workspaceInfo.workspace.replace(/\\/g, '/').replace(/\/+$/, '');
     const normTarget = configured.replace(/\\/g, '/').replace(/\/+$/, '');
     if (normCurrent.toLowerCase() === normTarget.toLowerCase()) return;
     switchWorkspace(configured)
@@ -208,7 +207,7 @@ export function App() {
       .catch((err) => {
         console.warn('Could not open configured default workspace:', err);
       });
-  }, [serverInfo?.workspace, editorSettings.defaultWorkspace, loadWorkspace]);
+  }, [workspaceInfo?.workspace, editorSettings.defaultWorkspace, loadWorkspace]);
 
   // Auto-refresh Git status on interval when enabled in Settings
   useEffect(() => {
@@ -269,12 +268,12 @@ export function App() {
 
   // Restore open tabs & recent files from localStorage when workspace is loaded or switched
   useEffect(() => {
-    if (!serverInfo?.workspace || restoredWorkspace === serverInfo.workspace) return;
-    setRestoredWorkspace(serverInfo.workspace);
-    setRecentFiles(loadRecentFiles(serverInfo.workspace));
+    if (!workspaceInfo?.workspace || restoredWorkspace === workspaceInfo.workspace) return;
+    setRestoredWorkspace(workspaceInfo.workspace);
+    setRecentFiles(loadRecentFiles(workspaceInfo.workspace));
     setClosedTabs([]);
 
-    const storageKey = `agy_open_tabs_${serverInfo.workspace}`;
+    const storageKey = `agy_open_tabs_${workspaceInfo.workspace}`;
     const saved = localStorage.getItem(storageKey);
     if (!saved) return;
 
@@ -318,11 +317,11 @@ export function App() {
     } catch (e) {
       console.warn('Failed to restore open tabs from localStorage', e);
     }
-  }, [serverInfo?.workspace, restoredWorkspace]);
+  }, [workspaceInfo?.workspace, restoredWorkspace]);
 
   // Persist open tabs to localStorage whenever tabs or active tab change
   useEffect(() => {
-    if (!serverInfo?.workspace || restoredWorkspace !== serverInfo.workspace) return;
+    if (!workspaceInfo?.workspace || restoredWorkspace !== workspaceInfo.workspace) return;
     const paths = tabs.filter((t) => !t.id.startsWith('untitled-')).map((t) => t.path);
     const active =
       activeTabId && !activeTabId.startsWith('untitled-')
@@ -331,7 +330,7 @@ export function App() {
         ? paths[0]
         : null;
 
-    const storageKey = `agy_open_tabs_${serverInfo.workspace}`;
+    const storageKey = `agy_open_tabs_${workspaceInfo.workspace}`;
     localStorage.setItem(
       storageKey,
       JSON.stringify({
@@ -339,13 +338,13 @@ export function App() {
         activePath: active,
       })
     );
-  }, [tabs, activeTabId, serverInfo?.workspace, restoredWorkspace]);
+  }, [tabs, activeTabId, workspaceInfo?.workspace, restoredWorkspace]);
 
   // Persist per-workspace recent files whenever the list changes
   useEffect(() => {
-    if (!serverInfo?.workspace || restoredWorkspace !== serverInfo.workspace) return;
-    saveRecentFiles(serverInfo.workspace, recentFiles);
-  }, [recentFiles, serverInfo?.workspace, restoredWorkspace]);
+    if (!workspaceInfo?.workspace || restoredWorkspace !== workspaceInfo.workspace) return;
+    saveRecentFiles(workspaceInfo.workspace, recentFiles);
+  }, [recentFiles, workspaceInfo?.workspace, restoredWorkspace]);
 
   // Prune workspace-relative recent files that no longer exist on disk
   useEffect(() => {
@@ -553,7 +552,7 @@ export function App() {
 
         await saveFileAs(destPath, contentToSave);
         await loadWorkspace();
-        const wsRoot = serverInfo?.workspace || '';
+        const wsRoot = workspaceInfo?.workspace || '';
         const tabPath = resolveTabPath(destPath, wsRoot);
         const tabName = tabPath.split(/[/\\]/).pop() || tabPath;
 
@@ -633,7 +632,7 @@ export function App() {
         return false;
       }
     },
-    [activeTabId, serverInfo?.workspace, loadWorkspace, resolveTabPath, touchRecentFile, showToast]
+    [activeTabId, workspaceInfo?.workspace, loadWorkspace, resolveTabPath, touchRecentFile, showToast]
   );
 
   // Save active file or specified tab
@@ -844,15 +843,15 @@ export function App() {
 
   // Copy relative path from workspace root
   const copyRelativePath = useCallback((path: string) => {
-    const wsRoot = serverInfo?.workspace || '';
+    const wsRoot = workspaceInfo?.workspace || '';
     const relPath = resolveTabPath(path, wsRoot);
     navigator.clipboard.writeText(relPath);
     showToast(`Copied relative path: "${relPath}"`);
-  }, [serverInfo?.workspace, resolveTabPath, showToast]);
+  }, [workspaceInfo?.workspace, resolveTabPath, showToast]);
 
   // Copy full absolute path
   const copyFullPath = useCallback((path: string) => {
-    const wsRoot = serverInfo?.workspace || '';
+    const wsRoot = workspaceInfo?.workspace || '';
     const isAbs = path.startsWith('/') || /^[a-zA-Z]:[/\\]/.test(path);
     let fullPath = path;
     if (wsRoot && !isAbs) {
@@ -863,7 +862,7 @@ export function App() {
     }
     navigator.clipboard.writeText(fullPath);
     showToast(`Copied full path to clipboard`);
-  }, [serverInfo?.workspace, showToast]);
+  }, [workspaceInfo?.workspace, showToast]);
 
   // Content change
   const handleContentChange = (newContent: string) => {
@@ -1070,22 +1069,22 @@ export function App() {
     try {
       const selectedPath = await openFileDialog('Open File');
       if (selectedPath) {
-        const wsRoot = serverInfo?.workspace || '';
+        const wsRoot = workspaceInfo?.workspace || '';
         const tabPath = resolveTabPath(selectedPath, wsRoot);
         handleOpenFile(tabPath);
       }
     } catch (err) {
       console.error('Failed to open file dialog', err);
     }
-  }, [serverInfo?.workspace, resolveTabPath, handleOpenFile]);
+  }, [workspaceInfo?.workspace, resolveTabPath, handleOpenFile]);
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
 
   // Dynamic Window Title with Version v0.11.1
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
-    const wsName = serverInfo?.workspace
-      ? serverInfo.workspace.split(/[/\\]/).pop() || serverInfo.workspace
+    const wsName = workspaceInfo?.workspace
+      ? workspaceInfo.workspace.split(/[/\\]/).pop() || workspaceInfo.workspace
       : '';
     let title = 'AGY Markdown Editor v0.11.1';
     if (activeName && wsName) {
@@ -1094,27 +1093,7 @@ export function App() {
       title = `AGY Markdown Editor v0.11.1 — ${wsName}`;
     }
     setWindowTitle(title);
-  }, [activeTab?.name, serverInfo?.workspace]);
-
-  // Listen to native desktop OS menu events
-  useEffect(() => {
-    const unsubs = [
-      onMenuAction('open_file', handleNativeOpenFile),
-      onMenuAction('quick_open', () => setIsQuickOpen(true)),
-      onMenuAction('save', () => handleSaveFile()),
-      onMenuAction('save_as', handleSaveAs),
-      onMenuAction('print', () => {
-        if (activeTab) setIsPrintModal(true);
-      }),
-      onMenuAction('open_workspace', () => setIsWorkspaceModal(true)),
-      onMenuAction('settings', () => setIsSettingsModal(true)),
-      onMenuAction('about', () => setIsAboutModal(true)),
-      onMenuAction('version_history', () => setIsVersionHistoryModal(true)),
-    ];
-    return () => {
-      unsubs.forEach((unsub) => unsub());
-    };
-  }, [activeTab, handleNativeOpenFile, handleSaveFile, handleSaveAs]);
+  }, [activeTab?.name, workspaceInfo?.workspace]);
 
   // Sync active tab Raw mode indicator when switching tabs or closing all tabs
   useEffect(() => {
@@ -1216,6 +1195,8 @@ export function App() {
           {/* Menu Bar (File, Settings, Help) */}
           <div className="shrink-0">
             <MenuBar
+              onNewFile={handleNewTab}
+              onCloseTab={() => activeTabId && void handleCloseTab(activeTabId)}
               onOpenFile={handleNativeOpenFile}
               onQuickOpen={() => setIsQuickOpen(true)}
               onNewMermaidDiagram={handleNewMermaidTab}
@@ -1252,8 +1233,8 @@ export function App() {
           >
             <FolderOpen className="w-3.5 h-3.5 text-blue-400 shrink-0" />
             <span className="truncate">
-              {serverInfo?.workspace
-                ? serverInfo.workspace.split(/[/\\]/).pop() || serverInfo.workspace
+              {workspaceInfo?.workspace
+                ? workspaceInfo.workspace.split(/[/\\]/).pop() || workspaceInfo.workspace
                 : 'Workspace'}
             </span>
             <ChevronDown className="w-3 h-3 text-zinc-500 group-hover:text-zinc-300 shrink-0" />
@@ -1367,7 +1348,7 @@ export function App() {
               {activeSidebar === 'explorer' && (
                 <FileTree
                   root={tree}
-                  workspaceRoot={serverInfo?.workspace}
+                  workspaceRoot={workspaceInfo?.workspace}
                   activeFilePath={activeTab?.path}
                   recentFiles={recentFiles}
                   onOpenFile={handleOpenFile}
@@ -1537,7 +1518,7 @@ export function App() {
 
       <WorkspaceModal
         isOpen={isWorkspaceModal}
-        currentWorkspace={serverInfo?.workspace}
+        currentWorkspace={workspaceInfo?.workspace}
         onClose={() => setIsWorkspaceModal(false)}
         onBeforeSwitch={() => confirmOrSaveDirtyTabs(tabsRef.current, 'switching workspaces')}
         onSwitched={() => {

@@ -1,5 +1,5 @@
 {
-  "name": "agy-md-editor-web",
+  "name": "agy-md-editor-frontend",
   "private": true,
   "version": "0.11.1",
   "type": "module",
@@ -31,11 +31,8 @@
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "clsx": "^2.1.1",
-    "dictionary-de": "^3.0.0",
-    "dictionary-en": "^4.0.0",
     "fuse.js": "^7.1.0",
     "hunspell-asm": "^4.0.2",
-    "idb": "^8.0.4",
     "katex": "^0.19.1",
     "lucide-react": "^1.16.0",
     "lz-string": "^1.5.0",
@@ -60,6 +57,7 @@
   },
   "overrides": {
     "nanoid": "^3.3.18",
-    "katex": "^0.19.1"
+    "katex": "^0.19.1",
+    "lodash-es": "^4.18.1"
   }
 }
