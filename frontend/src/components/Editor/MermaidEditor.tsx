@@ -93,6 +93,8 @@ export const MermaidEditor: React.FC<MermaidEditorProps> = ({
   autoSaveRef.current = autoSave;
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
+  const filePathRef = useRef(filePath);
+  filePathRef.current = filePath;
 
   // Sync external content changes (e.g. file watcher reload)
   useEffect(() => {
@@ -106,23 +108,39 @@ export const MermaidEditor: React.FC<MermaidEditorProps> = ({
 
   // Debounced auto-save when enabled
   useEffect(() => {
-    if (!autoSave || autoSaveMode !== 'debounce' || !isDirty) return;
+    if (!autoSave || autoSaveMode !== 'debounce' || !isDirty || filePath.startsWith('untitled-')) return;
     const timer = window.setTimeout(() => {
-      if (isDirtyRef.current) {
+      if (isDirtyRef.current && !filePathRef.current.startsWith('untitled-')) {
         onSaveRef.current(latestCodeRef.current);
       }
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [code, isDirty, autoSave, autoSaveMode]);
+  }, [code, isDirty, autoSave, autoSaveMode, filePath]);
 
   // Save on unmount if dirty & auto-save is enabled
   useEffect(() => {
     return () => {
-      if (autoSaveRef.current && isDirtyRef.current) {
+      if (autoSaveRef.current && isDirtyRef.current && !filePathRef.current.startsWith('untitled-')) {
         onSaveRef.current(latestCodeRef.current);
       }
     };
   }, []);
+
+  // Save on window blur when autoSaveMode === 'blur'
+  useEffect(() => {
+    const handleWindowBlur = () => {
+      if (
+        autoSaveRef.current &&
+        autoSaveMode === 'blur' &&
+        isDirtyRef.current &&
+        !filePathRef.current.startsWith('untitled-')
+      ) {
+        onSaveRef.current(latestCodeRef.current);
+      }
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    return () => window.removeEventListener('blur', handleWindowBlur);
+  }, [autoSaveMode]);
 
   const fitToView = useCallback((w?: number, h?: number) => {
     const container = canvasRef.current;
@@ -503,7 +521,7 @@ export const MermaidEditor: React.FC<MermaidEditorProps> = ({
               onChange={handleCodeChange}
               onSave={() => onSave(latestCodeRef.current)}
               onBlur={() => {
-                if (autoSave && isDirtyRef.current) {
+                if (autoSave && autoSaveMode === 'blur' && isDirtyRef.current && !filePathRef.current.startsWith('untitled-')) {
                   onSaveRef.current(latestCodeRef.current);
                 }
               }}

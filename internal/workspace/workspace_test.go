@@ -3,6 +3,7 @@ package workspace
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -271,5 +272,31 @@ func TestRenameDiagramLinksAndSkipExcalidrawMd(t *testing.T) {
 	wantNote := "![Flow](../diagrams/flow.mmd)\n![Sketch](../sketch.excalidraw.md)\n"
 	if gotNote != wantNote {
 		t.Fatalf("docs/note.md mismatch:\ngot:  %q\nwant: %q", gotNote, wantNote)
+	}
+}
+
+func TestDeleteItemGuardsWorkspaceRootAndSaveImageIsUnique(t *testing.T) {
+	ws, err := New(t.TempDir())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	if err := ws.DeleteItem(""); err == nil {
+		t.Fatalf("expected DeleteItem(\"\") to reject workspace root")
+	}
+	if err := ws.DeleteItem("."); err == nil {
+		t.Fatalf("expected DeleteItem(\".\") to reject workspace root")
+	}
+
+	p1, err := ws.SaveImage("shot.png", strings.NewReader("img1"))
+	if err != nil {
+		t.Fatalf("SaveImage 1: %v", err)
+	}
+	p2, err := ws.SaveImage("shot.png", strings.NewReader("img2"))
+	if err != nil {
+		t.Fatalf("SaveImage 2: %v", err)
+	}
+	if p1 == p2 {
+		t.Fatalf("expected unique filenames for rapid SaveImage calls, both got %q", p1)
 	}
 }

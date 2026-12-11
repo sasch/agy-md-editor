@@ -25,7 +25,7 @@ export const GlobalSearchPanel: React.FC<GlobalSearchPanelProps> = ({
     setHasSearched(true);
     try {
       const data = await searchWorkspace(query);
-      setResults(data);
+      setResults(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error(err);
       setResults([]);

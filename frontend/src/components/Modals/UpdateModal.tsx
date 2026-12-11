@@ -55,6 +55,19 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     return () => unsub();
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isDownloading) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isOpen, isDownloading, onClose]);
+
   if (!isOpen) return null;
 
   const handleInstall = async () => {
@@ -75,8 +88,16 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const activeError = installError || error;
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-      <div className="bg-zinc-900 border border-zinc-700 w-full max-w-lg rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+    <div
+      onClick={() => {
+        if (!isDownloading) onClose();
+      }}
+      className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-zinc-900 border border-zinc-700 w-full max-w-lg rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-800 bg-zinc-950/60">
           <div className="flex items-center gap-2 text-zinc-100 font-semibold text-sm">
@@ -105,7 +126,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 space-y-2">
               <div className="flex items-center gap-2 text-red-400 font-medium">
                 <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>Update Check Failed</span>
+                <span>{installError ? 'Update Install Failed' : 'Update Check Failed'}</span>
               </div>
               <p className="text-zinc-300 leading-relaxed break-words">{activeError}</p>
             </div>

@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@excalidraw/excalidraw/index.css';
 import App from './App';
+import { ErrorBoundary } from './components/Common/ErrorBoundary';
 import './index.css';
 import './styles/print.css';
 
@@ -11,6 +12,8 @@ import './styles/print.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>
 );

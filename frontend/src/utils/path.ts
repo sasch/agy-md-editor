@@ -1,9 +1,35 @@
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+export function encodeMarkdownPath(p: string): string {
+  return p
+    .split('/')
+    .map((seg) => {
+      if (seg === '' || seg === '.' || seg === '..') return seg;
+      return encodeURIComponent(seg)
+        .replace(/%28/gi, '(')
+        .replace(/%29/gi, ')')
+        .replace(/%27/gi, "'")
+        .replace(/%21/gi, '!')
+        .replace(/%2C/gi, ',')
+        .replace(/%2B/gi, '+')
+        .replace(/%3D/gi, '=')
+        .replace(/%40/gi, '@');
+    })
+    .join('/');
+}
+
 export function resolveRelativePath(currentFilePath: string, targetPath: string): string {
   if (targetPath.startsWith('http://') || targetPath.startsWith('https://') || targetPath.startsWith('mailto:')) {
     return targetPath;
   }
 
-  const decoded = decodeURIComponent(targetPath);
+  const decoded = safeDecodeURIComponent(targetPath);
 
   // If target has no ../ and starts from root
   if (decoded.startsWith('/')) {
@@ -50,6 +76,6 @@ export function computeRelativeLink(fromFilePath: string, toFilePath: string): s
     rel.push(toParts[i]);
   }
 
-  // URL encode spaces and special characters for standard markdown compliance
-  return encodeURI(rel.join('/'));
+  // Encode each path segment (including #, ?, %, spaces) matching Go links.go
+  return encodeMarkdownPath(rel.join('/'));
 }

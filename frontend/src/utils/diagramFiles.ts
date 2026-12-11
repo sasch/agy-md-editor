@@ -127,8 +127,8 @@ export function resolveDiagramEmbedTarget(
     byLower.set(p.toLowerCase(), p);
   }
 
-  // 1. Try resolving relative to current file
-  const relCandidate = resolveRelativePath(currentFilePath, decoded).replace(/^\/+/, '');
+  // 1. Try resolving relative to current file (pass raw `cleaned` so resolveRelativePath decodes once)
+  const relCandidate = resolveRelativePath(currentFilePath, cleaned).replace(/^\/+/, '');
   const relHit = byLower.get(relCandidate.toLowerCase());
   if (relHit) return relHit;
 

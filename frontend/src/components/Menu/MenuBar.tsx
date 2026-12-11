@@ -21,11 +21,15 @@ import {
   Pin,
   RotateCcw,
   Trash2,
+  FilePlus,
+  X,
 } from 'lucide-react';
 import { RecentFileEntry } from '../../utils/recentFiles';
 import { isExcalidrawFile, isMermaidFile } from '../../utils/diagramFiles';
 
 interface MenuBarProps {
+  onNewFile?: () => void;
+  onCloseTab?: () => void;
   onOpenFile: () => void;
   onQuickOpen: () => void;
   onNewMermaidDiagram?: () => void;
@@ -53,6 +57,8 @@ interface MenuBarProps {
 }
 
 export const MenuBar: React.FC<MenuBarProps> = ({
+  onNewFile,
+  onCloseTab,
   onOpenFile,
   onQuickOpen,
   onNewMermaidDiagram,
@@ -125,6 +131,19 @@ export const MenuBar: React.FC<MenuBarProps> = ({
 
         {openMenu === 'file' && (
           <div className="absolute left-0 top-full mt-1 w-72 bg-zinc-900 border border-zinc-700/80 rounded-md shadow-2xl py-1 z-50 animate-in fade-in zoom-in-95 duration-100">
+            {onNewFile && (
+              <button
+                onClick={() => handleAction(onNewFile)}
+                className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+              >
+                <span className="flex items-center gap-2">
+                  <FilePlus className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>New File</span>
+                </span>
+                <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+N</kbd>
+              </button>
+            )}
+
             <button
               onClick={() => handleAction(onOpenFile)}
               className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
@@ -357,6 +376,22 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   </span>
                   <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Alt+C</kbd>
                 </button>
+
+                {onCloseTab && (
+                  <>
+                    <div className="my-1 border-t border-zinc-800" />
+                    <button
+                      onClick={() => handleAction(onCloseTab)}
+                      className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                    >
+                      <span className="flex items-center gap-2">
+                        <X className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>Close Tab</span>
+                      </span>
+                      <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+W</kbd>
+                    </button>
+                  </>
+                )}
               </>
             )}
 

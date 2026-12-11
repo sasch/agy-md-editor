@@ -209,21 +209,69 @@ export function preprocessBlankLines(markdown: string): string {
 }
 
 /**
+ * Applies a line-level transform only to lines outside fenced code blocks (` ``` ` / `~~~`).
+ */
+export function mapOutsideCodeFences(
+  markdown: string,
+  transformLine: (line: string) => string
+): string {
+  const lines = markdown.split('\n');
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+
+  return lines
+    .map((line) => {
+      if (inFence) {
+        const closeRe = new RegExp(`^ {0,3}${fenceChar === '`' ? '`' : '~'}{${fenceLen},}[ \\t]*$`);
+        if (closeRe.test(line)) {
+          inFence = false;
+          fenceChar = '';
+          fenceLen = 0;
+        }
+        return line;
+      }
+
+      const fenceOpen = line.match(FENCE_OPEN_RE);
+      if (fenceOpen) {
+        const marker = fenceOpen[1];
+        const info = fenceOpen[2] || '';
+        if (marker[0] !== '`' || !info.includes('`')) {
+          inFence = true;
+          fenceChar = marker[0];
+          fenceLen = marker.length;
+          return line;
+        }
+      }
+
+      return transformLine(line);
+    })
+    .join('\n');
+}
+
+/**
+ * Escapes date lines and heals escaped checkboxes outside fenced code blocks.
+ */
+export function escapeDateLinesOutsideFences(markdown: string): string {
+  return mapOutsideCodeFences(markdown, (line) => {
+    let out = line.replace(/^(\s*[-*+]\s+)\\\[([ xX])\\\](.*)$/, '$1[$2]$3');
+    out = out.replace(LEADING_ZERO_DATE_LINE, '$1$2\\.$3');
+    out = out.replace(MONTH_NAME_DATE_LINE, '$1$2\\.$3');
+    return out;
+  });
+}
+
+/**
  * Prepares raw Markdown before feeding it into TipTap:
- * 1. Heals previously escaped empty checkboxes (`- \[ \]` -> `- [ ] `).
+ * 1. Heals previously escaped empty checkboxes (`- \[ \]` -> `- [ ] `) outside fenced code blocks.
  * 2. Temporarily escapes date lines (`02. Dez 2026`, `- 02. Dez 2026`, `- [ ] 15. Januar 2026`)
- *    so markdown-it does not parse them as CommonMark ordered lists.
+ *    outside fenced code blocks so markdown-it does not parse them as CommonMark ordered lists.
  * 3. Preserves extra blank lines as `<p></p>` nodes so TipTap displays and keeps them.
  * 4. Preserves diagram embeds and HTML comments (`<!-- ... -->`) as lossless nodes.
  */
 export function preprocessMarkdown(markdown: string): string {
   let out = markdown.replace(/\r\n/g, '\n');
-  out = out.replace(
-    /^(\s*[-*+]\s+)\\\[([ xX])\\\](.*)$/gm,
-    '$1[$2]$3'
-  );
-  out = out.replace(LEADING_ZERO_DATE_LINE, '$1$2\\.$3');
-  out = out.replace(MONTH_NAME_DATE_LINE, '$1$2\\.$3');
+  out = escapeDateLinesOutsideFences(out);
   out = preprocessBlankLines(out);
   out = preprocessDiagramEmbeds(out);
   return preprocessHtmlComments(out);
@@ -232,24 +280,18 @@ export function preprocessMarkdown(markdown: string): string {
 /**
  * Cleans serialized Markdown output from TipTap so the file on disk stays
  * minimal, idiomatic, and free of editor artifacts while preserving user blank lines:
- * 1. Unescapes empty checkboxes (`- \[ \]` -> `- [ ]`).
- * 2. Unescapes date lines (`02\. Dez 2026`, `- 02\. Dez 2026` -> `02. Dez 2026`, `- 02. Dez 2026`).
- * 3. Unescapes any accidentally escaped HTML comments (`\<!--` -> `<!--`).
+ * 1. Unescapes empty checkboxes (`- \[ \]` -> `- [ ]`) outside fenced code blocks.
+ * 2. Unescapes date lines (`02\. Dez 2026` -> `02. Dez 2026`) outside fenced code blocks.
+ * 3. Unescapes any accidentally escaped HTML comments (`\<!--` -> `<!--`) outside fenced code blocks.
  */
 export function cleanMarkdownOutput(markdown: string): string {
-  let out = markdown;
-
-  // 1. Unescape empty checkboxes that markdown-it/prosemirror escaped as \[ \]
-  out = out.replace(/^(\s*[-*+]\s+)\\\[([ xX])\\\](.*)$/gm, '$1[$2]$3');
-
-  // 2. Unescape date lines so files on disk stay clean without backslashes
-  out = out.replace(ESCAPED_LEADING_ZERO_DATE_LINE, '$1$2.$3');
-  out = out.replace(ESCAPED_MONTH_NAME_DATE_LINE, '$1$2.$3');
-
-  // 3. Ensure HTML comments are never backslash-escaped on disk
-  out = out.replace(/\\<!--([\s\S]*?)--\\?>/g, '<!--$1-->');
-
-  return out;
+  return mapOutsideCodeFences(markdown, (line) => {
+    let out = line.replace(/^(\s*[-*+]\s+)\\\[([ xX])\\\](.*)$/, '$1[$2]$3');
+    out = out.replace(ESCAPED_LEADING_ZERO_DATE_LINE, '$1$2.$3');
+    out = out.replace(ESCAPED_MONTH_NAME_DATE_LINE, '$1$2.$3');
+    out = out.replace(/\\<!--([\s\S]*?)--\\?>/g, '<!--$1-->');
+    return out;
+  });
 }
 
 export interface FileFormatInfo {

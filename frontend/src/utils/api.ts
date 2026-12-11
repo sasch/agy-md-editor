@@ -7,22 +7,18 @@ import {
   GitStatus,
   MoveResult,
   SearchResult,
-  ServerInfo,
+  WorkspaceInfo,
 } from '../types/workspace';
 
-export async function fetchServerInfo(): Promise<ServerInfo> {
+export async function fetchWorkspaceInfo(): Promise<WorkspaceInfo> {
   try {
     const info = await App.GetWorkspaceInfo();
     return {
       workspace: info.root || 'Workspace',
-      port: 0,
-      token: '',
     };
-  } catch (err) {
+  } catch {
     return {
       workspace: 'Workspace',
-      port: 0,
-      token: '',
     };
   }
 }
@@ -87,13 +83,6 @@ export async function quitApp(): Promise<void> {
   return App.QuitApp();
 }
 
-export function onMenuAction(action: string, callback: () => void): () => void {
-  runtime.EventsOn(`menu:${action}`, callback);
-  return () => {
-    runtime.EventsOff(`menu:${action}`);
-  };
-}
-
 export async function selectWorkspaceDialog(): Promise<string> {
   return App.SelectWorkspaceDialog();
 }
@@ -105,12 +94,13 @@ export async function switchWorkspace(path: string): Promise<string> {
 }
 
 export async function fetchRecentWorkspaces(): Promise<string[]> {
-  return App.GetRecentWorkspaces();
+  const res = await App.GetRecentWorkspaces();
+  return Array.isArray(res) ? res : [];
 }
 
 export async function searchFiles(query: string): Promise<SearchResult[]> {
   const res = await App.Search(query);
-  return res as unknown as SearchResult[];
+  return Array.isArray(res) ? (res as unknown as SearchResult[]) : [];
 }
 
 export const searchWorkspace = searchFiles;
@@ -130,15 +120,6 @@ export async function uploadImage(file: File): Promise<string> {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
-}
-
-export async function executeAgent(req: {
-  prompt: string;
-  filePath?: string;
-  selection?: string;
-  target?: string;
-}): Promise<string> {
-  return App.ExecuteAgent(req.prompt, req.filePath || '', req.selection || '', req.target || 'claude');
 }
 
 export async function fetchGitStatus(): Promise<GitStatus> {
@@ -182,16 +163,16 @@ export async function openWithDefaultApp(path: string): Promise<void> {
 
 // Real-time filesystem events emitted from Go watcher
 export function onFileChanged(callback: (path: string) => void): () => void {
-  runtime.EventsOn('file_changed', (path: string) => callback(path));
+  const unsub = runtime.EventsOn('file_changed', (path: string) => callback(path));
   return () => {
-    runtime.EventsOff('file_changed');
+    if (typeof unsub === 'function') unsub();
   };
 }
 
 export function onTreeChanged(callback: () => void): () => void {
-  runtime.EventsOn('tree_changed', () => callback());
+  const unsub = runtime.EventsOn('tree_changed', () => callback());
   return () => {
-    runtime.EventsOff('tree_changed');
+    if (typeof unsub === 'function') unsub();
   };
 }
 
@@ -222,8 +203,8 @@ export async function installUpdate(downloadUrl: string): Promise<void> {
 }
 
 export function onUpdateProgress(callback: (progress: UpdateProgress) => void): () => void {
-  runtime.EventsOn('update_progress', (progress: UpdateProgress) => callback(progress));
+  const unsub = runtime.EventsOn('update_progress', (progress: UpdateProgress) => callback(progress));
   return () => {
-    runtime.EventsOff('update_progress');
+    if (typeof unsub === 'function') unsub();
   };
 }

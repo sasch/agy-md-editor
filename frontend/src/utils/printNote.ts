@@ -21,7 +21,7 @@ import {
 import { renderMermaidSvg } from './mermaidRenderer';
 import { renderExcalidrawContentToSvg } from './excalidrawFormat';
 import { preprocessDiagramEmbeds } from '../components/Editor/DiagramEmbedExtension';
-import { preprocessBlankLines } from './markdownClean';
+import { escapeDateLinesOutsideFences, preprocessBlankLines } from './markdownClean';
 
 export type PrintTheme = 'light' | 'dark';
 export type PrintPaperSize = 'A4' | 'Letter';
@@ -245,28 +245,18 @@ export function loadFoldedHeadingKeys(filePath: string): Set<string> {
   return new Set();
 }
 
-const LINE_PREFIX = String.raw`^(\s*(?:(?:[-*+]\s+(?:\[[ xX]\]\s+)?|>\s+)*))`;
-const MONTH_NAMES = String.raw`(?:Jan(?:uar|uary)?|Feb(?:ruar|ruary)?|Mär(?:z)?|Maerz|Mar(?:ch)?|Apr(?:il)?|Mai|May|Jun(?:i|e)?|Jul(?:i|y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Okt(?:ober)?|Oct(?:ober)?|Nov(?:ember)?|Dez(?:ember)?|Dec(?:ember)?)`;
-const LEADING_ZERO_DATE_LINE = new RegExp(`${LINE_PREFIX}(0[1-9])\\.(\\s+)`, 'gm');
-const MONTH_NAME_DATE_LINE = new RegExp(
-  `${LINE_PREFIX}((?:0?[1-9]|[12]\\d|3[01]))\\.(\\s+${MONTH_NAMES}\\b)`,
-  'gim'
-);
-
 const COMMENT_REGEX = /(?:\\?<!--|\\?&lt;!--)([\s\S]*?)(?:--\\?>|--\\?&gt;)/g;
 const PAGEBREAK_INNER_REGEX = /^\s*page[\s-]?break\s*$/i;
 
 /**
  * Prepares Markdown body for clean print rendering:
- * - Heals escaped task checkboxes and prevents date lines from becoming ordered lists.
+ * - Heals escaped task checkboxes and prevents date lines from becoming ordered lists (outside fences).
  * - Converts `<!-- pagebreak -->` (outside code fences/inline code) into a page-break block.
  * - Strips all other HTML comments (including `<!-- gtid:... -->` metadata) completely.
  */
 function preprocessMarkdownForPrint(markdown: string): string {
   let out = markdown.replace(/\r\n/g, '\n');
-  out = out.replace(/^(\s*[-*+]\s+)\\\[([ xX])\\\](.*)$/gm, '$1[$2]$3');
-  out = out.replace(LEADING_ZERO_DATE_LINE, '$1$2\\.$3');
-  out = out.replace(MONTH_NAME_DATE_LINE, '$1$2\\.$3');
+  out = escapeDateLinesOutsideFences(out);
   out = preprocessBlankLines(out);
 
   const lines = out.split('\n');

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { GitHistory, GitStatus } from '../../types/workspace';
 import {
   gitCommit,
@@ -83,6 +83,7 @@ export const GitSidebar: React.FC<GitSidebarProps> = ({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyLoadingMore, setHistoryLoadingMore] = useState(false);
   const [historyError, setHistoryError] = useState('');
+  const pendingLoadMoreRef = useRef(false);
 
   const loadHistory = useCallback(
     async (limit: number, isMore = false) => {
@@ -108,7 +109,9 @@ export const GitSidebar: React.FC<GitSidebarProps> = ({
 
   useEffect(() => {
     if (status?.isRepo && activeTab === 'graph') {
-      loadHistory(historyLimit, false);
+      const isMore = pendingLoadMoreRef.current;
+      pendingLoadMoreRef.current = false;
+      loadHistory(historyLimit, isMore);
     }
   }, [status?.isRepo, status?.branch, status?.ahead, status?.behind, activeTab, historyLimit, loadHistory]);
 
@@ -211,9 +214,8 @@ export const GitSidebar: React.FC<GitSidebarProps> = ({
   };
 
   const handleLoadMoreHistory = () => {
-    const nextLimit = historyLimit + 50;
-    setHistoryLimit(nextLimit);
-    loadHistory(nextLimit, true);
+    pendingLoadMoreRef.current = true;
+    setHistoryLimit((prev) => prev + 50);
   };
 
   // Non-repo workspace: Clone a GitHub URL into the open folder (or subfolder fallback)

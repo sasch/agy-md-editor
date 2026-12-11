@@ -466,13 +466,6 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
           closedText: '▸',
         }),
         keymap.of([
-          {
-            key: 'Mod-s',
-            run: () => {
-              onSaveRef.current();
-              return true;
-            },
-          },
           ...foldKeymap,
           ...defaultKeymap,
           ...historyKeymap,

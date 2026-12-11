@@ -83,23 +83,41 @@ func (a *App) startup(ctx context.Context) {
 	ws, err := workspace.New(workspacePath)
 	if err != nil {
 		log.Printf("Error initializing workspace at %s: %v", workspacePath, err)
-		ws, _ = workspace.New(".")
+		ws, err = workspace.New(".")
+		if err != nil {
+			log.Printf("Fatal: could not initialize fallback workspace: %v", err)
+			return
+		}
 	}
+
+	a.mu.Lock()
 	a.ws = ws
 	a.gm = git.New(ws)
-
-	// Persist last opened workspace
 	if a.appConfig != nil {
 		_ = a.appConfig.SetLastWorkspace(ws.Root)
 	}
+	a.mu.Unlock()
 
 	// Start filesystem watcher
 	wt, err := watcher.New(ws)
 	if err != nil {
 		log.Printf("Warning: failed to start filesystem watcher: %v", err)
 	} else {
+		a.mu.Lock()
 		a.wt = wt
+		a.mu.Unlock()
 		go a.watchEvents(wt)
+	}
+}
+
+// shutdown cleanly releases background resources when the app exits.
+func (a *App) shutdown(_ context.Context) {
+	a.mu.Lock()
+	wt := a.wt
+	a.wt = nil
+	a.mu.Unlock()
+	if wt != nil {
+		_ = wt.Close()
 	}
 }
 
@@ -123,6 +141,9 @@ func (a *App) watchEvents(wt *watcher.Watcher) {
 func (a *App) GetWorkspaceInfo() map[string]string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if a.ws == nil {
+		return map[string]string{"root": "", "name": "Workspace"}
+	}
 	return map[string]string{
 		"root": a.ws.Root,
 		"name": filepath.Base(a.ws.Root),
@@ -204,9 +225,13 @@ func (a *App) SelectWorkspaceDialog() (string, error) {
 // SwitchWorkspace switches the active workspace and re-initializes watcher & git
 func (a *App) SwitchWorkspace(targetPath string) (*workspace.FileNode, error) {
 	cleanPath := strings.TrimSpace(targetPath)
-	if strings.HasPrefix(cleanPath, "~/") {
+	if cleanPath == "~" || strings.HasPrefix(cleanPath, "~/") || strings.HasPrefix(cleanPath, `~\`) {
 		if home, err := os.UserHomeDir(); err == nil {
-			cleanPath = filepath.Join(home, cleanPath[2:])
+			if cleanPath == "~" {
+				cleanPath = home
+			} else {
+				cleanPath = filepath.Join(home, cleanPath[2:])
+			}
 		}
 	}
 
@@ -233,22 +258,27 @@ func (a *App) SwitchWorkspace(targetPath string) (*workspace.FileNode, error) {
 	newGit := git.New(newWs)
 
 	a.mu.Lock()
-	if a.wt != nil {
-		_ = a.wt.Close()
-	}
+	oldWatcher := a.wt
 	a.ws = newWs
 	a.wt = newWatcher
 	a.gm = newGit
 	if a.appConfig != nil {
 		_ = a.appConfig.SetLastWorkspace(absPath)
 	}
+	ctx := a.ctx
 	a.mu.Unlock()
+
+	if oldWatcher != nil {
+		_ = oldWatcher.Close()
+	}
 
 	if newWatcher != nil {
 		go a.watchEvents(newWatcher)
 	}
 
-	wailsRuntime.EventsEmit(a.ctx, "tree_changed")
+	if ctx != nil {
+		wailsRuntime.EventsEmit(ctx, "tree_changed")
+	}
 
 	return newWs.BuildTree()
 }
@@ -257,8 +287,10 @@ func (a *App) SwitchWorkspace(targetPath string) (*workspace.FileNode, error) {
 func (a *App) GetRecentWorkspaces() []string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if a.appConfig != nil {
-		return a.appConfig.RecentWorkspaces
+	if a.appConfig != nil && len(a.appConfig.RecentWorkspaces) > 0 {
+		out := make([]string, len(a.appConfig.RecentWorkspaces))
+		copy(out, a.appConfig.RecentWorkspaces)
+		return out
 	}
 	return []string{}
 }
@@ -426,38 +458,17 @@ func (a *App) AssetHandler() http.Handler {
 	})
 }
 
-// ExecuteAgent invokes local AI agent CLI or simulation
-func (a *App) ExecuteAgent(prompt, filePath, selection, target string) (string, error) {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-
-	fullPrompt := prompt
-	if selection != "" {
-		fullPrompt = fmt.Sprintf("Context from %s:\n```\n%s\n```\n\nTask: %s", filePath, selection, prompt)
-	}
-
-	if claudePath, err := exec.LookPath("claude"); err == nil && target == "claude" {
-		cmd := exec.Command(claudePath, "-p", fullPrompt)
-		cmd.Dir = a.ws.Root
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			return fmt.Sprintf("Claude CLI returned error: %v\n%s", err, string(out)), nil
-		}
-		return string(out), nil
-	}
-
-	return fmt.Sprintf("Simulated AI response for note '%s':\n\nPrompt: %s\n\n(Tip: When 'claude' CLI is installed in PATH, this drawer directly streams live Claude CLI completions into your note!)", filePath, prompt), nil
-}
-
 // OpenFileDialog prompts the user to select an existing file
 func (a *App) OpenFileDialog(title string) (string, error) {
 	if a.ctx == nil {
 		return "", fmt.Errorf("app context not initialized")
 	}
+	a.mu.RLock()
 	defaultDir := ""
 	if a.ws != nil {
 		defaultDir = a.ws.Root
 	}
+	a.mu.RUnlock()
 	if title == "" {
 		title = "Open File"
 	}
@@ -494,10 +505,12 @@ func (a *App) SaveFileDialog(title, defaultFilename string) (string, error) {
 	if a.ctx == nil {
 		return "", fmt.Errorf("app context not initialized")
 	}
+	a.mu.RLock()
 	defaultDir := ""
 	if a.ws != nil {
 		defaultDir = a.ws.Root
 	}
+	a.mu.RUnlock()
 	if title == "" {
 		title = "Save File As"
 	}
@@ -655,7 +668,13 @@ func (a *App) OpenWithDefaultApp(relPath string) error {
 		cmd = exec.Command("xdg-open", absPath)
 	}
 
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() {
+		_ = cmd.Wait()
+	}()
+	return nil
 }
 
 // QuitApp closes the desktop application

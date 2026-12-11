@@ -32,8 +32,8 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **📋 Instant Clipboard Copying**:
   - One-click copy options available via Tab context menu, File Tree context menu / hover actions, Menu Bar, and global keyboard shortcuts:
     - **Copy File Name** (<kbd>Ctrl+Alt+N</kbd>)
-    - **Copy Relative Path** (<kbd>Ctrl+Alt+C</kbd>)
-    - **Copy Full Path** (<kbd>Ctrl+Alt+Shift+C</kbd>)
+    - **Copy Full Path** (<kbd>Ctrl+Alt+C</kbd>)
+    - **Copy Relative Path** (<kbd>Ctrl+Alt+Shift+C</kbd>)
 - **🎨 Modern Dual Editor (WYSIWYG & Raw Source)**:
   - **TipTap WYSIWYG Mode**: Visual formatting with Obsidian/One Dark color hierarchy, lossless blank-line preservation (keeps plain `\n` spacing between blocks, around lists/tasks, after frontmatter, and in Print Preview), collapsible headlines/chapters (remembered per file across restarts), date-safe ordered list handling (`01. Dez 2026` stays plain text), right-click context menu for links & text (Open Link, Copy Link URL/Text, Cut/Copy/Paste, Spellcheck), live GitHub Flavored Markdown (GFM) tables, nested interactive task lists (`- [x]`), Smart Typography (`-->` → `→`, `=>` → `⇒`, dashes, math & symbols), and lossless HTML comment styling (`<!-- gtid:... -->` as subtle badges).
   - **CodeMirror 6 Source Mode**: Clean syntax-highlighted raw markdown editor with native fold gutter, `@` linking, and `Ctrl+V` image paste.
@@ -129,7 +129,7 @@ Pre-compiled standalone binaries for **Linux** (x86_64) and **Windows** (x86_64)
 ## 🛠️ Building from Source
 
 ### Prerequisites
-- **Go** >= 1.22
+- **Go** >= 1.26
 - **Node.js** >= 20 & npm
 - **Wails CLI v2**:
   ```bash

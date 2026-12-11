@@ -26,17 +26,20 @@ func getConfigPath() (string, error) {
 func LoadConfig() (*AppConfig, error) {
 	cfgPath, err := getConfigPath()
 	if err != nil {
-		return &AppConfig{}, err
+		return &AppConfig{RecentWorkspaces: []string{}}, err
 	}
 
 	data, err := os.ReadFile(cfgPath)
 	if err != nil {
-		return &AppConfig{}, nil
+		return &AppConfig{RecentWorkspaces: []string{}}, nil
 	}
 
 	var cfg AppConfig
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return &AppConfig{}, nil
+		return &AppConfig{RecentWorkspaces: []string{}}, nil
+	}
+	if cfg.RecentWorkspaces == nil {
+		cfg.RecentWorkspaces = []string{}
 	}
 
 	return &cfg, nil

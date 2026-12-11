@@ -107,6 +107,8 @@ export const ExcalidrawEditor: React.FC<ExcalidrawEditorProps> = ({
   onSaveRef.current = onSave;
   const onContentChangeRef = useRef(onContentChange);
   onContentChangeRef.current = onContentChange;
+  const filePathRef = useRef(filePath);
+  filePathRef.current = filePath;
 
   // Keep latest scene snapshot for exports even if user hasn't edited yet
   const sceneSnapshotRef = useRef<{
@@ -160,19 +162,19 @@ export const ExcalidrawEditor: React.FC<ExcalidrawEditorProps> = ({
   // Debounced auto-save when enabled
   const [changeTick, setChangeTick] = useState(0);
   useEffect(() => {
-    if (!autoSave || autoSaveMode !== 'debounce' || !isDirty) return;
+    if (!autoSave || autoSaveMode !== 'debounce' || !isDirty || filePath.startsWith('untitled-')) return;
     const timer = window.setTimeout(() => {
-      if (isDirtyRef.current) {
+      if (isDirtyRef.current && !filePathRef.current.startsWith('untitled-')) {
         onSaveRef.current(lastSerializedRef.current);
       }
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [changeTick, isDirty, autoSave, autoSaveMode]);
+  }, [changeTick, isDirty, autoSave, autoSaveMode, filePath]);
 
   // Save on unmount (tab switch/close) if dirty & auto-save is enabled
   useEffect(() => {
     return () => {
-      if (autoSaveRef.current && isDirtyRef.current) {
+      if (autoSaveRef.current && isDirtyRef.current && !filePathRef.current.startsWith('untitled-')) {
         onSaveRef.current(lastSerializedRef.current);
       }
     };
@@ -181,7 +183,12 @@ export const ExcalidrawEditor: React.FC<ExcalidrawEditorProps> = ({
   // Save on window blur when autoSaveMode === 'blur'
   useEffect(() => {
     const handleWindowBlur = () => {
-      if (autoSaveRef.current && autoSaveMode === 'blur' && isDirtyRef.current) {
+      if (
+        autoSaveRef.current &&
+        autoSaveMode === 'blur' &&
+        isDirtyRef.current &&
+        !filePathRef.current.startsWith('untitled-')
+      ) {
         onSaveRef.current(lastSerializedRef.current);
       }
     };

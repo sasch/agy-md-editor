@@ -28,6 +28,7 @@ func main() {
 		},
 		BackgroundColour: &options.RGBA{R: 24, G: 24, B: 27, A: 1}, // dark zinc theme
 		OnStartup:        app.startup,
+		OnShutdown:       app.shutdown,
 		Menu:             nil, // Custom dark in-app menu bar used across Linux & Windows
 		Bind: []interface{}{
 			app,
