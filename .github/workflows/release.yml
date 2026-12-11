@@ -15,17 +15,17 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
@@ -44,14 +44,18 @@ jobs:
           cd frontend
           npm ci || npm install
 
-      - name: Run Tests
+      - name: Run Frontend Tests
         run: |
-          go test -race ./...
-          cd frontend && npm test
+          cd frontend
+          npm test
 
       - name: Build Linux Binary
         run: |
           wails build -tags webkit2_41
+
+      - name: Run Go Tests
+        run: |
+          go test -race ./...
 
       - name: Build Windows Binary
         run: |
