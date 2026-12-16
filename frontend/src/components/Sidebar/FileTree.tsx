@@ -64,6 +64,7 @@ interface FileTreeProps {
   onCopyRelativePath: (path: string) => void;
   onCopyFullPath: (path: string) => void;
   onOpenExternal?: (path: string) => void;
+  onSetupWorkspace?: () => void;
 }
 
 interface CreatingState {
@@ -550,6 +551,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
   onCopyRelativePath,
   onCopyFullPath,
   onOpenExternal,
+  onSetupWorkspace,
 }) => {
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -1085,6 +1087,36 @@ export const FileTree: React.FC<FileTreeProps> = ({
     () => recentFiles.some((entry) => !entry.pinned),
     [recentFiles]
   );
+
+  if (!workspaceRoot) {
+    return (
+      <div className="flex flex-col h-full bg-workspace-bg border-r border-workspace-border select-none">
+        <div className="flex items-center justify-between px-3 py-2 border-b border-workspace-border shrink-0">
+          <span className="text-xs font-semibold tracking-wider uppercase text-workspace-muted">
+            Explorer
+          </span>
+        </div>
+        <div className="flex-1 flex flex-col items-center justify-center text-center p-5 gap-3">
+          <FolderOpen className="w-8 h-8 text-zinc-600 stroke-[1.4]" />
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-zinc-300">No Workspace Open</div>
+            <p className="text-[11px] text-zinc-500 leading-relaxed">
+              Choose an existing notes folder, create a new one, or clone a Git repository.
+            </p>
+          </div>
+          {onSetupWorkspace && (
+            <button
+              type="button"
+              onClick={onSetupWorkspace}
+              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors cursor-pointer"
+            >
+              Set Up Workspace
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

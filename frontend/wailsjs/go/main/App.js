@@ -10,12 +10,20 @@ export function CheckForUpdate() {
   return window['go']['main']['App']['CheckForUpdate']();
 }
 
+export function CloneWorkspaceRepo(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CloneWorkspaceRepo'](arg1, arg2, arg3);
+}
+
 export function CopyPNGToClipboard(arg1) {
   return window['go']['main']['App']['CopyPNGToClipboard'](arg1);
 }
 
 export function CreateItem(arg1, arg2) {
   return window['go']['main']['App']['CreateItem'](arg1, arg2);
+}
+
+export function CreateWorkspaceFolder(arg1, arg2, arg3) {
+  return window['go']['main']['App']['CreateWorkspaceFolder'](arg1, arg2, arg3);
 }
 
 export function DeleteItem(arg1) {
@@ -36,6 +44,10 @@ export function GetGitStatus() {
 
 export function GetRecentWorkspaces() {
   return window['go']['main']['App']['GetRecentWorkspaces']();
+}
+
+export function GetStartupState() {
+  return window['go']['main']['App']['GetStartupState']();
 }
 
 export function GetTree() {
@@ -112,6 +124,10 @@ export function SaveFileDialog(arg1, arg2) {
 
 export function Search(arg1) {
   return window['go']['main']['App']['Search'](arg1);
+}
+
+export function SelectDirectoryDialog(arg1, arg2) {
+  return window['go']['main']['App']['SelectDirectoryDialog'](arg1, arg2);
 }
 
 export function SelectWorkspaceDialog() {

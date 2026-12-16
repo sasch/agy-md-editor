@@ -6,9 +6,20 @@ import (
 	"path/filepath"
 )
 
+// WindowState stores the last known desktop window size, position, and maximized state.
+type WindowState struct {
+	Width     int  `json:"width"`
+	Height    int  `json:"height"`
+	X         int  `json:"x"`
+	Y         int  `json:"y"`
+	HasPos    bool `json:"has_pos,omitempty"`
+	Maximised bool `json:"maximised,omitempty"`
+}
+
 type AppConfig struct {
-	LastWorkspace    string   `json:"last_workspace"`
-	RecentWorkspaces []string `json:"recent_workspaces"`
+	LastWorkspace    string       `json:"last_workspace"`
+	RecentWorkspaces []string     `json:"recent_workspaces"`
+	Window           *WindowState `json:"window,omitempty"`
 }
 
 func getConfigPath() (string, error) {
@@ -80,5 +91,12 @@ func (c *AppConfig) SetLastWorkspace(path string) error {
 	}
 	c.RecentWorkspaces = updated
 
+	return c.Save()
+}
+
+// SetWindowState updates and persists the window geometry in config.json.
+func (c *AppConfig) SetWindowState(state WindowState) error {
+	copyState := state
+	c.Window = &copyState
 	return c.Save()
 }

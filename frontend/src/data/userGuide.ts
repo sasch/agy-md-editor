@@ -1,0 +1,369 @@
+export type GuideSectionId =
+  | 'getting-started'
+  | 'writing-markdown'
+  | 'links-images-outline'
+  | 'diagrams'
+  | 'explorer-search'
+  | 'git-sync'
+  | 'print-settings';
+
+export type GuideQuickActionId = 'workspace' | 'shortcuts' | 'settings';
+
+export interface GuideItem {
+  id: string;
+  title: string;
+  summary: string;
+  steps?: string[];
+  shortcuts?: Array<{ keys: string[]; label: string }>;
+  example?: {
+    label: string;
+    code: string;
+  };
+  tip?: string;
+  keywords?: string[];
+}
+
+export interface GuideSection {
+  id: GuideSectionId;
+  title: string;
+  shortTitle: string;
+  subtitle: string;
+  quickAction?: {
+    id: GuideQuickActionId;
+    label: string;
+  };
+  items: GuideItem[];
+}
+
+export const USER_GUIDE_SECTIONS: GuideSection[] = [
+  {
+    id: 'getting-started',
+    title: 'Getting Started & Workspaces',
+    shortTitle: 'Getting Started',
+    subtitle: 'Workspaces, tabs, auto-save, and window behavior.',
+    quickAction: {
+      id: 'workspace',
+      label: 'Open / Switch Workspace',
+    },
+    items: [
+      {
+        id: 'first-workspace',
+        title: 'Choose or create your workspace',
+        summary:
+          'A workspace is a local folder on disk where your Markdown notes, diagrams, and images live. On first launch, AGY opens the setup popup so you can pick an existing folder, create a new one (with an optional Welcome.md note), or clone a Git repository.',
+        steps: [
+          'Click the workspace button in the top bar or press Ctrl+Shift+O anytime to switch folders.',
+          'You can also pass a folder or file path on the command line when launching the app.',
+          'If you skip setup, you can still open and edit standalone files via File -> Open File... (Ctrl+O).',
+        ],
+        shortcuts: [
+          { keys: ['Ctrl', 'Shift', 'O'], label: 'Switch Workspace' },
+          { keys: ['Ctrl', 'O'], label: 'Open Standalone File' },
+        ],
+        keywords: ['setup', 'folder', 'vault', 'first start', 'onboarding', 'cli'],
+      },
+      {
+        id: 'tabs-and-autosave',
+        title: 'Multi-tab editing and Auto-Save',
+        summary:
+          'Open multiple notes side by side in tabs. Unsaved changes show a dot indicator, and your open tabs are restored per workspace the next time you launch.',
+        steps: [
+          'Middle-click any tab or press Ctrl+W to close it; press Ctrl+Shift+T to reopen the last closed tab.',
+          'Toggle Auto-Save directly from the top bar. By default, files save automatically when you switch tabs or leave the window (On Tab Blur).',
+          'Press Ctrl+S anytime to save immediately, or Ctrl+Shift+S to save a copy elsewhere.',
+        ],
+        shortcuts: [
+          { keys: ['Ctrl', 'N'], label: 'New Note' },
+          { keys: ['Ctrl', 'S'], label: 'Save' },
+          { keys: ['Ctrl', 'W'], label: 'Close Tab' },
+          { keys: ['Ctrl', 'Shift', 'T'], label: 'Reopen Closed Tab' },
+        ],
+        keywords: ['tabs', 'autosave', 'save', 'restore', 'session'],
+      },
+      {
+        id: 'window-memory',
+        title: 'Window size and position memory',
+        summary:
+          'On a fresh install the window opens at 950 x 1280 (clamped automatically if your monitor is smaller). When you close AGY, it remembers your last size, screen position, and maximized state for the next launch.',
+        tip: 'Drag the borders of the left sidebar or right Outline sidebar to resize them; double-click the resize handle to reset to default width.',
+        keywords: ['window', 'resize', 'position', 'startup', 'sidebar', 'layout'],
+      },
+    ],
+  },
+  {
+    id: 'writing-markdown',
+    title: 'Writing & Markdown',
+    shortTitle: 'Writing & MD',
+    subtitle: 'WYSIWYG and Raw source modes, formatting, tables, frontmatter, and folding.',
+    items: [
+      {
+        id: 'dual-editor-modes',
+        title: 'Switch between WYSIWYG and Raw Markdown',
+        summary:
+          'Use the toolbar toggle to switch seamlessly between rich visual editing (TipTap WYSIWYG) and syntax-highlighted Raw Markdown (CodeMirror 6). Scroll position and cursor context stay in sync.',
+        tip: 'Blank lines between paragraphs, lists, and frontmatter are preserved losslessly across WYSIWYG, Raw mode, and disk saves.',
+        keywords: ['wysiwyg', 'raw', 'source', 'codemirror', 'tiptap', 'mode'],
+      },
+      {
+        id: 'formatting-lists-tables',
+        title: 'Formatting, checklists, and GFM tables',
+        summary:
+          'Format text using standard Markdown syntax, the editor toolbar, or keyboard shortcuts. Interactive checklists and GitHub Flavored Markdown tables work live in WYSIWYG mode.',
+        shortcuts: [
+          { keys: ['Ctrl', 'B'], label: 'Bold' },
+          { keys: ['Ctrl', 'I'], label: 'Italic' },
+          { keys: ['Ctrl', 'E'], label: 'Inline Code' },
+          { keys: ['Ctrl', 'Alt', '1'], label: 'Heading 1 (0–6)' },
+          { keys: ['Ctrl', 'Shift', '7'], label: 'Numbered List' },
+          { keys: ['Ctrl', 'Shift', '8'], label: 'Bullet List' },
+          { keys: ['Ctrl', 'Shift', '9'], label: 'Checklist' },
+        ],
+        example: {
+          label: 'Nested checklist & Smart Typography',
+          code: '- [x] Draft outline --> ready for review\n  - [ ] Add architecture diagram\n- Pricing: 10 != 20 => check totals',
+        },
+        keywords: ['bold', 'italic', 'headings', 'tables', 'checklist', 'tasks', 'typography', 'arrows'],
+      },
+      {
+        id: 'frontmatter-folding-comments',
+        title: 'YAML frontmatter, collapsible headings, and HTML comments',
+        summary:
+          'Notes with YAML frontmatter display a collapsible Properties card at the top of the document. Click "+ Properties" in the toolbar to add frontmatter to any note.',
+        steps: [
+          'Click the chevron next to any heading in WYSIWYG mode (or the fold gutter in Raw mode) to collapse a section. Folded chapters are remembered per file.',
+          'Inline HTML comments like <!-- note: draft --> render as subtle badges in WYSIWYG mode without altering the underlying file.',
+        ],
+        keywords: ['yaml', 'frontmatter', 'properties', 'fold', 'collapse', 'html', 'comments'],
+      },
+    ],
+  },
+  {
+    id: 'links-images-outline',
+    title: 'Links, Images & Outline',
+    shortTitle: 'Links & Outline',
+    subtitle: 'Note linking, screenshot pasting, document outline, and in-file search.',
+    items: [
+      {
+        id: 'note-linking',
+        title: 'Link to other notes with @ or Ctrl+K',
+        summary:
+          'Type @ anywhere in WYSIWYG or Raw mode (or press Ctrl+K) to fuzzy-search notes in your workspace and insert a relative Markdown link.',
+        steps: [
+          'Hover any internal link or web URL to preview the target in a floating tooltip.',
+          'Click internal links to open the note in a tab; external http/https links open in your default browser.',
+          'Right-click a link to open it or copy its URL or display text.',
+        ],
+        shortcuts: [{ keys: ['Ctrl', 'K'], label: 'Insert Note Link' }],
+        keywords: ['link', 'wikilink', 'autocomplete', '@', 'tooltip', 'url'],
+      },
+      {
+        id: 'paste-images',
+        title: 'Paste screenshots directly into notes',
+        summary:
+          'Copy any image or screenshot to your clipboard and press Ctrl+V inside a note. AGY automatically saves the PNG into your workspace assets/ folder with a timestamped filename and inserts the Markdown image link.',
+        shortcuts: [{ keys: ['Ctrl', 'V'], label: 'Paste Image to assets/' }],
+        example: {
+          label: 'Generated Markdown image link',
+          code: '![image](assets/image-20261216-093000.png)',
+        },
+        keywords: ['image', 'screenshot', 'clipboard', 'paste', 'assets', 'png'],
+      },
+      {
+        id: 'outline-and-find',
+        title: 'Outline sidebar and in-file Find & Replace',
+        summary:
+          'Keep long documents easy to navigate with the live Outline sidebar on the right and the VS Code-style Find & Replace bar.',
+        steps: [
+          'Press Ctrl+Alt+O (or click Outline in the top bar) to toggle the heading outline, filter headings by keyword, and jump to any section (auto-unfolding collapsed chapters).',
+          'Press Ctrl+F to find or Ctrl+H to find and replace in both WYSIWYG and Raw modes. Click ticks on the right-edge overview ruler to jump directly to matches.',
+        ],
+        shortcuts: [
+          { keys: ['Ctrl', 'Alt', 'O'], label: 'Toggle Outline' },
+          { keys: ['Ctrl', 'F'], label: 'Find in File' },
+          { keys: ['Ctrl', 'H'], label: 'Find & Replace' },
+        ],
+        keywords: ['outline', 'toc', 'headings', 'find', 'replace', 'ruler', 'search'],
+      },
+    ],
+  },
+  {
+    id: 'diagrams',
+    title: 'Mermaid & Excalidraw Diagrams',
+    shortTitle: 'Diagrams',
+    subtitle: 'Standalone diagram editors, inline blocks, lightbox zoom, and exports.',
+    items: [
+      {
+        id: 'mermaid-diagrams',
+        title: 'Mermaid diagrams (.mmd, .mermaid, and inline blocks)',
+        summary:
+          'Write fenced ```mermaid blocks directly inside Markdown notes, or create standalone .mmd files from File -> New Mermaid Diagram.',
+        steps: [
+          'Standalone Mermaid files offer Preview, Split, and Code views with scroll-wheel zoom, drag-to-pan, and a Dark/Light canvas toggle.',
+          'Export rendered diagrams as SVG or PNG, or copy SVG/PNG directly to the clipboard.',
+        ],
+        example: {
+          label: 'Inline Mermaid fenced block',
+          code: '```mermaid\nflowchart LR\n  A[Idea] --> B[Markdown Note]\n  B --> C[PDF Export]\n```',
+        },
+        keywords: ['mermaid', 'flowchart', 'sequence', 'mmd', 'svg', 'png', 'export'],
+      },
+      {
+        id: 'excalidraw-drawings',
+        title: 'Excalidraw and Obsidian Excalidraw drawings',
+        summary:
+          'Create standalone .excalidraw drawings via File -> New Excalidraw Drawing, or open existing Obsidian .excalidraw.md files (both plain JSON and compressed-json formats are supported).',
+        steps: [
+          'Drawings open in safe View mode by default so scrolling never accidentally moves shapes. Click Edit to unlock the interactive canvas.',
+          'Fonts are bundled offline, and Obsidian frontmatter and # Text Elements are preserved on save.',
+        ],
+        keywords: ['excalidraw', 'obsidian', 'drawing', 'whiteboard', 'sketch', 'canvas'],
+      },
+      {
+        id: 'embed-and-lightbox',
+        title: 'Embed diagrams in notes and zoom in fullscreen',
+        summary:
+          'Embed standalone diagram files in any Markdown note using standard Markdown ![](diagrams/arch.mmd) or Obsidian ![[arch.excalidraw]] syntax. Click any inline or embedded diagram to open the fullscreen lightbox with up to 600% zoom and pan.',
+        example: {
+          label: 'Embedding diagram files',
+          code: '![](diagrams/architecture.mmd)\n![[sketch.excalidraw]]',
+        },
+        keywords: ['embed', 'lightbox', 'zoom', 'pan', 'obsidian'],
+      },
+    ],
+  },
+  {
+    id: 'explorer-search',
+    title: 'Explorer, Recent Files & Search',
+    shortTitle: 'Explorer & Search',
+    subtitle: 'Organizing files, moving with link updates, quick open, and full-text search.',
+    items: [
+      {
+        id: 'explorer-management',
+        title: 'Create, sort, rename, and move files safely',
+        summary:
+          'Use the File Explorer on the left to manage your entire workspace without leaving the editor.',
+        steps: [
+          'Use the Explorer header buttons (or right-click any folder) to create files or folders. Extensionless filenames automatically default to .md.',
+          'Filter files live using the filter box at the top of the Explorer, or switch sorting between Name (A–Z / Z–A) and Modified time.',
+          'Press F2 to rename a focused item, or drag and drop / right-click -> Move to... to move files. Incoming and outgoing Markdown links across the workspace update automatically.',
+        ],
+        shortcuts: [{ keys: ['F2'], label: 'Rename in Explorer' }],
+        keywords: ['explorer', 'tree', 'rename', 'move', 'drag', 'drop', 'sort', 'filter', 'links'],
+      },
+      {
+        id: 'recent-and-quick-open',
+        title: 'Recent files, Quick Open, and Global Search',
+        summary:
+          'Jump to any note in milliseconds using Quick Open or search across every text file in the workspace.',
+        steps: [
+          'Pin favorite files in the collapsible Recent section of the Explorer, or access recent notes under File -> Open Recent.',
+          'Press Ctrl+Shift+P for fuzzy Quick Open across filenames and recent files.',
+          'Press Ctrl+Shift+F to search file contents across the entire workspace and click any matching line to jump straight to it.',
+        ],
+        shortcuts: [
+          { keys: ['Ctrl', 'Shift', 'P'], label: 'Quick Open' },
+          { keys: ['Ctrl', 'Shift', 'F'], label: 'Global Search' },
+        ],
+        keywords: ['recent', 'pin', 'quick open', 'fuzzy', 'global search', 'grep'],
+      },
+      {
+        id: 'copy-paths',
+        title: 'Copy file names and paths for AI assistants or scripts',
+        summary:
+          'Quickly copy the active file name, workspace-relative path, or full filesystem path from the File menu, tab/explorer context menus, or global shortcuts.',
+        shortcuts: [
+          { keys: ['Ctrl', 'Alt', 'N'], label: 'Copy File Name' },
+          { keys: ['Ctrl', 'Alt', 'Shift', 'C'], label: 'Copy Relative Path' },
+          { keys: ['Ctrl', 'Alt', 'C'], label: 'Copy Full Path' },
+        ],
+        keywords: ['copy', 'path', 'clipboard', 'filename', 'relative', 'absolute'],
+      },
+    ],
+  },
+  {
+    id: 'git-sync',
+    title: 'Git Source Control',
+    shortTitle: 'Git & Sync',
+    subtitle: 'Cloning, committing, pushing, pulling, and inspecting history.',
+    items: [
+      {
+        id: 'git-changes',
+        title: 'Commit, pull, and push from the Git sidebar',
+        summary:
+          'Click the branch icon in the left bar to open Source Control. An orange badge indicates uncommitted changes in your workspace repository.',
+        steps: [
+          'Review modified, staged, and untracked files in the Changes tab.',
+          'Enter a commit message and click Commit, then Pull or Push to sync with your remote.',
+          'View, copy, open in your browser, or edit the origin remote URL directly from the sidebar header.',
+        ],
+        keywords: ['git', 'commit', 'push', 'pull', 'remote', 'origin', 'sync'],
+      },
+      {
+        id: 'git-clone-and-fallback',
+        title: 'Clone repositories with zero external setup',
+        summary:
+          'Clone any Git repository from the first-start setup popup or from the Git sidebar when viewing a non-Git folder. AGY uses your system git CLI when available and automatically falls back to a built-in pure-Go Git engine if git is not installed.',
+        keywords: ['clone', 'github', 'go-git', 'fallback', 'https', 'ssh'],
+      },
+      {
+        id: 'git-graph',
+        title: 'Inspect history in the Commit Graph',
+        summary:
+          'Switch to the Graph tab inside the Git sidebar to browse a visual commit tree with branch labels and version tags. Click any commit to inspect its full message and list of changed files.',
+        keywords: ['graph', 'history', 'commits', 'branches', 'tags', 'diff'],
+      },
+    ],
+  },
+  {
+    id: 'print-settings',
+    title: 'Printing, Spellcheck & Settings',
+    shortTitle: 'Print & Settings',
+    subtitle: 'PDF export, offline dual-language spellcheck, preferences, and updates.',
+    quickAction: {
+      id: 'settings',
+      label: 'Open Settings',
+    },
+    items: [
+      {
+        id: 'print-pdf',
+        title: 'Print and Save as PDF',
+        summary:
+          'Press Ctrl+P (or File -> Print / Save as PDF...) to open the live Print Preview modal wired to your OS print dialog for crisp vector PDFs.',
+        steps: [
+          'Choose Light or Dark print theme, A4 or Letter paper, Portrait or Landscape orientation, margins, and font scale.',
+          'Optionally include YAML frontmatter, document title/date header, folded chapters, or print Raw Markdown source.',
+          'Insert <!-- pagebreak --> anywhere in a note to force a manual page break in printed/PDF output.',
+        ],
+        shortcuts: [{ keys: ['Ctrl', 'P'], label: 'Print / Save as PDF' }],
+        example: {
+          label: 'Manual page break',
+          code: 'End of chapter 1.\n\n<!-- pagebreak -->\n\n## Chapter 2',
+        },
+        keywords: ['print', 'pdf', 'export', 'pagebreak', 'a4', 'letter', 'margins'],
+      },
+      {
+        id: 'offline-spellcheck',
+        title: 'Offline English + German spellcheck',
+        summary:
+          'AGY checks English and German spelling simultaneously 100% offline. Misspelled words are underlined in red; right-click any highlighted word for suggestions or to add it to your personal dictionary.',
+        tip: 'Switch between Both (EN + DE), English only, German only, or Off under Settings -> Editor.',
+        keywords: ['spellcheck', 'spelling', 'english', 'german', 'dictionary', 'offline'],
+      },
+      {
+        id: 'settings-and-updates',
+        title: 'Preferences and automatic updates',
+        summary:
+          'Open Settings (Ctrl+,) to configure Auto-Save trigger mode (On Tab Blur vs Debounced), font size, line numbers, word wrap, Default Workspace override, and startup update checks.',
+        steps: [
+          'Use Help -> Check for Updates... anytime to check GitHub Releases and install a newer version in place (dirty tabs are auto-saved before restarting).',
+          'Press F1 anytime to open the full searchable Keyboard Shortcuts reference.',
+        ],
+        shortcuts: [
+          { keys: ['Ctrl', ','], label: 'Open Settings' },
+          { keys: ['F1'], label: 'Keyboard Shortcuts' },
+        ],
+        keywords: ['settings', 'preferences', 'update', 'release', 'default workspace', 'font'],
+      },
+    ],
+  },
+];

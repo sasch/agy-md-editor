@@ -312,6 +312,56 @@ func (m *Manager) Clone(repoURL string, intoSubfolder bool) (string, error) {
 	return targetDir, nil
 }
 
+// CloneIntoParent clones repoURL into a new subfolder inside parentDir.
+// When folderName is empty, the repository name is derived from repoURL.
+// Falls back to pure-Go go-git when no git CLI is installed.
+func CloneIntoParent(parentDir, repoURL, folderName string) (string, error) {
+	cleaned := NormalizeRepoURL(repoURL)
+	if err := validateRepoURL(cleaned); err != nil {
+		return "", err
+	}
+
+	absParent, err := filepath.Abs(strings.TrimSpace(parentDir))
+	if err != nil {
+		return "", fmt.Errorf("invalid parent directory: %w", err)
+	}
+	fi, err := os.Stat(absParent)
+	if err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("parent directory does not exist: %s", absParent)
+	}
+
+	name := strings.TrimSpace(folderName)
+	if name == "" {
+		name = RepoNameFromURL(cleaned)
+	}
+	if name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return "", fmt.Errorf("invalid folder name: %q", name)
+	}
+
+	targetDir := filepath.Join(absParent, name)
+	if _, err := os.Stat(targetDir); err == nil {
+		return "", fmt.Errorf("folder %q already exists in %s", name, absParent)
+	}
+
+	ws, err := workspace.New(absParent)
+	if err != nil {
+		return "", err
+	}
+	m := New(ws)
+
+	if m.findGitBinary() == "" {
+		if err := m.goGitClone(cleaned, targetDir); err != nil {
+			return "", err
+		}
+		return targetDir, nil
+	}
+
+	if _, err := m.run("clone", "--", cleaned, targetDir); err != nil {
+		return "", err
+	}
+	return targetDir, nil
+}
+
 // SetRemoteURL sets or adds the origin remote URL for the active repository.
 func (m *Manager) SetRemoteURL(remoteURL string) error {
 	if !m.isGitRepo() {

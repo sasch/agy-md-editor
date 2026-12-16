@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { FileNode, TabItem, TabViewState, GitStatus, WorkspaceInfo } from './types/workspace';
+import { FileNode, TabItem, TabViewState, GitStatus, WorkspaceInfo, StartupState } from './types/workspace';
 import {
   fetchWorkspaceTree,
+  fetchStartupState,
   readFile,
   saveFile,
   createFile,
@@ -61,6 +62,8 @@ import { VersionHistoryModal } from './components/Modals/VersionHistoryModal';
 import { UpdateModal } from './components/Modals/UpdateModal';
 import { PrintPreviewModal } from './components/Modals/PrintPreviewModal';
 import { KeyboardShortcutsModal } from './components/Modals/KeyboardShortcutsModal';
+import { UserGuideModal } from './components/Modals/UserGuideModal';
+import { WelcomeSetupModal, WorkspaceSetupResult } from './components/Modals/WelcomeSetupModal';
 import { Toast, ToastVariant } from './components/Common/Toast';
 import { ResizeHandle } from './components/Common/ResizeHandle';
 import {
@@ -88,10 +91,14 @@ export function App() {
   const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | null>('explorer');
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isWorkspaceModal, setIsWorkspaceModal] = useState(false);
+  const [isWelcomeSetupModal, setIsWelcomeSetupModal] = useState(false);
+  const [startupState, setStartupState] = useState<StartupState | null>(null);
+  const startupInitializedRef = useRef(false);
   const [isSettingsModal, setIsSettingsModal] = useState(false);
   const [isAboutModal, setIsAboutModal] = useState(false);
   const [isVersionHistoryModal, setIsVersionHistoryModal] = useState(false);
   const [isShortcutsModal, setIsShortcutsModal] = useState(false);
+  const [isUserGuideModal, setIsUserGuideModal] = useState(false);
   const [isUpdateModal, setIsUpdateModal] = useState(false);
   const [isPrintModal, setIsPrintModal] = useState(false);
   const [activeTabIsRawMode, setActiveTabIsRawMode] = useState(false);
@@ -178,10 +185,15 @@ export function App() {
   // Initial load
   const loadWorkspace = useCallback(async () => {
     try {
-      const root = await fetchWorkspaceTree();
-      setTree(root);
       const info = await fetchWorkspaceInfo();
       setWorkspaceInfo(info);
+      if (!info.workspace) {
+        setTree(null);
+        setGitStatus(null);
+        return;
+      }
+      const root = await fetchWorkspaceTree();
+      setTree(root);
       const git = await fetchGitStatus();
       setGitStatus(git);
     } catch (err) {
@@ -189,11 +201,40 @@ export function App() {
     }
   }, []);
 
+  // Boot sequence: inspect startup state, honor configured Default Workspace,
+  // or open the guided first-start setup modal when no workspace is loaded.
   useEffect(() => {
-    loadWorkspace();
-  }, [loadWorkspace]);
+    if (startupInitializedRef.current) return;
+    startupInitializedRef.current = true;
 
-  // Apply configured Default Workspace Folder once on launch if set
+    (async () => {
+      const state = await fetchStartupState();
+      setStartupState(state);
+
+      if (!state.hasWorkspace) {
+        const configuredDefault = editorSettings.defaultWorkspace.trim();
+        if (configuredDefault) {
+          defaultWorkspaceAppliedRef.current = true;
+          try {
+            await switchWorkspace(configuredDefault);
+            await loadWorkspace();
+            const refreshed = await fetchStartupState();
+            setStartupState(refreshed);
+            return;
+          } catch (err) {
+            console.warn('Could not open configured default workspace:', err);
+          }
+        }
+        await loadWorkspace();
+        setIsWelcomeSetupModal(true);
+        return;
+      }
+
+      await loadWorkspace();
+    })();
+  }, [editorSettings.defaultWorkspace, loadWorkspace]);
+
+  // Apply configured Default Workspace Folder once on launch if a different workspace loaded
   useEffect(() => {
     if (defaultWorkspaceAppliedRef.current || !workspaceInfo?.workspace) return;
     defaultWorkspaceAppliedRef.current = true;
@@ -1079,18 +1120,43 @@ export function App() {
   }, [workspaceInfo?.workspace, resolveTabPath, handleOpenFile]);
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
+  const hasWorkspace = Boolean(workspaceInfo?.workspace);
 
-  // Dynamic Window Title with Version v0.11.2
+  const openWelcomeSetup = useCallback(async () => {
+    const state = await fetchStartupState();
+    setStartupState(state);
+    setIsWelcomeSetupModal(true);
+  }, []);
+
+  const handleWelcomeSetupCompleted = useCallback(
+    async (result: WorkspaceSetupResult) => {
+      setIsWelcomeSetupModal(false);
+      tabViewStatesRef.current = {};
+      setTabs([]);
+      setActiveTabId(null);
+      await loadWorkspace();
+      const refreshed = await fetchStartupState();
+      setStartupState(refreshed);
+      if (result.openFile) {
+        await handleOpenFile(result.openFile);
+      }
+    },
+    [loadWorkspace, handleOpenFile]
+  );
+
+  // Dynamic Window Title with Version v0.12.0
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = workspaceInfo?.workspace
       ? workspaceInfo.workspace.split(/[/\\]/).pop() || workspaceInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.11.2';
+    let title = 'AGY Markdown Editor v0.12.0';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.11.2 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.12.0 — ${activeName} (${wsName})`;
+    } else if (activeName) {
+      title = `AGY Markdown Editor v0.12.0 — ${activeName}`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.11.2 — ${wsName}`;
+      title = `AGY Markdown Editor v0.12.0 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, workspaceInfo?.workspace]);
@@ -1186,7 +1252,7 @@ export function App() {
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shrink-0" />
             <span className="hidden md:inline">AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.11.2
+              v0.12.0
             </span>
           </div>
 
@@ -1212,6 +1278,7 @@ export function App() {
               onOpenWorkspace={() => setIsWorkspaceModal(true)}
               onExit={() => void handleQuitApp()}
               onOpenSettings={() => setIsSettingsModal(true)}
+              onOpenUserGuide={() => setIsUserGuideModal(true)}
               onOpenAbout={() => setIsAboutModal(true)}
               onOpenVersionHistory={() => setIsVersionHistoryModal(true)}
               onOpenKeyboardShortcuts={() => setIsShortcutsModal(true)}
@@ -1227,15 +1294,19 @@ export function App() {
           <span className="text-zinc-600 shrink-0 hidden sm:inline">|</span>
 
           <button
-            onClick={() => setIsWorkspaceModal(true)}
-            title="Switch Workspace Folder"
-            className="group hidden sm:flex items-center gap-1.5 px-2 py-1 rounded hover:bg-workspace-surface text-xs text-zinc-300 font-mono truncate min-w-0 max-w-[140px] lg:max-w-xs border border-transparent hover:border-zinc-700 transition-colors cursor-pointer whitespace-nowrap"
+            onClick={() => (hasWorkspace ? setIsWorkspaceModal(true) : void openWelcomeSetup())}
+            title={hasWorkspace ? 'Switch Workspace Folder' : 'Set Up Your First Workspace'}
+            className={`group hidden sm:flex items-center gap-1.5 px-2 py-1 rounded hover:bg-workspace-surface text-xs font-mono truncate min-w-0 max-w-[140px] lg:max-w-xs border transition-colors cursor-pointer whitespace-nowrap ${
+              hasWorkspace
+                ? 'text-zinc-300 border-transparent hover:border-zinc-700'
+                : 'text-blue-300 bg-blue-500/10 border-blue-500/30 hover:bg-blue-500/20'
+            }`}
           >
             <FolderOpen className="w-3.5 h-3.5 text-blue-400 shrink-0" />
             <span className="truncate">
-              {workspaceInfo?.workspace
-                ? workspaceInfo.workspace.split(/[/\\]/).pop() || workspaceInfo.workspace
-                : 'Workspace'}
+              {hasWorkspace
+                ? workspaceInfo!.workspace.split(/[/\\]/).pop() || workspaceInfo!.workspace
+                : 'Set Up Workspace'}
             </span>
             <ChevronDown className="w-3 h-3 text-zinc-500 group-hover:text-zinc-300 shrink-0" />
           </button>
@@ -1364,11 +1435,14 @@ export function App() {
                   onCopyRelativePath={copyRelativePath}
                   onCopyFullPath={copyFullPath}
                   onOpenExternal={handleOpenWithDefaultApp}
+                  onSetupWorkspace={() => void openWelcomeSetup()}
                 />
               )}
 
               {activeSidebar === 'search' && (
                 <GlobalSearchPanel
+                  hasWorkspace={hasWorkspace}
+                  onSetupWorkspace={() => void openWelcomeSetup()}
                   onOpenFile={handleOpenFile}
                   onClose={() => setActiveSidebar(null)}
                 />
@@ -1376,6 +1450,8 @@ export function App() {
 
               {activeSidebar === 'git' && (
                 <GitSidebar
+                  hasWorkspace={hasWorkspace}
+                  onSetupWorkspace={() => void openWelcomeSetup()}
                   status={gitStatus}
                   onRefresh={loadWorkspace}
                   onClose={() => setActiveSidebar(null)}
@@ -1482,6 +1558,32 @@ export function App() {
                 </div>
               );
             })()
+          ) : !hasWorkspace ? (
+            <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-zinc-500 select-none">
+              <FolderOpen className="w-12 h-12 stroke-[1.2] text-blue-400/80 mb-3" />
+              <h2 className="text-sm font-medium text-zinc-200 mb-1">
+                No Workspace Open
+              </h2>
+              <p className="text-xs text-zinc-400 max-w-sm mb-5 leading-relaxed">
+                Choose an existing notes folder, create a new workspace, or clone a Git repository to get started.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  onClick={() => void openWelcomeSetup()}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-500 transition-colors shadow-lg shadow-blue-900/20 cursor-pointer"
+                >
+                  <FolderOpen className="w-4 h-4" />
+                  <span>Set Up Workspace</span>
+                </button>
+                <button
+                  onClick={() => void handleNativeOpenFile()}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium border border-zinc-700 transition-colors cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-zinc-400" />
+                  <span>Open File...</span>
+                </button>
+              </div>
+            </div>
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-zinc-500 select-none">
               <FileText className="w-12 h-12 stroke-[1.2] text-zinc-600 mb-3" />
@@ -1527,6 +1629,27 @@ export function App() {
           setActiveTabId(null);
           loadWorkspace();
         }}
+      />
+
+      <WelcomeSetupModal
+        isOpen={isWelcomeSetupModal}
+        defaultBrowseDir={startupState?.defaultBrowseDir || ''}
+        missingLastWorkspace={startupState?.missingLastWorkspace || ''}
+        validRecent={startupState?.validRecent || []}
+        onClose={() => setIsWelcomeSetupModal(false)}
+        onOpenUserGuide={() => {
+          setIsWelcomeSetupModal(false);
+          setIsUserGuideModal(true);
+        }}
+        onCompleted={(res) => void handleWelcomeSetupCompleted(res)}
+      />
+
+      <UserGuideModal
+        isOpen={isUserGuideModal}
+        onClose={() => setIsUserGuideModal(false)}
+        onOpenShortcuts={() => setIsShortcutsModal(true)}
+        onOpenSettings={() => setIsSettingsModal(true)}
+        onOpenWorkspace={() => (hasWorkspace ? setIsWorkspaceModal(true) : void openWelcomeSetup())}
       />
 
       <SettingsModal

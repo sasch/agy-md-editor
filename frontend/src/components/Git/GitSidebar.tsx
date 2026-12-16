@@ -30,6 +30,8 @@ import {
 } from 'lucide-react';
 
 interface GitSidebarProps {
+  hasWorkspace?: boolean;
+  onSetupWorkspace?: () => void;
   status: GitStatus | null;
   onRefresh: () => void;
   onClose: () => void;
@@ -55,6 +57,8 @@ function repoNameFromUrl(url: string): string {
 }
 
 export const GitSidebar: React.FC<GitSidebarProps> = ({
+  hasWorkspace = true,
+  onSetupWorkspace,
   status,
   onRefresh,
   onClose,
@@ -114,6 +118,42 @@ export const GitSidebar: React.FC<GitSidebarProps> = ({
       loadHistory(historyLimit, isMore);
     }
   }, [status?.isRepo, status?.branch, status?.ahead, status?.behind, activeTab, historyLimit, loadHistory]);
+
+  if (!hasWorkspace) {
+    return (
+      <div className="flex flex-col h-full bg-workspace-bg border-r border-workspace-border select-none w-full">
+        <div className="flex items-center justify-between px-3 py-2 border-b border-workspace-border">
+          <span className="text-xs font-semibold tracking-wider uppercase text-workspace-muted">
+            Source Control
+          </span>
+          <button
+            onClick={onClose}
+            className="text-xs text-zinc-500 hover:text-zinc-300"
+          >
+            Close
+          </button>
+        </div>
+        <div className="flex-1 flex flex-col items-center justify-center text-center p-5 gap-3">
+          <GitBranch className="w-8 h-8 text-zinc-600 stroke-[1.4]" />
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-zinc-300">No Workspace Open</div>
+            <p className="text-[11px] text-zinc-500 leading-relaxed">
+              Open a workspace folder or clone a Git repository to use Source Control.
+            </p>
+          </div>
+          {onSetupWorkspace && (
+            <button
+              type="button"
+              onClick={onSetupWorkspace}
+              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors cursor-pointer"
+            >
+              Set Up Workspace
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (!status) return null;
 
