@@ -26,19 +26,59 @@ import (
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
+// StartupState reports workspace availability and onboarding context to the frontend.
+type StartupState struct {
+	HasWorkspace         bool     `json:"hasWorkspace"`
+	NeedsSetup           bool     `json:"needsSetup"`
+	MissingLastWorkspace string   `json:"missingLastWorkspace"`
+	DefaultBrowseDir     string   `json:"defaultBrowseDir"`
+	ValidRecent          []string `json:"validRecent"`
+}
+
 // App struct manages the core desktop application lifecycle and backend API
 type App struct {
-	ctx       context.Context
-	mu        sync.RWMutex
-	ws        *workspace.Workspace
-	wt        *watcher.Watcher
-	gm        *git.Manager
-	appConfig *config.AppConfig
+	ctx                  context.Context
+	mu                   sync.RWMutex
+	ws                   *workspace.Workspace
+	wt                   *watcher.Watcher
+	gm                   *git.Manager
+	appConfig            *config.AppConfig
+	missingLastWorkspace string
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
 	return &App{}
+}
+
+// NewAppWithConfig creates a new App initialized with a pre-loaded AppConfig.
+func NewAppWithConfig(cfg *config.AppConfig) *App {
+	return &App{appConfig: cfg}
+}
+
+func expandHomePath(raw string) string {
+	cleanPath := strings.TrimSpace(raw)
+	if cleanPath == "~" || strings.HasPrefix(cleanPath, "~/") || strings.HasPrefix(cleanPath, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil {
+			if cleanPath == "~" {
+				return home
+			}
+			return filepath.Join(home, cleanPath[2:])
+		}
+	}
+	return cleanPath
+}
+
+func defaultBrowseDirectory() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	docs := filepath.Join(home, "Documents")
+	if fi, err := os.Stat(docs); err == nil && fi.IsDir() {
+		return docs
+	}
+	return home
 }
 
 // startup is called when the app starts. The context is saved
@@ -49,11 +89,19 @@ func (a *App) startup(ctx context.Context) {
 	// Clean up leftover .old binary from a previous Windows self-update
 	updater.CleanupOldBinary()
 
-	cfg, _ := config.LoadConfig()
-	a.appConfig = cfg
+	a.mu.Lock()
+	cfg := a.appConfig
+	if cfg == nil {
+		cfg, _ = config.LoadConfig()
+		a.appConfig = cfg
+	}
+	a.mu.Unlock()
 
-	// Initial workspace: CLI arg > LastWorkspace > current working dir
+	// Initial workspace: CLI arg > LastWorkspace (if still present on disk).
+	// Never fall back to the executable/working directory — leave ws nil so the
+	// frontend launches the guided workspace setup modal instead.
 	workspacePath := ""
+	missingLast := ""
 	for _, arg := range os.Args[1:] {
 		if strings.HasPrefix(arg, "-") {
 			continue
@@ -69,30 +117,34 @@ func (a *App) startup(ctx context.Context) {
 		}
 	}
 
+	if workspacePath == "" && cfg != nil && cfg.LastWorkspace != "" {
+		if fi, err := os.Stat(cfg.LastWorkspace); err == nil && fi.IsDir() {
+			workspacePath = cfg.LastWorkspace
+		} else {
+			missingLast = cfg.LastWorkspace
+		}
+	}
+
 	if workspacePath == "" {
-		if cfg != nil && cfg.LastWorkspace != "" {
-			if fi, err := os.Stat(cfg.LastWorkspace); err == nil && fi.IsDir() {
-				workspacePath = cfg.LastWorkspace
-			}
-		}
-		if workspacePath == "" {
-			workspacePath = "."
-		}
+		a.mu.Lock()
+		a.missingLastWorkspace = missingLast
+		a.mu.Unlock()
+		return
 	}
 
 	ws, err := workspace.New(workspacePath)
 	if err != nil {
 		log.Printf("Error initializing workspace at %s: %v", workspacePath, err)
-		ws, err = workspace.New(".")
-		if err != nil {
-			log.Printf("Fatal: could not initialize fallback workspace: %v", err)
-			return
-		}
+		a.mu.Lock()
+		a.missingLastWorkspace = workspacePath
+		a.mu.Unlock()
+		return
 	}
 
 	a.mu.Lock()
 	a.ws = ws
 	a.gm = git.New(ws)
+	a.missingLastWorkspace = ""
 	if a.appConfig != nil {
 		_ = a.appConfig.SetLastWorkspace(ws.Root)
 	}
@@ -110,6 +162,77 @@ func (a *App) startup(ctx context.Context) {
 	}
 }
 
+// domReady runs once the native window and WebView DOM are ready.
+// It applies saved window geometry (or clamps the default 950x1280 portrait size to
+// the active screen on smaller displays).
+func (a *App) domReady(ctx context.Context) {
+	if ctx == nil {
+		return
+	}
+	a.mu.RLock()
+	var saved *config.WindowState
+	if a.appConfig != nil && a.appConfig.Window != nil {
+		copyState := *a.appConfig.Window
+		saved = &copyState
+	}
+	a.mu.RUnlock()
+
+	wailsScreens, err := wailsRuntime.ScreenGetAll(ctx)
+	var screens []ScreenBounds
+	if err == nil {
+		screens = screensFromWails(wailsScreens)
+	}
+
+	action := resolveStartupGeometry(saved, screens)
+	if action.ApplySize {
+		wailsRuntime.WindowSetSize(ctx, action.Width, action.Height)
+	}
+	if action.ApplyPos {
+		wailsRuntime.WindowSetPosition(ctx, action.X, action.Y)
+	}
+	if action.Center {
+		wailsRuntime.WindowCenter(ctx)
+	}
+	if action.ShouldMaximise && !wailsRuntime.WindowIsMaximised(ctx) {
+		wailsRuntime.WindowMaximise(ctx)
+	}
+}
+
+// saveWindowState captures the current native window size/position and writes it to config.json.
+func (a *App) saveWindowState(ctx context.Context) {
+	if ctx == nil {
+		return
+	}
+	isMin := wailsRuntime.WindowIsMinimised(ctx)
+	isMax := wailsRuntime.WindowIsMaximised(ctx)
+	isFull := wailsRuntime.WindowIsFullscreen(ctx)
+	w, h := wailsRuntime.WindowGetSize(ctx)
+	x, y := wailsRuntime.WindowGetPosition(ctx)
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.appConfig == nil {
+		cfg, _ := config.LoadConfig()
+		a.appConfig = cfg
+	}
+	if a.appConfig == nil {
+		return
+	}
+	next, ok := captureWindowState(a.appConfig.Window, w, h, x, y, isMax, isMin, isFull)
+	if !ok {
+		return
+	}
+	if err := a.appConfig.SetWindowState(next); err != nil {
+		log.Printf("Warning: failed to save window state: %v", err)
+	}
+}
+
+// beforeClose saves window geometry while the native window handle is still active.
+func (a *App) beforeClose(ctx context.Context) bool {
+	a.saveWindowState(ctx)
+	return false
+}
+
 // shutdown cleanly releases background resources when the app exits.
 func (a *App) shutdown(_ context.Context) {
 	a.mu.Lock()
@@ -118,6 +241,33 @@ func (a *App) shutdown(_ context.Context) {
 	a.mu.Unlock()
 	if wt != nil {
 		_ = wt.Close()
+	}
+}
+
+// GetStartupState returns whether a workspace is loaded and metadata for first-start setup.
+func (a *App) GetStartupState() StartupState {
+	a.mu.RLock()
+	hasWs := a.ws != nil
+	missing := a.missingLastWorkspace
+	var recentCopy []string
+	if a.appConfig != nil {
+		recentCopy = append(recentCopy, a.appConfig.RecentWorkspaces...)
+	}
+	a.mu.RUnlock()
+
+	validRecent := make([]string, 0, len(recentCopy))
+	for _, p := range recentCopy {
+		if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+			validRecent = append(validRecent, p)
+		}
+	}
+
+	return StartupState{
+		HasWorkspace:         hasWs,
+		NeedsSetup:           !hasWs,
+		MissingLastWorkspace: missing,
+		DefaultBrowseDir:     defaultBrowseDirectory(),
+		ValidRecent:          validRecent,
 	}
 }
 
@@ -142,7 +292,7 @@ func (a *App) GetWorkspaceInfo() map[string]string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	if a.ws == nil {
-		return map[string]string{"root": "", "name": "Workspace"}
+		return map[string]string{"root": "", "name": ""}
 	}
 	return map[string]string{
 		"root": a.ws.Root,
@@ -150,10 +300,13 @@ func (a *App) GetWorkspaceInfo() map[string]string {
 	}
 }
 
-// GetTree returns the recursive FileNode hierarchy
+// GetTree returns the recursive FileNode hierarchy (nil when no workspace is open)
 func (a *App) GetTree() (*workspace.FileNode, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if a.ws == nil {
+		return nil, nil
+	}
 	return a.ws.BuildTree()
 }
 
@@ -167,6 +320,9 @@ func (a *App) ReadFile(path string) (string, error) {
 			return "", err
 		}
 		return string(data), nil
+	}
+	if a.ws == nil {
+		return "", fmt.Errorf("no workspace open")
 	}
 	return a.ws.ReadFile(path)
 }
@@ -182,6 +338,9 @@ func (a *App) SaveFile(path string, content string) error {
 		}
 		return os.WriteFile(clean, []byte(content), 0644)
 	}
+	if a.ws == nil {
+		return fmt.Errorf("no workspace open")
+	}
 	return a.ws.WriteFile(path, content)
 }
 
@@ -189,6 +348,9 @@ func (a *App) SaveFile(path string, content string) error {
 func (a *App) CreateItem(path string, isDir bool) error {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if a.ws == nil {
+		return fmt.Errorf("no workspace open")
+	}
 	return a.ws.CreateItem(path, isDir)
 }
 
@@ -196,6 +358,9 @@ func (a *App) CreateItem(path string, isDir bool) error {
 func (a *App) RenameItem(oldPath string, newPath string) (*workspace.MoveResult, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if a.ws == nil {
+		return nil, fmt.Errorf("no workspace open")
+	}
 	return a.ws.RenameItem(oldPath, newPath)
 }
 
@@ -203,18 +368,35 @@ func (a *App) RenameItem(oldPath string, newPath string) (*workspace.MoveResult,
 func (a *App) DeleteItem(path string) error {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if a.ws == nil {
+		return fmt.Errorf("no workspace open")
+	}
 	return a.ws.DeleteItem(path)
 }
 
-// SelectWorkspaceDialog opens the native OS directory chooser window
-func (a *App) SelectWorkspaceDialog() (string, error) {
-	a.mu.RLock()
-	defaultDir := a.ws.Root
-	a.mu.RUnlock()
+// SelectDirectoryDialog opens a native OS directory chooser with custom title and starting folder.
+func (a *App) SelectDirectoryDialog(title string, defaultDir string) (string, error) {
+	if a.ctx == nil {
+		return "", fmt.Errorf("app context not initialized")
+	}
+	startDir := expandHomePath(defaultDir)
+	if startDir == "" {
+		a.mu.RLock()
+		if a.ws != nil {
+			startDir = a.ws.Root
+		}
+		a.mu.RUnlock()
+	}
+	if startDir == "" {
+		startDir = defaultBrowseDirectory()
+	}
+	if title == "" {
+		title = "Select Folder"
+	}
 
 	dir, err := wailsRuntime.OpenDirectoryDialog(a.ctx, wailsRuntime.OpenDialogOptions{
-		Title:            "Select Workspace Folder",
-		DefaultDirectory: defaultDir,
+		Title:            title,
+		DefaultDirectory: startDir,
 	})
 	if err != nil {
 		return "", err
@@ -222,18 +404,91 @@ func (a *App) SelectWorkspaceDialog() (string, error) {
 	return dir, nil
 }
 
-// SwitchWorkspace switches the active workspace and re-initializes watcher & git
-func (a *App) SwitchWorkspace(targetPath string) (*workspace.FileNode, error) {
-	cleanPath := strings.TrimSpace(targetPath)
-	if cleanPath == "~" || strings.HasPrefix(cleanPath, "~/") || strings.HasPrefix(cleanPath, `~\`) {
-		if home, err := os.UserHomeDir(); err == nil {
-			if cleanPath == "~" {
-				cleanPath = home
-			} else {
-				cleanPath = filepath.Join(home, cleanPath[2:])
-			}
+// SelectWorkspaceDialog opens the native OS directory chooser window
+func (a *App) SelectWorkspaceDialog() (string, error) {
+	return a.SelectDirectoryDialog("Select Workspace Folder", "")
+}
+
+const starterWelcomeNote = `# Welcome to AGY Markdown Editor
+
+Your new workspace is ready. Here are a few shortcuts and features to get started:
+
+## Quick Shortcuts
+- **New Note:** ` + "`Ctrl+N`" + `
+- **Save:** ` + "`Ctrl+S`" + ` (Auto-Save is enabled by default)
+- **Quick Open File:** ` + "`Ctrl+Shift+P`" + `
+- **Search Across Workspace:** ` + "`Ctrl+Shift+F`" + `
+- **Toggle Outline Sidebar:** ` + "`Ctrl+Alt+O`" + `
+- **Print / Export PDF:** ` + "`Ctrl+P`" + `
+
+## Editing & Diagrams
+- Switch between **WYSIWYG** and **Raw Markdown** anytime from the editor toolbar.
+- Create standalone **Mermaid** (` + "`.mmd`" + `) and **Excalidraw** (` + "`.excalidraw`" + `) diagrams from the File menu or Explorer, or embed them directly inside Markdown notes.
+- Use the **Git** icon in the left bar to commit, pull, push, or inspect commit history when your workspace is a Git repository.
+`
+
+// CreateWorkspaceFolder creates a new workspace directory inside parentDir, optionally
+// writes a starter Welcome.md note, and switches the active workspace to it.
+func (a *App) CreateWorkspaceFolder(parentDir string, folderName string, createWelcomeNote bool) (string, error) {
+	cleanParent := expandHomePath(parentDir)
+	if cleanParent == "" {
+		return "", fmt.Errorf("parent directory cannot be empty")
+	}
+	absParent, err := filepath.Abs(cleanParent)
+	if err != nil {
+		return "", fmt.Errorf("invalid parent directory: %w", err)
+	}
+	fi, err := os.Stat(absParent)
+	if err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("parent directory does not exist: %s", absParent)
+	}
+
+	cleanName := strings.TrimSpace(folderName)
+	if cleanName == "" || cleanName == "." || cleanName == ".." || strings.ContainsAny(cleanName, `/\`) {
+		return "", fmt.Errorf("enter a valid folder name without path separators")
+	}
+
+	targetDir := filepath.Join(absParent, cleanName)
+	if _, err := os.Stat(targetDir); err == nil {
+		return "", fmt.Errorf("folder %q already exists in %s — use Open Existing Folder instead", cleanName, absParent)
+	}
+
+	if err := os.MkdirAll(targetDir, 0755); err != nil {
+		return "", fmt.Errorf("failed to create workspace folder: %w", err)
+	}
+
+	if createWelcomeNote {
+		welcomePath := filepath.Join(targetDir, "Welcome.md")
+		if err := os.WriteFile(welcomePath, []byte(starterWelcomeNote), 0644); err != nil {
+			return "", fmt.Errorf("created folder, but failed to write Welcome.md: %w", err)
 		}
 	}
+
+	if _, err := a.SwitchWorkspace(targetDir); err != nil {
+		return "", err
+	}
+	return targetDir, nil
+}
+
+// CloneWorkspaceRepo clones a Git repository into a subfolder of parentDir and switches to it.
+func (a *App) CloneWorkspaceRepo(repoURL string, parentDir string, folderName string) (string, error) {
+	cleanParent := expandHomePath(parentDir)
+	if cleanParent == "" {
+		return "", fmt.Errorf("destination parent directory cannot be empty")
+	}
+	clonedDir, err := git.CloneIntoParent(cleanParent, repoURL, folderName)
+	if err != nil {
+		return "", err
+	}
+	if _, err := a.SwitchWorkspace(clonedDir); err != nil {
+		return clonedDir, err
+	}
+	return clonedDir, nil
+}
+
+// SwitchWorkspace switches the active workspace and re-initializes watcher & git
+func (a *App) SwitchWorkspace(targetPath string) (*workspace.FileNode, error) {
+	cleanPath := expandHomePath(targetPath)
 
 	absPath, err := filepath.Abs(cleanPath)
 	if err != nil {
@@ -262,6 +517,7 @@ func (a *App) SwitchWorkspace(targetPath string) (*workspace.FileNode, error) {
 	a.ws = newWs
 	a.wt = newWatcher
 	a.gm = newGit
+	a.missingLastWorkspace = ""
 	if a.appConfig != nil {
 		_ = a.appConfig.SetLastWorkspace(absPath)
 	}
@@ -299,6 +555,9 @@ func (a *App) GetRecentWorkspaces() []string {
 func (a *App) Search(query string) ([]search.SearchResult, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if a.ws == nil {
+		return []search.SearchResult{}, nil
+	}
 	return search.SearchContent(a.ws, query)
 }
 
@@ -416,6 +675,9 @@ func (a *App) GetGitCommitDetail(hash string) (*git.GitCommitDetail, error) {
 func (a *App) UploadImage(filename string, base64Data string) (string, error) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if a.ws == nil {
+		return "", fmt.Errorf("no workspace open")
+	}
 	data, err := base64.StdEncoding.DecodeString(base64Data)
 	if err != nil {
 		return "", fmt.Errorf("failed to decode base64 image: %w", err)
@@ -469,6 +731,9 @@ func (a *App) OpenFileDialog(title string) (string, error) {
 		defaultDir = a.ws.Root
 	}
 	a.mu.RUnlock()
+	if defaultDir == "" {
+		defaultDir = defaultBrowseDirectory()
+	}
 	if title == "" {
 		title = "Open File"
 	}
@@ -511,6 +776,9 @@ func (a *App) SaveFileDialog(title, defaultFilename string) (string, error) {
 		defaultDir = a.ws.Root
 	}
 	a.mu.RUnlock()
+	if defaultDir == "" {
+		defaultDir = defaultBrowseDirectory()
+	}
 	if title == "" {
 		title = "Save File As"
 	}
@@ -644,7 +912,10 @@ func (a *App) OpenWithDefaultApp(relPath string) error {
 	a.mu.RUnlock()
 
 	targetPath := relPath
-	if !filepath.IsAbs(relPath) && wsRoot != "" {
+	if !filepath.IsAbs(relPath) {
+		if wsRoot == "" {
+			return fmt.Errorf("no workspace open")
+		}
 		targetPath = filepath.Join(wsRoot, filepath.Clean(relPath))
 	}
 
@@ -677,9 +948,10 @@ func (a *App) OpenWithDefaultApp(relPath string) error {
 	return nil
 }
 
-// QuitApp closes the desktop application
+// QuitApp saves window geometry and closes the desktop application
 func (a *App) QuitApp() {
 	if a.ctx != nil {
+		a.saveWindowState(a.ctx)
 		wailsRuntime.Quit(a.ctx)
 	}
 }

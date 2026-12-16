@@ -92,3 +92,11 @@ export interface GitCommitDetail {
 export interface WorkspaceInfo {
   workspace: string;
 }
+
+export interface StartupState {
+  hasWorkspace: boolean;
+  needsSetup: boolean;
+  missingLastWorkspace: string;
+  defaultBrowseDir: string;
+  validRecent: string[];
+}

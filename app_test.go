@@ -4,7 +4,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -101,5 +103,187 @@ func TestAppConcurrentSwitchWorkspaceAndReads(t *testing.T) {
 		if p == "mutated-by-caller" {
 			t.Fatalf("GetRecentWorkspaces returned aliased internal slice")
 		}
+	}
+}
+
+func TestStartupWithoutConfigLeavesWorkspaceUnset(t *testing.T) {
+	cfgHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgHome)
+
+	origArgs := os.Args
+	os.Args = []string{"agy-md-editor"}
+	t.Cleanup(func() { os.Args = origArgs })
+
+	app := NewApp()
+	app.startup(nil)
+	defer app.shutdown(nil)
+
+	state := app.GetStartupState()
+	if state.HasWorkspace || !state.NeedsSetup {
+		t.Fatalf("expected HasWorkspace=false, NeedsSetup=true; got %+v", state)
+	}
+	if state.MissingLastWorkspace != "" {
+		t.Fatalf("expected empty MissingLastWorkspace on fresh install, got %q", state.MissingLastWorkspace)
+	}
+
+	info := app.GetWorkspaceInfo()
+	if info["root"] != "" {
+		t.Fatalf("expected empty workspace root on first launch, got %q", info["root"])
+	}
+	tree, err := app.GetTree()
+	if err != nil || tree != nil {
+		t.Fatalf("expected (nil, nil) from GetTree with no workspace, got (%v, %v)", tree, err)
+	}
+	results, err := app.Search("hello")
+	if err != nil || len(results) != 0 {
+		t.Fatalf("expected empty Search results with no workspace, got (%v, %v)", results, err)
+	}
+	if err := app.CreateItem("note.md", false); err == nil {
+		t.Fatalf("expected error from CreateItem with no workspace")
+	}
+
+	// Ensure config.json was not written with the current working directory
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LastWorkspace != "" {
+		t.Fatalf("expected LastWorkspace to remain empty, got %q", cfg.LastWorkspace)
+	}
+}
+
+func TestStartupWithMissingLastWorkspaceReportsMissingAndFiltersRecent(t *testing.T) {
+	cfgHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgHome)
+
+	origArgs := os.Args
+	os.Args = []string{"agy-md-editor"}
+	t.Cleanup(func() { os.Args = origArgs })
+
+	existingDir := t.TempDir()
+	missingDir := filepath.Join(t.TempDir(), "deleted-vault")
+
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SetLastWorkspace(existingDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.SetLastWorkspace(missingDir); err != nil {
+		t.Fatal(err)
+	}
+
+	app := NewApp()
+	app.startup(nil)
+	defer app.shutdown(nil)
+
+	state := app.GetStartupState()
+	if state.HasWorkspace || !state.NeedsSetup {
+		t.Fatalf("expected NeedsSetup=true when LastWorkspace is missing, got %+v", state)
+	}
+	if state.MissingLastWorkspace != missingDir {
+		t.Fatalf("MissingLastWorkspace = %q, want %q", state.MissingLastWorkspace, missingDir)
+	}
+	if len(state.ValidRecent) != 1 || state.ValidRecent[0] != existingDir {
+		t.Fatalf("ValidRecent = %#v, want [%q]", state.ValidRecent, existingDir)
+	}
+}
+
+func TestCreateWorkspaceFolder(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := NewAppWithConfig(cfg)
+	defer app.shutdown(nil)
+
+	parent := t.TempDir()
+
+	// Reject path traversal in folder name
+	if _, err := app.CreateWorkspaceFolder(parent, "../escape", true); err == nil {
+		t.Fatalf("expected error for traversal folder name")
+	}
+
+	created, err := app.CreateWorkspaceFolder(parent, "My Notes", true)
+	if err != nil {
+		t.Fatalf("CreateWorkspaceFolder: %v", err)
+	}
+	wantDir := filepath.Join(parent, "My Notes")
+	if created != wantDir {
+		t.Fatalf("created = %q, want %q", created, wantDir)
+	}
+
+	welcomeData, err := os.ReadFile(filepath.Join(created, "Welcome.md"))
+	if err != nil {
+		t.Fatalf("expected Welcome.md to exist: %v", err)
+	}
+	if !strings.Contains(string(welcomeData), "Welcome to AGY Markdown Editor") {
+		t.Fatalf("unexpected Welcome.md content: %q", string(welcomeData))
+	}
+
+	if gotRoot := app.GetWorkspaceInfo()["root"]; gotRoot != wantDir {
+		t.Fatalf("active workspace root = %q, want %q", gotRoot, wantDir)
+	}
+
+	// Creating the same folder again must fail rather than clobbering
+	if _, err := app.CreateWorkspaceFolder(parent, "My Notes", false); err == nil {
+		t.Fatalf("expected error when folder already exists")
+	}
+}
+
+func TestCloneWorkspaceRepo(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git CLI not installed")
+	}
+
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	// Create a local source git repository to clone
+	srcRepo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = srcRepo
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init")
+	if err := os.WriteFile(filepath.Join(srcRepo, "README.md"), []byte("# Notes\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "init")
+
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := NewAppWithConfig(cfg)
+	defer app.shutdown(nil)
+
+	destParent := t.TempDir()
+	clonedDir, err := app.CloneWorkspaceRepo(srcRepo, destParent, "cloned-notes")
+	if err != nil {
+		t.Fatalf("CloneWorkspaceRepo: %v", err)
+	}
+	wantDir := filepath.Join(destParent, "cloned-notes")
+	if clonedDir != wantDir {
+		t.Fatalf("clonedDir = %q, want %q", clonedDir, wantDir)
+	}
+	if _, err := os.Stat(filepath.Join(clonedDir, "README.md")); err != nil {
+		t.Fatalf("expected cloned README.md: %v", err)
+	}
+	if gotRoot := app.GetWorkspaceInfo()["root"]; gotRoot != wantDir {
+		t.Fatalf("active workspace root = %q, want %q", gotRoot, wantDir)
 	}
 }

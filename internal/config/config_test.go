@@ -81,3 +81,39 @@ func TestSetLastWorkspaceDeduplicatesAndCapsAtTen(t *testing.T) {
 		t.Fatalf("unexpected reloaded config: %+v", reloaded)
 	}
 }
+
+func TestSetWindowStatePersistsAndReloads(t *testing.T) {
+	cfgHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgHome)
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.Window != nil {
+		t.Fatalf("expected nil Window on fresh config, got %+v", cfg.Window)
+	}
+
+	want := WindowState{
+		Width:     920,
+		Height:    1100,
+		X:         0,
+		Y:         0,
+		HasPos:    true,
+		Maximised: false,
+	}
+	if err := cfg.SetWindowState(want); err != nil {
+		t.Fatalf("SetWindowState: %v", err)
+	}
+
+	reloaded, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("reload LoadConfig: %v", err)
+	}
+	if reloaded.Window == nil {
+		t.Fatalf("expected persisted WindowState, got nil")
+	}
+	if *reloaded.Window != want {
+		t.Fatalf("reloaded WindowState = %+v, want %+v", *reloaded.Window, want)
+	}
+}

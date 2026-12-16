@@ -148,6 +148,31 @@ export namespace git {
 
 }
 
+export namespace main {
+	
+	export class StartupState {
+	    hasWorkspace: boolean;
+	    needsSetup: boolean;
+	    missingLastWorkspace: string;
+	    defaultBrowseDir: string;
+	    validRecent: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new StartupState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hasWorkspace = source["hasWorkspace"];
+	        this.needsSetup = source["needsSetup"];
+	        this.missingLastWorkspace = source["missingLastWorkspace"];
+	        this.defaultBrowseDir = source["defaultBrowseDir"];
+	        this.validRecent = source["validRecent"];
+	    }
+	}
+
+}
+
 export namespace search {
 	
 	export class SearchMatch {
@@ -278,11 +303,11 @@ export namespace workspace {
 	    isDir: boolean;
 	    updatedFiles: string[];
 	    updatedLinks: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new MoveResult(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.oldPath = source["oldPath"];

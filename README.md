@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.11.2)
+# AGY Markdown Editor (v0.12.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -19,7 +19,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🖥️ Native Desktop Menu Bar**:
   - **File**: New File (<kbd>Ctrl+N</kbd>), Open File... (<kbd>Ctrl+O</kbd>), Quick Open... (<kbd>Ctrl+Shift+P</kbd>), Open Workspace Directory... (<kbd>Ctrl+Shift+O</kbd>), Save (<kbd>Ctrl+S</kbd>), Save As... (<kbd>Ctrl+Shift+S</kbd>), Print / Save as PDF... (<kbd>Ctrl+P</kbd>), Close Tab (<kbd>Ctrl+W</kbd>), Exit (<kbd>Ctrl+Q</kbd>).
   - **Settings**: Direct access to editor preferences modal.
-  - **Help**: About modal, Version History & Changelog, Check for Updates, and GitHub Issue reporter.
+  - **Help**: Searchable in-app How to Use / User Guide, Keyboard Shortcuts (`F1`), About modal, Version History & Changelog, Check for Updates, and GitHub Issue reporter.
 - **📂 Workspace File Tree & Multi-Tab Editing**:
   - Open any local repository or notes vault.
   - Multi-tab document management with unsaved indicator (`•`), session persistence across restarts, and middle-click to close.
@@ -56,8 +56,10 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - Customizable font size, line numbers toggle, word wrap toggle, and Git polling interval.
 - **🔤 Simultaneous English + German Spellcheck**:
   - Built-in 100% offline dual-language spell checking (EN + DE simultaneously) with red wavy underlines, right-click suggestions, personal dictionary, and language selector in Settings.
-- **🪟 Dynamic Window Title**:
-  - Live window title displaying: `AGY Markdown Editor v0.11.2 — <Active Note> (<Workspace>)`.
+- **🪟 Window State & Dynamic Window Title**:
+  - Defaults to `950 × 1280` on first launch (clamped automatically on smaller displays) and remembers your last window size, screen position, and maximized state across restarts.
+  - Guided first-start Workspace Setup popup (open existing folder, create new folder with starter `Welcome.md`, or clone a Git repo) so fresh launches never open the executable folder.
+  - Live window title displaying: `AGY Markdown Editor v0.12.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **🌿 Built-in Git Source Control & Graph**:

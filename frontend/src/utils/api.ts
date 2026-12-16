@@ -7,6 +7,7 @@ import {
   GitStatus,
   MoveResult,
   SearchResult,
+  StartupState,
   WorkspaceInfo,
 } from '../types/workspace';
 
@@ -14,18 +15,39 @@ export async function fetchWorkspaceInfo(): Promise<WorkspaceInfo> {
   try {
     const info = await App.GetWorkspaceInfo();
     return {
-      workspace: info.root || 'Workspace',
+      workspace: info.root || '',
     };
   } catch {
     return {
-      workspace: 'Workspace',
+      workspace: '',
     };
   }
 }
 
-export async function fetchWorkspaceTree(): Promise<FileNode> {
+export async function fetchStartupState(): Promise<StartupState> {
+  try {
+    const state = await App.GetStartupState();
+    return {
+      hasWorkspace: Boolean(state?.hasWorkspace),
+      needsSetup: Boolean(state?.needsSetup),
+      missingLastWorkspace: state?.missingLastWorkspace || '',
+      defaultBrowseDir: state?.defaultBrowseDir || '',
+      validRecent: Array.isArray(state?.validRecent) ? state.validRecent : [],
+    };
+  } catch {
+    return {
+      hasWorkspace: false,
+      needsSetup: false,
+      missingLastWorkspace: '',
+      defaultBrowseDir: '',
+      validRecent: [],
+    };
+  }
+}
+
+export async function fetchWorkspaceTree(): Promise<FileNode | null> {
   const tree = await App.GetTree();
-  return tree as unknown as FileNode;
+  return (tree as unknown as FileNode) || null;
 }
 
 export async function readFile(path: string): Promise<string> {
@@ -85,6 +107,26 @@ export async function quitApp(): Promise<void> {
 
 export async function selectWorkspaceDialog(): Promise<string> {
   return App.SelectWorkspaceDialog();
+}
+
+export async function selectDirectoryDialog(title?: string, defaultDir?: string): Promise<string> {
+  return App.SelectDirectoryDialog(title || '', defaultDir || '');
+}
+
+export async function createWorkspaceFolder(
+  parentDir: string,
+  folderName: string,
+  createWelcomeNote: boolean
+): Promise<string> {
+  return App.CreateWorkspaceFolder(parentDir, folderName, createWelcomeNote);
+}
+
+export async function cloneWorkspaceRepo(
+  repoUrl: string,
+  parentDir: string,
+  folderName = ''
+): Promise<string> {
+  return App.CloneWorkspaceRepo(repoUrl, parentDir, folderName);
 }
 
 export async function switchWorkspace(path: string): Promise<string> {

@@ -3,6 +3,7 @@
 import {http} from '../models';
 import {updater} from '../models';
 import {git} from '../models';
+import {main} from '../models';
 import {workspace} from '../models';
 import {search} from '../models';
 
@@ -10,9 +11,13 @@ export function AssetHandler():Promise<http.Handler>;
 
 export function CheckForUpdate():Promise<updater.UpdateInfo>;
 
+export function CloneWorkspaceRepo(arg1:string,arg2:string,arg3:string):Promise<string>;
+
 export function CopyPNGToClipboard(arg1:string):Promise<void>;
 
 export function CreateItem(arg1:string,arg2:boolean):Promise<void>;
+
+export function CreateWorkspaceFolder(arg1:string,arg2:string,arg3:boolean):Promise<string>;
 
 export function DeleteItem(arg1:string):Promise<void>;
 
@@ -23,6 +28,8 @@ export function GetGitHistory(arg1:number):Promise<git.GitHistory>;
 export function GetGitStatus():Promise<git.GitStatus>;
 
 export function GetRecentWorkspaces():Promise<Array<string>>;
+
+export function GetStartupState():Promise<main.StartupState>;
 
 export function GetTree():Promise<workspace.FileNode>;
 
@@ -61,6 +68,8 @@ export function SaveFileAs(arg1:string,arg2:string):Promise<void>;
 export function SaveFileDialog(arg1:string,arg2:string):Promise<string>;
 
 export function Search(arg1:string):Promise<Array<search.SearchResult>>;
+
+export function SelectDirectoryDialog(arg1:string,arg2:string):Promise<string>;
 
 export function SelectWorkspaceDialog():Promise<string>;
 
