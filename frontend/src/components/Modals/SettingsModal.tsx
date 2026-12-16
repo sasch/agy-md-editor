@@ -84,6 +84,13 @@ const CALENDAR_COLOR_SWATCHES = [
   '#06b6d4', // cyan
 ];
 
+function maskCalendarLocation(kind: 'url' | 'file', location: string): string {
+  if (kind === 'file') return `File: ${location}`;
+  return location
+    .replace(/(\/private-)[^/]+/gi, '$1••••••••')
+    .replace(/([?&](?:token|key|secret|auth|pwd|password)=)[^&]+/gi, '$1••••••••');
+}
+
 export function loadSettings(): EditorSettings {
   try {
     const raw = localStorage.getItem('agy_editor_settings');
@@ -635,8 +642,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <div className="min-w-0">
                               <div className="font-medium text-zinc-100 truncate">{src.name}</div>
                               <div className="text-[10px] text-zinc-500 font-mono truncate max-w-[260px]">
-                                {src.kind === 'file' ? 'File: ' : ''}
-                                {src.location}
+                                {maskCalendarLocation(src.kind, src.location)}
                               </div>
                             </div>
                           </div>

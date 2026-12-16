@@ -291,3 +291,59 @@ func TestNormalizeFeedURL(t *testing.T) {
 		t.Fatalf("expected file:// scheme to be rejected for remote feed URL")
 	}
 }
+
+func TestManagerConditionalETagAndErrorRedaction(t *testing.T) {
+	icsPayload := "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:etag-1\nDTSTART:20261216T100000Z\nDTEND:20261216T110000Z\nSUMMARY:ETag Event\nEND:VEVENT\nEND:VCALENDAR\n"
+
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Header.Get("If-None-Match") == `"v1-etag"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"v1-etag"`)
+		w.Header().Set("Content-Type", "text/calendar")
+		_, _ = w.Write([]byte(icsPayload))
+	}))
+	defer srv.Close()
+
+	mgr := NewManagerWithDir(t.TempDir())
+	mgr.displayLoc = time.UTC
+
+	sources := []Source{
+		{ID: "etag-cal", Name: "Work", Kind: "url", Location: srv.URL + "/private-supersecret123/basic.ics", Color: "#3b82f6", Enabled: true},
+	}
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
+
+	res1 := mgr.Sync(context.Background(), sources, start, end)
+	if len(res1.Events) != 1 || res1.Statuses[0].Error != "" {
+		t.Fatalf("first sync failed: %+v", res1)
+	}
+
+	// Second sync should receive 304 Not Modified and still return the cached event cleanly
+	res2 := mgr.Sync(context.Background(), sources, start, end)
+	if len(res2.Events) != 1 || res2.Statuses[0].Error != "" || calls != 2 {
+		t.Fatalf("304 conditional sync failed (calls=%d): %+v", calls, res2)
+	}
+
+	// Verify timeout errors redact the private token from the URL
+	slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer slowSrv.Close()
+
+	mgr.httpClient.Timeout = 40 * time.Millisecond
+	_, err := mgr.FetchRemoteICS(context.Background(), slowSrv.URL+"/calendar/ical/user%40corp.com/private-deadbeef1234/basic.ics")
+	if err == nil {
+		t.Fatalf("expected timeout error")
+	}
+	if strings.Contains(err.Error(), "deadbeef1234") || strings.Contains(err.Error(), "private-") {
+		t.Fatalf("error leaked secret calendar token: %q", err.Error())
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "timed out") {
+		t.Fatalf("expected user-friendly timeout error, got: %q", err.Error())
+	}
+}

@@ -3,6 +3,7 @@ package calendar
 import (
 	"strings"
 	"time"
+	_ "time/tzdata"
 )
 
 // windowsToIANA maps common Windows timezone IDs (emitted by Outlook/Exchange/M365)

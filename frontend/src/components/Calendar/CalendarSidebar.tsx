@@ -512,11 +512,19 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
           {failedStatuses.length > 0 && (
             <div className="px-2.5 py-1.5 bg-amber-500/10 border-b border-amber-500/20 text-[11px] text-amber-300 flex items-start gap-1.5 shrink-0">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <span className="font-medium">
-                  {failedStatuses.length === 1 ? '1 feed failed to sync' : `${failedStatuses.length} feeds failed to sync`}
-                </span>
-                {anyFromCache && <span className="text-amber-300/80"> (showing cached events)</span>}
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div>
+                  <span className="font-medium">
+                    {failedStatuses.length === 1 ? '1 feed failed to sync' : `${failedStatuses.length} feeds failed to sync`}
+                  </span>
+                  {anyFromCache && <span className="text-amber-300/80"> (showing cached events)</span>}
+                </div>
+                <div
+                  className="text-[10px] text-amber-200/80 break-words leading-snug"
+                  title={failedStatuses[0].error}
+                >
+                  {failedStatuses[0].error}
+                </div>
               </div>
             </div>
           )}

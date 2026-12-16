@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,12 +19,14 @@ import (
 )
 
 const (
-	maxFeedBytes   = 20 * 1024 * 1024 // 20 MiB cap per .ics feed
-	defaultTimeout = 15 * time.Second
+	maxFeedBytes   = 50 * 1024 * 1024 // 50 MiB cap per .ics feed (large multi-year corporate calendars)
+	defaultTimeout = 90 * time.Second // Google Workspace basic.ics can take 20-60s to generate headers
 )
 
 type cacheMeta struct {
-	LastSynced map[string]string `json:"lastSynced"`
+	LastSynced   map[string]string `json:"lastSynced"`
+	ETags        map[string]string `json:"etags,omitempty"`
+	LastModified map[string]string `json:"lastModified,omitempty"`
 }
 
 // Manager fetches, caches, and parses configured iCal feeds.
@@ -44,10 +48,26 @@ func NewManager() *Manager {
 
 // NewManagerWithDir creates a Manager with a custom cache directory (useful for tests).
 func NewManagerWithDir(cacheDir string) *Manager {
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:       15 * time.Second,
+			KeepAlive:     30 * time.Second,
+			FallbackDelay: 300 * time.Millisecond,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          10,
+		IdleConnTimeout:       60 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 75 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	}
+
 	return &Manager{
 		cacheDir: cacheDir,
 		httpClient: &http.Client{
-			Timeout: defaultTimeout,
+			Timeout:   defaultTimeout,
+			Transport: transport,
 		},
 		displayLoc: time.Local,
 	}
@@ -78,6 +98,29 @@ func NormalizeFeedURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
+// sanitizeFetchError removes the full URL (which may contain private calendar tokens)
+// from Go's *url.Error while keeping the host and actionable failure reason.
+func sanitizeFetchError(err error, host string) error {
+	if err == nil {
+		return nil
+	}
+	var urlErr *url.Error
+	inner := err
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		inner = urlErr.Err
+	}
+	if errors.Is(inner, context.DeadlineExceeded) || (urlErr != nil && urlErr.Timeout()) {
+		if host != "" {
+			return fmt.Errorf("timed out waiting for %s (large calendars may take a moment; try syncing again)", host)
+		}
+		return fmt.Errorf("timed out waiting for calendar server")
+	}
+	if host != "" {
+		return fmt.Errorf("could not reach %s: %v", host, inner)
+	}
+	return fmt.Errorf("could not reach calendar server: %v", inner)
+}
+
 func expandHome(raw string) string {
 	clean := strings.TrimSpace(raw)
 	if clean == "~" || strings.HasPrefix(clean, "~/") || strings.HasPrefix(clean, `~\`) {
@@ -101,7 +144,11 @@ func (m *Manager) metaFilePath() string {
 }
 
 func (m *Manager) loadMetaLocked() cacheMeta {
-	meta := cacheMeta{LastSynced: map[string]string{}}
+	meta := cacheMeta{
+		LastSynced:   map[string]string{},
+		ETags:        map[string]string{},
+		LastModified: map[string]string{},
+	}
 	data, err := os.ReadFile(m.metaFilePath())
 	if err != nil {
 		return meta
@@ -109,6 +156,12 @@ func (m *Manager) loadMetaLocked() cacheMeta {
 	_ = json.Unmarshal(data, &meta)
 	if meta.LastSynced == nil {
 		meta.LastSynced = map[string]string{}
+	}
+	if meta.ETags == nil {
+		meta.ETags = map[string]string{}
+	}
+	if meta.LastModified == nil {
+		meta.LastModified = map[string]string{}
 	}
 	return meta
 }
@@ -124,18 +177,18 @@ func (m *Manager) saveMetaLocked(meta cacheMeta) {
 	_ = os.WriteFile(m.metaFilePath(), data, 0600)
 }
 
-func (m *Manager) readCache(calendarID string) (string, string, bool) {
+func (m *Manager) readCache(calendarID string) (icsData, lastSynced, etag, lastModified string, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	data, err := os.ReadFile(m.cacheFilePath(calendarID))
 	if err != nil {
-		return "", "", false
+		return "", "", "", "", false
 	}
 	meta := m.loadMetaLocked()
-	return string(data), meta.LastSynced[calendarID], true
+	return string(data), meta.LastSynced[calendarID], meta.ETags[calendarID], meta.LastModified[calendarID], true
 }
 
-func (m *Manager) writeCache(calendarID string, icsData string, syncedAt string) {
+func (m *Manager) writeCache(calendarID, icsData, syncedAt, etag, lastModified string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := os.MkdirAll(m.cacheDir, 0755); err != nil {
@@ -144,45 +197,98 @@ func (m *Manager) writeCache(calendarID string, icsData string, syncedAt string)
 	_ = os.WriteFile(m.cacheFilePath(calendarID), []byte(icsData), 0600)
 	meta := m.loadMetaLocked()
 	meta.LastSynced[calendarID] = syncedAt
+	if etag != "" {
+		meta.ETags[calendarID] = etag
+	}
+	if lastModified != "" {
+		meta.LastModified[calendarID] = lastModified
+	}
 	m.saveMetaLocked(meta)
 }
 
-// FetchRemoteICS downloads an iCal feed over HTTP/HTTPS with a size cap.
-func (m *Manager) FetchRemoteICS(ctx context.Context, rawURL string) (string, error) {
+func (m *Manager) touchCacheSyncTime(calendarID, syncedAt string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	meta := m.loadMetaLocked()
+	meta.LastSynced[calendarID] = syncedAt
+	m.saveMetaLocked(meta)
+}
+
+type fetchResponse struct {
+	Data         string
+	NotModified  bool
+	ETag         string
+	LastModified string
+}
+
+func (m *Manager) fetchRemoteConditional(ctx context.Context, rawURL, etag, lastModified string) (*fetchResponse, error) {
 	normalized, err := NormalizeFeedURL(rawURL)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	parsedURL, _ := url.Parse(normalized)
+	host := ""
+	if parsedURL != nil {
+		host = parsedURL.Host
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, normalized, nil)
 	if err != nil {
-		return "", fmt.Errorf("failed to build request: %w", err)
+		return nil, fmt.Errorf("failed to build request: %w", err)
 	}
 	req.Header.Set("User-Agent", "AGY-MD-Editor/0.13 (+https://github.com/sasch/agy-md-editor)")
 	req.Header.Set("Accept", "text/calendar, text/plain, */*")
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	if lastModified != "" {
+		req.Header.Set("If-Modified-Since", lastModified)
+	}
 
 	resp, err := m.httpClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("failed to reach calendar feed: %w", err)
+		return nil, sanitizeFetchError(err, host)
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotModified {
+		return &fetchResponse{
+			NotModified:  true,
+			ETag:         resp.Header.Get("ETag"),
+			LastModified: resp.Header.Get("Last-Modified"),
+		}, nil
+	}
+
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("calendar server returned HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("calendar server (%s) returned HTTP %d", host, resp.StatusCode)
 	}
 
 	limited := io.LimitReader(resp.Body, maxFeedBytes+1)
 	body, err := io.ReadAll(limited)
 	if err != nil {
-		return "", fmt.Errorf("failed reading calendar response: %w", err)
+		return nil, sanitizeFetchError(err, host)
 	}
 	if len(body) > maxFeedBytes {
-		return "", fmt.Errorf("calendar feed exceeds 20 MB limit")
+		return nil, fmt.Errorf("calendar feed exceeds 50 MB limit")
 	}
 	text := string(body)
 	if !strings.Contains(strings.ToUpper(text), "BEGIN:VCALENDAR") {
-		return "", fmt.Errorf("response does not look like a valid iCal (.ics) feed")
+		return nil, fmt.Errorf("response from %s does not look like a valid iCal (.ics) feed", host)
 	}
-	return text, nil
+	return &fetchResponse{
+		Data:         text,
+		ETag:         resp.Header.Get("ETag"),
+		LastModified: resp.Header.Get("Last-Modified"),
+	}, nil
+}
+
+// FetchRemoteICS downloads an iCal feed over HTTP/HTTPS with a size cap.
+func (m *Manager) FetchRemoteICS(ctx context.Context, rawURL string) (string, error) {
+	res, err := m.fetchRemoteConditional(ctx, rawURL, "", "")
+	if err != nil {
+		return "", err
+	}
+	return res.Data, nil
 }
 
 // LoadCached returns events immediately from disk cache (for remote URLs) and local .ics files
@@ -268,32 +374,38 @@ func (m *Manager) syncOne(ctx context.Context, src Source, rangeStart, rangeEnd 
 	}
 
 	// Remote URL feed
+	cachedData, cachedSyncedAt, cachedETag, cachedLastMod, hasCache := m.readCache(src.ID)
 	if !fetchNetwork {
-		cached, lastSynced, ok := m.readCache(src.ID)
-		if !ok {
+		if !hasCache {
 			return out
 		}
-		events, err := ParseICS(cached, src, rangeStart, rangeEnd, m.displayLoc)
+		events, err := ParseICS(cachedData, src, rangeStart, rangeEnd, m.displayLoc)
 		if err != nil {
 			out.status.Error = fmt.Sprintf("Cached parse error: %v", err)
 			return out
 		}
 		out.events = events
 		out.status.EventCount = len(events)
-		out.status.LastSynced = lastSynced
+		out.status.LastSynced = cachedSyncedAt
 		out.status.FromCache = true
 		return out
 	}
 
-	icsData, fetchErr := m.FetchRemoteICS(ctx, src.Location)
+	var condETag, condLastMod string
+	if hasCache {
+		condETag = cachedETag
+		condLastMod = cachedLastMod
+	}
+
+	resp, fetchErr := m.fetchRemoteConditional(ctx, src.Location, condETag, condLastMod)
 	if fetchErr != nil {
 		out.status.Error = fetchErr.Error()
 		// Fall back to disk cache when offline or server fails
-		if cached, lastSynced, ok := m.readCache(src.ID); ok {
-			if events, err := ParseICS(cached, src, rangeStart, rangeEnd, m.displayLoc); err == nil {
+		if hasCache {
+			if events, err := ParseICS(cachedData, src, rangeStart, rangeEnd, m.displayLoc); err == nil {
 				out.events = events
 				out.status.EventCount = len(events)
-				out.status.LastSynced = lastSynced
+				out.status.LastSynced = cachedSyncedAt
 				out.status.FromCache = true
 			}
 		}
@@ -301,7 +413,13 @@ func (m *Manager) syncOne(ctx context.Context, src Source, rangeStart, rangeEnd 
 	}
 
 	syncedAt := time.Now().Format(time.RFC3339)
-	m.writeCache(src.ID, icsData, syncedAt)
+	icsData := resp.Data
+	if resp.NotModified && hasCache {
+		icsData = cachedData
+		m.touchCacheSyncTime(src.ID, syncedAt)
+	} else {
+		m.writeCache(src.ID, icsData, syncedAt, resp.ETag, resp.LastModified)
+	}
 
 	events, err := ParseICS(icsData, src, rangeStart, rangeEnd, m.displayLoc)
 	if err != nil {
