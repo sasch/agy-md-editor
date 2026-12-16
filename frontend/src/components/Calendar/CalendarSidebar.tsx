@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   ChevronLeft,
@@ -34,9 +34,11 @@ import {
   buildMonthGrid,
   doesPathExistInTree,
   eventOccursOnDate,
+  findDayFocusEvent,
   formatEventTimeRange,
   formatLocalDateKey,
   getWeekdayLabels,
+  isTitledCalendarEvent,
   parseDateKey,
 } from '../../utils/calendarTemplates';
 
@@ -130,7 +132,13 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   onVisibleMonthChange,
   onClose,
 }) => {
-  const todayKey = useMemo(() => formatLocalDateKey(new Date()), []);
+  const [now, setNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const todayKey = useMemo(() => formatLocalDateKey(now), [now]);
   const todayDate = useMemo(() => parseDateKey(todayKey), [todayKey]);
 
   const [viewYear, setViewYear] = useState(todayDate.getFullYear());
@@ -140,6 +148,10 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
   const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
+  const [scrollNonce, setScrollNonce] = useState(0);
+  const eventListRef = useRef<HTMLDivElement | null>(null);
+  const eventNodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const initialAutoScrolledRef = useRef(false);
 
   const statusByCalendar = useMemo(() => {
     const map = new Map<string, FeedStatus>();
@@ -155,7 +167,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   );
 
   const visibleEvents = useMemo(
-    () => events.filter((ev) => enabledIds.has(ev.calendarId)),
+    () => events.filter((ev) => enabledIds.has(ev.calendarId) && isTitledCalendarEvent(ev)),
     [events, enabledIds]
   );
 
@@ -246,6 +258,52 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
     return groups;
   }, [visibleEvents, trimmedQuery, agendaMode, selectedDate]);
 
+  const todayEvents = useMemo(
+    () => visibleEvents.filter((ev) => eventOccursOnDate(ev, todayKey)),
+    [visibleEvents, todayKey]
+  );
+
+  const todayFocus = useMemo(
+    () => findDayFocusEvent(todayEvents, todayKey, now),
+    [todayEvents, todayKey, now]
+  );
+
+  const selectedDayEvents = useMemo(
+    () => visibleEvents.filter((ev) => eventOccursOnDate(ev, selectedDate)),
+    [visibleEvents, selectedDate]
+  );
+
+  const selectedDayFocus = useMemo(
+    () => findDayFocusEvent(selectedDayEvents, selectedDate, now),
+    [selectedDayEvents, selectedDate, now]
+  );
+
+  // Auto-scroll to current/next meeting once when Today's events first load
+  useEffect(() => {
+    if (initialAutoScrolledRef.current) return;
+    if (agendaMode !== 'day' || trimmedQuery || selectedDate !== todayKey) return;
+    if (!selectedDayFocus) return;
+    initialAutoScrolledRef.current = true;
+    setScrollNonce((n) => n + 1);
+  }, [agendaMode, trimmedQuery, selectedDate, todayKey, selectedDayFocus]);
+
+  // Execute smooth scroll to the focused event (next/current meeting on today, or first timed meeting)
+  useEffect(() => {
+    if (scrollNonce === 0) return;
+    if (agendaMode !== 'day' || trimmedQuery) return;
+
+    const raf = window.requestAnimationFrame(() => {
+      const targetId = selectedDayFocus?.eventId;
+      const node = targetId ? eventNodeRefs.current.get(targetId) : null;
+      if (node) {
+        node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else if (eventListRef.current) {
+        eventListRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [scrollNonce, agendaMode, trimmedQuery, selectedDate, selectedDayFocus?.eventId]);
+
   const navigateMonth = (delta: number) => {
     const next = new Date(viewYear, viewMonth + delta, 1);
     setViewYear(next.getFullYear());
@@ -254,21 +312,43 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   };
 
   const handleJumpToday = () => {
-    const now = new Date();
-    const key = formatLocalDateKey(now);
-    setViewYear(now.getFullYear());
-    setViewMonth(now.getMonth());
+    const current = new Date();
+    const key = formatLocalDateKey(current);
+    setNow(current);
+    setViewYear(current.getFullYear());
+    setViewMonth(current.getMonth());
     setSelectedDate(key);
-    onVisibleMonthChange?.(now.getFullYear(), now.getMonth());
+    setAgendaMode('day');
+    setSearchQuery('');
+    setScrollNonce((n) => n + 1);
+    onVisibleMonthChange?.(current.getFullYear(), current.getMonth());
+  };
+
+  const handleClickSelectedDayMode = () => {
+    const current = new Date();
+    setNow(current);
+    setAgendaMode('day');
+    setSearchQuery('');
+    const dt = parseDateKey(selectedDate);
+    if (dt.getFullYear() !== viewYear || dt.getMonth() !== viewMonth) {
+      setViewYear(dt.getFullYear());
+      setViewMonth(dt.getMonth());
+      onVisibleMonthChange?.(dt.getFullYear(), dt.getMonth());
+    }
+    setScrollNonce((n) => n + 1);
   };
 
   const handleSelectCell = (dateKey: string) => {
+    setNow(new Date());
     setSelectedDate(dateKey);
     const dt = parseDateKey(dateKey);
     if (dt.getFullYear() !== viewYear || dt.getMonth() !== viewMonth) {
       setViewYear(dt.getFullYear());
       setViewMonth(dt.getMonth());
       onVisibleMonthChange?.(dt.getFullYear(), dt.getMonth());
+    }
+    if (agendaMode === 'day') {
+      setScrollNonce((n) => n + 1);
     }
   };
 
@@ -465,7 +545,8 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
             <div className="grid grid-cols-2 gap-1 bg-zinc-950 p-0.5 rounded-lg border border-zinc-800">
               <button
                 type="button"
-                onClick={() => setAgendaMode('day')}
+                onClick={handleClickSelectedDayMode}
+                title="Show selected day and jump to the current or next meeting"
                 className={`py-1 rounded-md text-[11px] font-medium transition-colors ${
                   agendaMode === 'day'
                     ? 'bg-zinc-800 text-zinc-100 shadow-sm'
@@ -530,7 +611,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
           )}
 
           {/* Scrollable Event List */}
-          <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3">
+          <div ref={eventListRef} className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3">
             {groupedAgenda.length === 0 ||
             (groupedAgenda.length === 1 && groupedAgenda[0].items.length === 0) ? (
               <div className="py-8 text-center text-[11px] text-zinc-500">
@@ -557,13 +638,37 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                       timeFormat
                     );
                     const noteExists = doesPathExistInTree(workspaceTree, targetPath);
+                    const isTodayGroup = group.dateKey === todayKey;
+                    const isNowEvent =
+                      isTodayGroup && todayFocus?.eventId === ev.id && todayFocus.status === 'now';
+                    const isNextEvent =
+                      isTodayGroup && todayFocus?.eventId === ev.id && todayFocus.status === 'next';
+                    const isPastToday =
+                      isTodayGroup &&
+                      !ev.allDay &&
+                      !isNowEvent &&
+                      !isNextEvent &&
+                      new Date(ev.end || ev.start).getTime() <= now.getTime();
 
                     return (
                       <div
                         key={ev.id}
-                        className={`rounded-lg border transition-colors overflow-hidden ${
+                        ref={(el) => {
+                          if (el) {
+                            eventNodeRefs.current.set(ev.id, el);
+                          } else {
+                            eventNodeRefs.current.delete(ev.id);
+                          }
+                        }}
+                        className={`rounded-lg border transition-colors overflow-hidden scroll-mt-2 ${
                           isExpanded
                             ? 'bg-zinc-900 border-zinc-700'
+                            : isNowEvent
+                            ? 'bg-emerald-950/30 border-emerald-500/40 hover:border-emerald-400/60'
+                            : isNextEvent
+                            ? 'bg-blue-950/30 border-blue-500/40 hover:border-blue-400/60'
+                            : isPastToday
+                            ? 'bg-zinc-900/35 border-zinc-800/60 opacity-65 hover:opacity-100 hover:border-zinc-700'
                             : 'bg-zinc-900/50 border-zinc-800/80 hover:border-zinc-700 hover:bg-zinc-900/80'
                         }`}
                       >
@@ -579,7 +684,19 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                           />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-1 text-[10px] text-zinc-400">
-                              <span className="font-mono truncate">{timeRange}</span>
+                              <span className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-mono truncate">{timeRange}</span>
+                                {isNowEvent && (
+                                  <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] font-semibold uppercase tracking-wide shrink-0">
+                                    Now
+                                  </span>
+                                )}
+                                {isNextEvent && (
+                                  <span className="px-1.5 py-0.2 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[9px] font-semibold uppercase tracking-wide shrink-0">
+                                    Next
+                                  </span>
+                                )}
+                              </span>
                               <span className="flex items-center gap-1 shrink-0">
                                 {ev.meetingLink && (
                                   <span title="Meeting link available">

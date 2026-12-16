@@ -384,6 +384,10 @@ func ParseICS(icsData string, src Source, rangeStart, rangeEnd time.Time, displa
 		if ev.Status == "CANCELLED" {
 			continue
 		}
+		// Skip untitled events (e.g. blank busy/placeholder blocks with no SUMMARY)
+		if strings.TrimSpace(ev.Summary) == "" {
+			continue
+		}
 
 		duration := resolveEventDuration(ev)
 		uid := ev.UID
@@ -519,9 +523,6 @@ func buildCalendarEvent(
 	cleanDesc := CleanDescription(rawDesc)
 
 	title := strings.TrimSpace(ev.Summary)
-	if title == "" {
-		title = "(Untitled Event)"
-	}
 
 	attendees := make([]Attendee, 0, len(ev.Attendees))
 	seenEmails := map[string]bool{}

@@ -6,6 +6,8 @@ import {
   buildMonthGrid,
   doesPathExistInTree,
   eventOccursOnDate,
+  findDayFocusEvent,
+  isTitledCalendarEvent,
   renderEventSnippet,
   renderEventTemplate,
   sanitizeFilenameSegment,
@@ -124,5 +126,55 @@ describe('calendarTemplates', () => {
     expect(grid[0].dateKey).toBe('2026-11-30');
     expect(grid[1].dateKey).toBe('2026-12-01');
     expect(grid[1].inCurrentMonth).toBe(true);
+  });
+
+  it('filters out untitled and blank events', () => {
+    expect(isTitledCalendarEvent(sampleEvent)).toBe(true);
+    expect(isTitledCalendarEvent({ ...sampleEvent, title: '' })).toBe(false);
+    expect(isTitledCalendarEvent({ ...sampleEvent, title: '   ' })).toBe(false);
+    expect(isTitledCalendarEvent({ ...sampleEvent, title: '(Untitled Event)' })).toBe(false);
+  });
+
+  it('finds current, next, or most recent meeting on today and first timed meeting on other days', () => {
+    const mk = (id: string, start: string, end: string, allDay = false): CalendarEvent => ({
+      ...sampleEvent,
+      id,
+      start,
+      end,
+      allDay,
+      startDate: '2026-12-16',
+      endDate: '2026-12-16',
+    });
+
+    const dayItems = [
+      mk('allday', '2026-12-16T00:00:00', '2026-12-17T00:00:00', true),
+      mk('morning', '2026-12-16T09:00:00', '2026-12-16T10:00:00'),
+      mk('midday', '2026-12-16T14:00:00', '2026-12-16T15:00:00'),
+      mk('late', '2026-12-16T16:30:00', '2026-12-16T17:00:00'),
+    ];
+
+    // Currently in progress at 14:30 -> 'midday' ('now')
+    expect(findDayFocusEvent(dayItems, '2026-12-16', new Date(2026, 11, 16, 14, 30))).toEqual({
+      eventId: 'midday',
+      status: 'now',
+    });
+
+    // Between meetings at 15:15 -> 'late' ('next')
+    expect(findDayFocusEvent(dayItems, '2026-12-16', new Date(2026, 11, 16, 15, 15))).toEqual({
+      eventId: 'late',
+      status: 'next',
+    });
+
+    // After all meetings at 19:00 -> 'late' ('recent')
+    expect(findDayFocusEvent(dayItems, '2026-12-16', new Date(2026, 11, 16, 19, 0))).toEqual({
+      eventId: 'late',
+      status: 'recent',
+    });
+
+    // Viewing a different day (not today) -> first timed meeting ('morning')
+    expect(findDayFocusEvent(dayItems, '2026-12-16', new Date(2026, 11, 15, 14, 30))).toEqual({
+      eventId: 'morning',
+      status: 'first',
+    });
   });
 });

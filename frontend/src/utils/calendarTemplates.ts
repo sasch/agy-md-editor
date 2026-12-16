@@ -378,3 +378,60 @@ export function getWeekdayLabels(weekStartsOn: CalendarWeekStart): string[] {
     ? ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
     : ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 }
+
+/**
+ * Returns true if the event has a real non-empty title (filters out blank / legacy untitled blocks).
+ */
+export function isTitledCalendarEvent(event: CalendarEvent): boolean {
+  const title = (event.title || '').trim();
+  return title.length > 0 && title.toLowerCase() !== '(untitled event)';
+}
+
+export interface DayFocusTarget {
+  eventId: string;
+  status: 'now' | 'next' | 'recent' | 'first';
+}
+
+/**
+ * Finds the best event to jump to on a given day:
+ * - On today: returns the currently running meeting ('now'), else the next upcoming timed meeting ('next'),
+ *   else the most recent timed meeting of today ('recent'), else the first event ('first').
+ * - On other days: returns the first timed meeting (or first all-day event) on that day ('first').
+ */
+export function findDayFocusEvent(
+  dayEvents: CalendarEvent[],
+  dateKey: string,
+  now: Date = new Date()
+): DayFocusTarget | null {
+  if (!dayEvents || dayEvents.length === 0) return null;
+
+  const todayKey = formatLocalDateKey(now);
+  const nowMs = now.getTime();
+
+  if (dateKey === todayKey) {
+    const timed = dayEvents.filter((ev) => !ev.allDay);
+    let lastPast: CalendarEvent | null = null;
+
+    for (const ev of timed) {
+      const startMs = new Date(ev.start).getTime();
+      const endMs = new Date(ev.end).getTime();
+      if (Number.isNaN(startMs)) continue;
+      const effectiveEndMs = !Number.isNaN(endMs) && endMs > startMs ? endMs : startMs + 60_000;
+
+      if (startMs <= nowMs && effectiveEndMs > nowMs) {
+        return { eventId: ev.id, status: 'now' };
+      }
+      if (startMs > nowMs) {
+        return { eventId: ev.id, status: 'next' };
+      }
+      lastPast = ev;
+    }
+
+    if (lastPast) {
+      return { eventId: lastPast.id, status: 'recent' };
+    }
+  }
+
+  const firstTimed = dayEvents.find((ev) => !ev.allDay);
+  return { eventId: (firstTimed || dayEvents[0]).id, status: 'first' };
+}
