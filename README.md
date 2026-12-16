@@ -62,6 +62,11 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - Live window title displaying: `AGY Markdown Editor v0.12.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
+- **📅 iCal Calendar & Meeting Notes (`Ctrl+Alt+K`)**:
+  - Dedicated left sidebar panel with a mini month grid (Monday/Sunday week start, 24h/12h clock), Selected Day and Upcoming 7d views, event search, and per-calendar color toggles.
+  - Subscribe to multiple remote `.ics` / `webcal://` feeds (Google, Outlook, Nextcloud, Apple iCloud) and local `.ics` files stored globally in local app config (never inside workspace Git repos), with disk caching for instant startup and offline viewing plus configurable background auto-sync.
+  - Parses recurring events (`RRULE`, `EXDATE`, `RECURRENCE-ID`), Windows/IANA timezones, and strips HTML and Teams/Zoom/Meet boilerplate footers while extracting join links.
+  - One-click **New Note / Open Note** using a customizable target folder, filename pattern, and YAML frontmatter Markdown template in **Settings → Calendar**, plus **Insert into Active Note**, **Copy as Markdown**, and **Join Meeting**.
 - **🌿 Built-in Git Source Control & Graph**:
   - Clone and pull public GitHub repositories directly in the open workspace folder (or a `<repo-name>/` subfolder when non-empty) — works out-of-the-box via a built-in pure-Go fallback even without `git` installed or in `PATH`.
   - View, copy, open on GitHub, or edit the active `origin` remote URL directly in the sidebar.
@@ -94,6 +99,7 @@ Press <kbd>F1</kbd> (or open **Help → Keyboard Shortcuts**) inside the app for
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | Copy Full Absolute Path to Clipboard |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> | Copy Relative Path to Clipboard |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>O</kbd> | Toggle Outline Sidebar |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>K</kbd> | Toggle iCal Calendar Sidebar |
 | <kbd>Ctrl</kbd> + <kbd>,</kbd> | Open Settings |
 | <kbd>F1</kbd> | Open Searchable Keyboard Shortcuts Reference |
 | <kbd>F2</kbd> | Inline Rename Focused File or Folder (Explorer) |

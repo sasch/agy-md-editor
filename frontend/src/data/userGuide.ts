@@ -4,6 +4,7 @@ export type GuideSectionId =
   | 'links-images-outline'
   | 'diagrams'
   | 'explorer-search'
+  | 'calendar'
   | 'git-sync'
   | 'print-settings';
 
@@ -363,6 +364,44 @@ export const USER_GUIDE_SECTIONS: GuideSection[] = [
           { keys: ['F1'], label: 'Keyboard Shortcuts' },
         ],
         keywords: ['settings', 'preferences', 'update', 'release', 'default workspace', 'font'],
+      },
+    ],
+  },
+  {
+    id: 'calendar',
+    title: 'iCal Calendar & Meeting Notes',
+    shortTitle: 'Calendar',
+    subtitle: 'Connect .ics feeds and turn events into structured notes in one click.',
+    quickAction: {
+      id: 'settings',
+      label: 'Open Calendar Settings',
+    },
+    items: [
+      {
+        id: 'calendar-sources',
+        title: 'Connect remote .ics feeds or local .ics files',
+        summary:
+          'Open the Calendar panel from the left activity bar (or press Ctrl+Alt+K) and open Settings -> Calendar to add remote .ics / webcal:// links (Google Calendar, Outlook, Nextcloud, Apple iCloud) or local .ics files.',
+        steps: [
+          'Give each calendar a custom name and color tag, and click Test Feed to verify connectivity.',
+          'Calendar URLs are stored globally in your local app config directory (outside your workspace Git repository) so secret links are never committed.',
+          'Feeds are cached on disk for instant startup and offline browsing, and auto-sync in the background on a configurable interval.',
+        ],
+        shortcuts: [{ keys: ['Ctrl', 'Alt', 'K'], label: 'Toggle Calendar Sidebar' }],
+        keywords: ['calendar', 'ical', 'ics', 'webcal', 'google', 'outlook', 'nextcloud', 'sync', 'cache'],
+      },
+      {
+        id: 'calendar-note-actions',
+        title: 'Create notes, insert details, or join meetings',
+        summary:
+          'Browse events with the mini month grid (Selected Day or Upcoming 7d) or search across dates. Click any event to expand its cleaned details and act on it.',
+        steps: [
+          'Click New Note (or Open Note if it already exists) to create a Markdown note in your configured target folder using your filename pattern and template.',
+          'Click Insert to drop a compact, frontmatter-free Markdown summary at the cursor in the active note, or Copy to put it on your clipboard.',
+          'Click Join Meeting to open auto-detected Zoom, Microsoft Teams, Google Meet, or Webex links in your browser.',
+        ],
+        tip: 'Customize the default folder, filename pattern (e.g. {{date}} - {{title}}.md), and Markdown note template under Settings -> Calendar.',
+        keywords: ['meeting', 'note', 'template', 'frontmatter', 'insert', 'zoom', 'teams', 'meet'],
       },
     ],
   },

@@ -10,6 +10,11 @@ import {
   StartupState,
   WorkspaceInfo,
 } from '../types/workspace';
+import {
+  CalendarNoteResult,
+  CalendarSource,
+  CalendarSyncResult,
+} from '../types/calendar';
 
 export async function fetchWorkspaceInfo(): Promise<WorkspaceInfo> {
   try {
@@ -248,5 +253,62 @@ export function onUpdateProgress(callback: (progress: UpdateProgress) => void): 
   const unsub = runtime.EventsOn('update_progress', (progress: UpdateProgress) => callback(progress));
   return () => {
     if (typeof unsub === 'function') unsub();
+  };
+}
+
+// iCal Calendar backend APIs
+export async function fetchCalendarSources(): Promise<CalendarSource[]> {
+  try {
+    const res = await App.GetCalendarSources();
+    return Array.isArray(res) ? (res as unknown as CalendarSource[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCalendarSources(sources: CalendarSource[]): Promise<void> {
+  return App.SaveCalendarSources(sources as any);
+}
+
+export async function selectICSFileDialog(): Promise<string> {
+  return App.SelectICSFileDialog();
+}
+
+export async function fetchCachedCalendarEvents(
+  startISO = '',
+  endISO = ''
+): Promise<CalendarSyncResult> {
+  const res = await App.GetCachedCalendarEvents(startISO, endISO);
+  return {
+    events: Array.isArray(res?.events) ? (res.events as unknown as CalendarSyncResult['events']) : [],
+    statuses: Array.isArray(res?.statuses) ? (res.statuses as unknown as CalendarSyncResult['statuses']) : [],
+    syncedAt: res?.syncedAt || '',
+  };
+}
+
+export async function syncCalendars(
+  startISO = '',
+  endISO = ''
+): Promise<CalendarSyncResult> {
+  const res = await App.SyncCalendars(startISO, endISO);
+  return {
+    events: Array.isArray(res?.events) ? (res.events as unknown as CalendarSyncResult['events']) : [],
+    statuses: Array.isArray(res?.statuses) ? (res.statuses as unknown as CalendarSyncResult['statuses']) : [],
+    syncedAt: res?.syncedAt || '',
+  };
+}
+
+export async function testCalendarSource(source: CalendarSource): Promise<number> {
+  return App.TestCalendarSource(source as any);
+}
+
+export async function ensureCalendarNote(
+  relPath: string,
+  content: string
+): Promise<CalendarNoteResult> {
+  const res = await App.EnsureCalendarNote(relPath, content);
+  return {
+    path: res?.path || relPath,
+    created: Boolean(res?.created),
   };
 }
