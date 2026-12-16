@@ -157,7 +157,7 @@ func (m *Manager) FetchRemoteICS(ctx context.Context, rawURL string) (string, er
 	if err != nil {
 		return "", fmt.Errorf("failed to build request: %w", err)
 	}
-	req.Header.Set("User-Agent", "AGY-MD-Editor/0.12 (+https://github.com/sasch/agy-md-editor)")
+	req.Header.Set("User-Agent", "AGY-MD-Editor/0.13 (+https://github.com/sasch/agy-md-editor)")
 	req.Header.Set("Accept", "text/calendar, text/plain, */*")
 
 	resp, err := m.httpClient.Do(req)
