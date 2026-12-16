@@ -16,10 +16,22 @@ type WindowState struct {
 	Maximised bool `json:"maximised,omitempty"`
 }
 
+// CalendarSource stores a single configured iCal subscription or local .ics file.
+// Stored globally in config.json (outside any workspace Git repository) so secret URLs are never committed.
+type CalendarSource struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`     // "url" or "file"
+	Location string `json:"location"` // remote .ics/webcal URL or local .ics path
+	Color    string `json:"color"`
+	Enabled  bool   `json:"enabled"`
+}
+
 type AppConfig struct {
-	LastWorkspace    string       `json:"last_workspace"`
-	RecentWorkspaces []string     `json:"recent_workspaces"`
-	Window           *WindowState `json:"window,omitempty"`
+	LastWorkspace    string           `json:"last_workspace"`
+	RecentWorkspaces []string         `json:"recent_workspaces"`
+	Window           *WindowState     `json:"window,omitempty"`
+	Calendars        []CalendarSource `json:"calendars,omitempty"`
 }
 
 func getConfigPath() (string, error) {
@@ -52,6 +64,9 @@ func LoadConfig() (*AppConfig, error) {
 	if cfg.RecentWorkspaces == nil {
 		cfg.RecentWorkspaces = []string{}
 	}
+	if cfg.Calendars == nil {
+		cfg.Calendars = []CalendarSource{}
+	}
 
 	return &cfg, nil
 }
@@ -67,7 +82,7 @@ func (c *AppConfig) Save() error {
 		return err
 	}
 
-	return os.WriteFile(cfgPath, data, 0644)
+	return os.WriteFile(cfgPath, data, 0600)
 }
 
 func (c *AppConfig) SetLastWorkspace(path string) error {
@@ -98,5 +113,13 @@ func (c *AppConfig) SetLastWorkspace(path string) error {
 func (c *AppConfig) SetWindowState(state WindowState) error {
 	copyState := state
 	c.Window = &copyState
+	return c.Save()
+}
+
+// SetCalendars replaces and persists the global list of iCal calendar sources.
+func (c *AppConfig) SetCalendars(sources []CalendarSource) error {
+	next := make([]CalendarSource, len(sources))
+	copy(next, sources)
+	c.Calendars = next
 	return c.Save()
 }

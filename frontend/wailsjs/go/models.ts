@@ -1,3 +1,171 @@
+export namespace calendar {
+	
+	export class Attendee {
+	    name: string;
+	    email: string;
+	    status: string;
+	    role: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Attendee(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.email = source["email"];
+	        this.status = source["status"];
+	        this.role = source["role"];
+	    }
+	}
+	export class CalendarEvent {
+	    id: string;
+	    uid: string;
+	    calendarId: string;
+	    calendarName: string;
+	    calendarColor: string;
+	    title: string;
+	    start: string;
+	    end: string;
+	    startDate: string;
+	    endDate: string;
+	    allDay: boolean;
+	    location: string;
+	    organizer: string;
+	    attendees: Attendee[];
+	    description: string;
+	    meetingLink: string;
+	    status: string;
+	    isRecurring: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CalendarEvent(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.uid = source["uid"];
+	        this.calendarId = source["calendarId"];
+	        this.calendarName = source["calendarName"];
+	        this.calendarColor = source["calendarColor"];
+	        this.title = source["title"];
+	        this.start = source["start"];
+	        this.end = source["end"];
+	        this.startDate = source["startDate"];
+	        this.endDate = source["endDate"];
+	        this.allDay = source["allDay"];
+	        this.location = source["location"];
+	        this.organizer = source["organizer"];
+	        this.attendees = this.convertValues(source["attendees"], Attendee);
+	        this.description = source["description"];
+	        this.meetingLink = source["meetingLink"];
+	        this.status = source["status"];
+	        this.isRecurring = source["isRecurring"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class FeedStatus {
+	    calendarId: string;
+	    lastSynced: string;
+	    error: string;
+	    eventCount: number;
+	    fromCache: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FeedStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.calendarId = source["calendarId"];
+	        this.lastSynced = source["lastSynced"];
+	        this.error = source["error"];
+	        this.eventCount = source["eventCount"];
+	        this.fromCache = source["fromCache"];
+	    }
+	}
+	export class SyncResult {
+	    events: CalendarEvent[];
+	    statuses: FeedStatus[];
+	    syncedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SyncResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.events = this.convertValues(source["events"], CalendarEvent);
+	        this.statuses = this.convertValues(source["statuses"], FeedStatus);
+	        this.syncedAt = source["syncedAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace config {
+	
+	export class CalendarSource {
+	    id: string;
+	    name: string;
+	    kind: string;
+	    location: string;
+	    color: string;
+	    enabled: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CalendarSource(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	        this.location = source["location"];
+	        this.color = source["color"];
+	        this.enabled = source["enabled"];
+	    }
+	}
+
+}
+
 export namespace git {
 	
 	export class GitCommitFile {
@@ -150,6 +318,20 @@ export namespace git {
 
 export namespace main {
 	
+	export class CalendarNoteResult {
+	    path: string;
+	    created: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CalendarNoteResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.created = source["created"];
+	    }
+	}
 	export class StartupState {
 	    hasWorkspace: boolean;
 	    needsSetup: boolean;

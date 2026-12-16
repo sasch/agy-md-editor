@@ -1301,6 +1301,32 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     }
   }, [editor, isRawMode]);
 
+  // Listen for external Markdown snippet insertion requests (e.g. from Calendar sidebar)
+  useEffect(() => {
+    const handleInsertMarkdown = (e: Event) => {
+      const detail = (e as CustomEvent<{ markdown?: string }>).detail;
+      const snippet = detail?.markdown;
+      if (!snippet) return;
+
+      if (isRawMode && rawEditorRef.current) {
+        rawEditorRef.current.focus();
+        rawEditorRef.current.insertText(`\n${snippet}\n`);
+        return;
+      }
+
+      if (!editor || editor.isDestroyed) return;
+      const prepared = preprocessMarkdown(snippet);
+      const mdParser = (editor.storage as any)?.markdown?.parser;
+      const parsedContent = mdParser && typeof mdParser.parse === 'function'
+        ? mdParser.parse(prepared)
+        : prepared;
+      editor.chain().focus().insertContent(parsedContent).run();
+    };
+
+    window.addEventListener('agy:insert-markdown', handleInsertMarkdown);
+    return () => window.removeEventListener('agy:insert-markdown', handleInsertMarkdown);
+  }, [editor, isRawMode]);
+
   // Synchronize external file reloads or post-save clean state without triggering false dirty updates
   useEffect(() => {
     const justSaved = prevIsDirtyRef.current && !isDirty;

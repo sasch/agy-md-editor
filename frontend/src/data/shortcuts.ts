@@ -220,6 +220,15 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     keywords: ['headings', 'toc', 'sidebar', 'chapters'],
   },
   {
+    id: 'toggle-calendar',
+    category: 'Search & Navigation',
+    action: 'Toggle iCal Calendar Sidebar',
+    description: 'Show or hide the left-side iCal calendar and meeting agenda panel',
+    keys: ['Ctrl', 'Alt', 'K'],
+    scope: 'Global',
+    keywords: ['calendar', 'ical', 'ics', 'events', 'meetings', 'agenda', 'sidebar'],
+  },
+  {
     id: 'insert-note-link',
     category: 'Search & Navigation',
     action: 'Insert Note Link',

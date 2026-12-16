@@ -1,0 +1,761 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Settings,
+  X,
+  Search,
+  FilePlus,
+  FileCheck,
+  ArrowDownToLine,
+  Copy,
+  Check,
+  Video,
+  MapPin,
+  Users,
+  User,
+  Repeat,
+  AlertTriangle,
+  Plus,
+} from 'lucide-react';
+import {
+  CalendarEvent,
+  CalendarSource,
+  CalendarTimeFormat,
+  CalendarWeekStart,
+  FeedStatus,
+} from '../../types/calendar';
+import { FileNode } from '../../types/workspace';
+import {
+  addDaysToDateKey,
+  buildEventNotePath,
+  buildMonthGrid,
+  doesPathExistInTree,
+  eventOccursOnDate,
+  formatEventTimeRange,
+  formatLocalDateKey,
+  getWeekdayLabels,
+  parseDateKey,
+} from '../../utils/calendarTemplates';
+
+interface CalendarSidebarProps {
+  sources: CalendarSource[];
+  events: CalendarEvent[];
+  statuses: FeedStatus[];
+  isSyncing: boolean;
+  lastSyncedAt: string;
+  weekStartsOn: CalendarWeekStart;
+  timeFormat: CalendarTimeFormat;
+  noteFolder: string;
+  filenamePattern: string;
+  workspaceTree: FileNode | null;
+  hasActiveMarkdownTab: boolean;
+  onRefresh: () => void;
+  onToggleSource: (sourceId: string) => void;
+  onOpenCalendarSettings: () => void;
+  onCreateOrOpenNote: (event: CalendarEvent) => void;
+  onInsertEventIntoNote: (event: CalendarEvent) => void;
+  onCopyEventMarkdown: (event: CalendarEvent) => void;
+  onOpenMeetingLink: (url: string) => void;
+  onVisibleMonthChange?: (year: number, monthZeroBased: number) => void;
+  onClose: () => void;
+}
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+function formatReadableDayHeader(dateKey: string, todayKey: string): string {
+  if (dateKey === todayKey) {
+    const dt = parseDateKey(dateKey);
+    return `Today · ${dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`;
+  }
+  const tomorrowKey = addDaysToDateKey(todayKey, 1);
+  if (dateKey === tomorrowKey) {
+    const dt = parseDateKey(dateKey);
+    return `Tomorrow · ${dt.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`;
+  }
+  const dt = parseDateKey(dateKey);
+  return dt.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: dt.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined,
+  });
+}
+
+function formatSyncStamp(iso: string, timeFormat: CalendarTimeFormat): string {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: timeFormat === '12h',
+  });
+}
+
+export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
+  sources,
+  events,
+  statuses,
+  isSyncing,
+  lastSyncedAt,
+  weekStartsOn,
+  timeFormat,
+  noteFolder,
+  filenamePattern,
+  workspaceTree,
+  hasActiveMarkdownTab,
+  onRefresh,
+  onToggleSource,
+  onOpenCalendarSettings,
+  onCreateOrOpenNote,
+  onInsertEventIntoNote,
+  onCopyEventMarkdown,
+  onOpenMeetingLink,
+  onVisibleMonthChange,
+  onClose,
+}) => {
+  const todayKey = useMemo(() => formatLocalDateKey(new Date()), []);
+  const todayDate = useMemo(() => parseDateKey(todayKey), [todayKey]);
+
+  const [viewYear, setViewYear] = useState(todayDate.getFullYear());
+  const [viewMonth, setViewMonth] = useState(todayDate.getMonth());
+  const [selectedDate, setSelectedDate] = useState(todayKey);
+  const [agendaMode, setAgendaMode] = useState<'day' | 'upcoming'>('day');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
+  const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
+
+  const statusByCalendar = useMemo(() => {
+    const map = new Map<string, FeedStatus>();
+    for (const s of statuses) {
+      map.set(s.calendarId, s);
+    }
+    return map;
+  }, [statuses]);
+
+  const enabledIds = useMemo(
+    () => new Set(sources.filter((s) => s.enabled).map((s) => s.id)),
+    [sources]
+  );
+
+  const visibleEvents = useMemo(
+    () => events.filter((ev) => enabledIds.has(ev.calendarId)),
+    [events, enabledIds]
+  );
+
+  const monthCells = useMemo(
+    () => buildMonthGrid(viewYear, viewMonth, weekStartsOn),
+    [viewYear, viewMonth, weekStartsOn]
+  );
+
+  const weekdayLabels = useMemo(() => getWeekdayLabels(weekStartsOn), [weekStartsOn]);
+
+  // Map dateKey -> unique calendar colors for mini-calendar dots
+  const dotsByDate = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (monthCells.length === 0) return map;
+    const gridStart = monthCells[0].dateKey;
+    const gridEnd = monthCells[monthCells.length - 1].dateKey;
+
+    for (const ev of visibleEvents) {
+      const evStart = ev.startDate;
+      const evEnd = ev.endDate || ev.startDate;
+      if (evEnd < gridStart || evStart > gridEnd) continue;
+
+      let cursor = evStart < gridStart ? gridStart : evStart;
+      const stop = evEnd > gridEnd ? gridEnd : evEnd;
+      let guard = 0;
+      while (cursor <= stop && guard < 45) {
+        guard++;
+        const colors = map.get(cursor) || [];
+        const color = ev.calendarColor || '#3b82f6';
+        if (!colors.includes(color) && colors.length < 3) {
+          colors.push(color);
+          map.set(cursor, colors);
+        }
+        cursor = addDaysToDateKey(cursor, 1);
+      }
+    }
+    return map;
+  }, [monthCells, visibleEvents]);
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+
+  // Compute grouped events for current mode or search
+  const groupedAgenda = useMemo(() => {
+    const groups: Array<{ dateKey: string; items: CalendarEvent[] }> = [];
+
+    if (trimmedQuery) {
+      const matches = visibleEvents.filter((ev) => {
+        const hay = [
+          ev.title,
+          ev.location,
+          ev.description,
+          ev.organizer,
+          ev.calendarName,
+          ...(ev.attendees || []).map((a) => `${a.name} ${a.email}`),
+        ]
+          .join(' ')
+          .toLowerCase();
+        return hay.includes(trimmedQuery);
+      });
+      const byDate = new Map<string, CalendarEvent[]>();
+      for (const ev of matches) {
+        const list = byDate.get(ev.startDate) || [];
+        list.push(ev);
+        byDate.set(ev.startDate, list);
+      }
+      for (const [dateKey, items] of Array.from(byDate.entries()).sort((a, b) =>
+        a[0].localeCompare(b[0])
+      )) {
+        groups.push({ dateKey, items });
+      }
+      return groups;
+    }
+
+    if (agendaMode === 'day') {
+      const items = visibleEvents.filter((ev) => eventOccursOnDate(ev, selectedDate));
+      groups.push({ dateKey: selectedDate, items });
+      return groups;
+    }
+
+    // Upcoming 7 days starting from selectedDate
+    for (let offset = 0; offset < 7; offset++) {
+      const dayKey = addDaysToDateKey(selectedDate, offset);
+      const items = visibleEvents.filter((ev) => eventOccursOnDate(ev, dayKey));
+      if (items.length > 0) {
+        groups.push({ dateKey: dayKey, items });
+      }
+    }
+    return groups;
+  }, [visibleEvents, trimmedQuery, agendaMode, selectedDate]);
+
+  const navigateMonth = (delta: number) => {
+    const next = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(next.getFullYear());
+    setViewMonth(next.getMonth());
+    onVisibleMonthChange?.(next.getFullYear(), next.getMonth());
+  };
+
+  const handleJumpToday = () => {
+    const now = new Date();
+    const key = formatLocalDateKey(now);
+    setViewYear(now.getFullYear());
+    setViewMonth(now.getMonth());
+    setSelectedDate(key);
+    onVisibleMonthChange?.(now.getFullYear(), now.getMonth());
+  };
+
+  const handleSelectCell = (dateKey: string) => {
+    setSelectedDate(dateKey);
+    const dt = parseDateKey(dateKey);
+    if (dt.getFullYear() !== viewYear || dt.getMonth() !== viewMonth) {
+      setViewYear(dt.getFullYear());
+      setViewMonth(dt.getMonth());
+      onVisibleMonthChange?.(dt.getFullYear(), dt.getMonth());
+    }
+  };
+
+  const handleCopy = (ev: CalendarEvent) => {
+    onCopyEventMarkdown(ev);
+    setCopiedEventId(ev.id);
+    window.setTimeout(() => {
+      setCopiedEventId((prev) => (prev === ev.id ? null : prev));
+    }, 1500);
+  };
+
+  const failedStatuses = useMemo(
+    () => statuses.filter((s) => s.error && enabledIds.has(s.calendarId)),
+    [statuses, enabledIds]
+  );
+
+  const anyFromCache = useMemo(
+    () => statuses.some((s) => s.fromCache && enabledIds.has(s.calendarId)),
+    [statuses, enabledIds]
+  );
+
+  return (
+    <div className="h-full bg-workspace-bg flex flex-col select-none text-xs text-zinc-300">
+      {/* Header */}
+      <div className="h-9 px-3 border-b border-workspace-border flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-1.5 font-semibold text-[11px] tracking-wider uppercase text-zinc-400">
+          <CalendarDays className="w-3.5 h-3.5 text-blue-400" />
+          <span>Calendar</span>
+        </div>
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isSyncing || sources.length === 0}
+            title="Sync Calendars Now"
+            className="p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-blue-400' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenCalendarSettings}
+            title="Calendar Settings & Feeds"
+            className="p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+          >
+            <Settings className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Close Calendar Panel"
+            className="p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Empty State when no calendars configured */}
+      {sources.length === 0 ? (
+        <div className="flex-1 flex flex-col items-center justify-center p-5 text-center">
+          <CalendarDays className="w-10 h-10 text-zinc-600 stroke-[1.3] mb-3" />
+          <div className="text-sm font-medium text-zinc-200 mb-1">No Calendars Connected</div>
+          <p className="text-[11px] text-zinc-400 leading-relaxed mb-4">
+            Add remote iCal (.ics / webcal://) feeds from Google, Outlook, Nextcloud, or Apple iCloud,
+            or pick local .ics files to turn meetings into Markdown notes in one click.
+          </p>
+          <button
+            type="button"
+            onClick={onOpenCalendarSettings}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Calendar</span>
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Quick Calendar Filter Pills */}
+          <div className="px-2.5 py-2 border-b border-workspace-border flex flex-wrap gap-1 shrink-0">
+            {sources.map((src) => {
+              const st = statusByCalendar.get(src.id);
+              const hasErr = Boolean(st?.error && src.enabled);
+              return (
+                <button
+                  key={src.id}
+                  type="button"
+                  onClick={() => onToggleSource(src.id)}
+                  title={
+                    hasErr
+                      ? `${src.name}: ${st?.error}`
+                      : src.enabled
+                      ? `Hide ${src.name}`
+                      : `Show ${src.name}`
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] border transition-colors max-w-full ${
+                    src.enabled
+                      ? 'bg-zinc-800/80 text-zinc-200 border-zinc-700 hover:bg-zinc-800'
+                      : 'bg-zinc-900/40 text-zinc-500 border-zinc-800/80 hover:text-zinc-300'
+                  }`}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: src.enabled ? src.color || '#3b82f6' : '#52525b',
+                    }}
+                  />
+                  <span className="truncate max-w-[110px]">{src.name}</span>
+                  {hasErr && <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Mini Month Calendar */}
+          <div className="px-2.5 pt-2.5 pb-2 border-b border-workspace-border shrink-0">
+            <div className="flex items-center justify-between mb-2">
+              <div className="font-semibold text-xs text-zinc-100">
+                {MONTH_NAMES[viewMonth]} {viewYear}
+              </div>
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={handleJumpToday}
+                  className="px-1.5 py-0.5 rounded text-[10px] font-medium text-zinc-300 hover:text-white bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700/70 mr-1 transition-colors"
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateMonth(-1)}
+                  title="Previous Month"
+                  className="p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateMonth(1)}
+                  title="Next Month"
+                  className="p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-7 gap-0.5 text-center mb-1">
+              {weekdayLabels.map((lbl) => (
+                <div key={lbl} className="text-[10px] font-medium text-zinc-500 py-0.5">
+                  {lbl}
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-0.5">
+              {monthCells.map((cell) => {
+                const isSelected = cell.dateKey === selectedDate;
+                const isToday = cell.dateKey === todayKey;
+                const dots = dotsByDate.get(cell.dateKey) || [];
+                return (
+                  <button
+                    key={cell.dateKey}
+                    type="button"
+                    onClick={() => handleSelectCell(cell.dateKey)}
+                    className={`h-7 rounded flex flex-col items-center justify-center relative transition-colors ${
+                      isSelected
+                        ? 'bg-blue-600 text-white font-semibold'
+                        : isToday
+                        ? 'bg-blue-500/15 text-blue-300 font-semibold ring-1 ring-inset ring-blue-500/40 hover:bg-blue-500/25'
+                        : cell.inCurrentMonth
+                        ? 'text-zinc-200 hover:bg-zinc-800/80'
+                        : 'text-zinc-600 hover:bg-zinc-800/40'
+                    }`}
+                  >
+                    <span className="text-[11px] leading-none">{cell.dayOfMonth}</span>
+                    <div className="flex items-center gap-0.5 mt-0.5 h-1">
+                      {dots.map((color, idx) => (
+                        <span
+                          key={idx}
+                          className="w-1 h-1 rounded-full"
+                          style={{ backgroundColor: isSelected ? '#ffffff' : color }}
+                        />
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Agenda Mode Toggle & Search */}
+          <div className="px-2.5 py-2 border-b border-workspace-border space-y-2 shrink-0">
+            <div className="grid grid-cols-2 gap-1 bg-zinc-950 p-0.5 rounded-lg border border-zinc-800">
+              <button
+                type="button"
+                onClick={() => setAgendaMode('day')}
+                className={`py-1 rounded-md text-[11px] font-medium transition-colors ${
+                  agendaMode === 'day'
+                    ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Selected Day
+              </button>
+              <button
+                type="button"
+                onClick={() => setAgendaMode('upcoming')}
+                className={`py-1 rounded-md text-[11px] font-medium transition-colors ${
+                  agendaMode === 'upcoming'
+                    ? 'bg-zinc-800 text-zinc-100 shadow-sm'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Upcoming 7d
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search events..."
+                className="w-full bg-zinc-900/80 border border-zinc-800 rounded-md pl-7 pr-6 py-1 text-[11px] text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-blue-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Sync Warning Banner */}
+          {failedStatuses.length > 0 && (
+            <div className="px-2.5 py-1.5 bg-amber-500/10 border-b border-amber-500/20 text-[11px] text-amber-300 flex items-start gap-1.5 shrink-0">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <span className="font-medium">
+                  {failedStatuses.length === 1 ? '1 feed failed to sync' : `${failedStatuses.length} feeds failed to sync`}
+                </span>
+                {anyFromCache && <span className="text-amber-300/80"> (showing cached events)</span>}
+              </div>
+            </div>
+          )}
+
+          {/* Scrollable Event List */}
+          <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3">
+            {groupedAgenda.length === 0 ||
+            (groupedAgenda.length === 1 && groupedAgenda[0].items.length === 0) ? (
+              <div className="py-8 text-center text-[11px] text-zinc-500">
+                {trimmedQuery
+                  ? `No events matching "${searchQuery.trim()}"`
+                  : agendaMode === 'day'
+                  ? `No events on ${formatReadableDayHeader(selectedDate, todayKey)}`
+                  : 'No events in the next 7 days'}
+              </div>
+            ) : (
+              groupedAgenda.map((group) => (
+                <div key={group.dateKey} className="space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 px-0.5">
+                    {formatReadableDayHeader(group.dateKey, todayKey)}
+                  </div>
+
+                  {group.items.map((ev) => {
+                    const isExpanded = expandedEventId === ev.id;
+                    const timeRange = formatEventTimeRange(ev, timeFormat);
+                    const targetPath = buildEventNotePath(
+                      ev,
+                      noteFolder,
+                      filenamePattern,
+                      timeFormat
+                    );
+                    const noteExists = doesPathExistInTree(workspaceTree, targetPath);
+
+                    return (
+                      <div
+                        key={ev.id}
+                        className={`rounded-lg border transition-colors overflow-hidden ${
+                          isExpanded
+                            ? 'bg-zinc-900 border-zinc-700'
+                            : 'bg-zinc-900/50 border-zinc-800/80 hover:border-zinc-700 hover:bg-zinc-900/80'
+                        }`}
+                      >
+                        {/* Event Summary Row */}
+                        <button
+                          type="button"
+                          onClick={() => setExpandedEventId(isExpanded ? null : ev.id)}
+                          className="w-full text-left p-2 flex gap-2 items-start"
+                        >
+                          <span
+                            className="w-1 self-stretch rounded-full shrink-0 mt-0.5"
+                            style={{ backgroundColor: ev.calendarColor || '#3b82f6' }}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1 text-[10px] text-zinc-400">
+                              <span className="font-mono truncate">{timeRange}</span>
+                              <span className="flex items-center gap-1 shrink-0">
+                                {ev.meetingLink && (
+                                  <span title="Meeting link available">
+                                    <Video className="w-3 h-3 text-sky-400" />
+                                  </span>
+                                )}
+                                {ev.isRecurring && (
+                                  <span title="Recurring event">
+                                    <Repeat className="w-2.5 h-2.5 text-zinc-500" />
+                                  </span>
+                                )}
+                                {noteExists && (
+                                  <span title={`Note exists: ${targetPath}`}>
+                                    <FileCheck className="w-3 h-3 text-emerald-400" />
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                            <div className="text-xs font-medium text-zinc-100 leading-snug mt-0.5 break-words">
+                              {ev.title}
+                            </div>
+                            {!isExpanded && (ev.location || (ev.attendees && ev.attendees.length > 0)) && (
+                              <div className="flex items-center gap-2 mt-1 text-[10px] text-zinc-500 truncate">
+                                {ev.location && (
+                                  <span className="truncate flex items-center gap-0.5">
+                                    <MapPin className="w-2.5 h-2.5 shrink-0" />
+                                    <span className="truncate">{ev.location}</span>
+                                  </span>
+                                )}
+                                {ev.attendees && ev.attendees.length > 0 && (
+                                  <span className="shrink-0 flex items-center gap-0.5">
+                                    <Users className="w-2.5 h-2.5 shrink-0" />
+                                    {ev.attendees.length}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+
+                        {/* Expanded Details & Note Actions */}
+                        {isExpanded && (
+                          <div className="px-2.5 pb-2.5 pt-1 border-t border-zinc-800/80 space-y-2 text-[11px] select-text">
+                            <div className="space-y-1 text-zinc-400">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: ev.calendarColor || '#3b82f6' }}
+                                />
+                                <span className="text-zinc-300 font-medium">{ev.calendarName}</span>
+                              </div>
+
+                              {ev.location && (
+                                <div className="flex items-start gap-1.5">
+                                  <MapPin className="w-3 h-3 text-zinc-500 shrink-0 mt-0.5" />
+                                  <span className="break-words">{ev.location}</span>
+                                </div>
+                              )}
+
+                              {ev.organizer && (
+                                <div className="flex items-start gap-1.5">
+                                  <User className="w-3 h-3 text-zinc-500 shrink-0 mt-0.5" />
+                                  <span className="break-words">{ev.organizer}</span>
+                                </div>
+                              )}
+
+                              {ev.attendees && ev.attendees.length > 0 && (
+                                <div className="flex items-start gap-1.5">
+                                  <Users className="w-3 h-3 text-zinc-500 shrink-0 mt-0.5" />
+                                  <div className="min-w-0 flex-1 space-y-0.5">
+                                    {ev.attendees.slice(0, 8).map((att, idx) => (
+                                      <div key={idx} className="truncate text-zinc-300">
+                                        {att.name || att.email}
+                                      </div>
+                                    ))}
+                                    {ev.attendees.length > 8 && (
+                                      <div className="text-[10px] text-zinc-500">
+                                        +{ev.attendees.length - 8} more attendees
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
+                            {ev.description && (
+                              <div className="bg-zinc-950/70 border border-zinc-800/80 rounded p-2 text-[11px] text-zinc-300 whitespace-pre-wrap break-words max-h-36 overflow-y-auto leading-relaxed">
+                                {ev.description}
+                              </div>
+                            )}
+
+                            {/* Action Buttons */}
+                            <div className="flex flex-wrap gap-1.5 pt-1 select-none">
+                              <button
+                                type="button"
+                                onClick={() => onCreateOrOpenNote(ev)}
+                                title={
+                                  noteExists
+                                    ? `Open existing note (${targetPath})`
+                                    : `Create note at ${targetPath}`
+                                }
+                                className={`flex-1 min-w-[96px] flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
+                                  noteExists
+                                    ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-blue-600 hover:bg-blue-500 text-white'
+                                }`}
+                              >
+                                {noteExists ? (
+                                  <>
+                                    <FileCheck className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Open Note</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <FilePlus className="w-3.5 h-3.5 shrink-0" />
+                                    <span>New Note</span>
+                                  </>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => onInsertEventIntoNote(ev)}
+                                disabled={!hasActiveMarkdownTab}
+                                title={
+                                  hasActiveMarkdownTab
+                                    ? 'Insert event summary at cursor in active note'
+                                    : 'Open a Markdown note first to insert into it'
+                                }
+                                className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/80 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                              >
+                                <ArrowDownToLine className="w-3.5 h-3.5 shrink-0" />
+                                <span>Insert</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(ev)}
+                                title="Copy event info as Markdown"
+                                className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/80 transition-colors"
+                              >
+                                {copiedEventId === ev.id ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                                <span>Copy</span>
+                              </button>
+
+                              {ev.meetingLink && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenMeetingLink(ev.meetingLink)}
+                                  title={ev.meetingLink}
+                                  className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-[11px] font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition-colors"
+                                >
+                                  <Video className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Join Meeting</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Footer Sync Status */}
+          <div className="px-3 py-1.5 border-t border-workspace-border flex items-center justify-between text-[10px] text-zinc-500 shrink-0">
+            <span>
+              {isSyncing
+                ? 'Syncing calendars...'
+                : lastSyncedAt
+                ? `${anyFromCache ? 'Cached' : 'Synced'} ${formatSyncStamp(lastSyncedAt, timeFormat)}`
+                : 'Not synced yet'}
+            </span>
+            <span>{visibleEvents.length} events</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

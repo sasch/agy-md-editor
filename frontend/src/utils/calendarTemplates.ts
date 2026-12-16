@@ -1,0 +1,380 @@
+import {
+  CalendarAttendee,
+  CalendarEvent,
+  CalendarTimeFormat,
+  CalendarWeekStart,
+} from '../types/calendar';
+import { FileNode } from '../types/workspace';
+
+export const DEFAULT_CALENDAR_FILENAME_PATTERN = '{{date}} - {{title}}.md';
+
+export const DEFAULT_CALENDAR_NOTE_TEMPLATE = `---
+title: "{{title}}"
+date: {{date}}
+time: "{{time}}"
+calendar: "{{calendar}}"
+location: "{{location}}"
+---
+
+# {{title}}
+
+- **Date:** {{date}}
+- **Time:** {{time}}
+- **Calendar:** {{calendar}}
+- **Location:** {{location}}
+- **Organizer:** {{organizer}}
+- **Meeting Link:** [Join Meeting]({{meeting_link}})
+
+## Attendees
+
+{{attendees_list}}
+
+## Description
+
+{{description}}
+
+## Notes
+
+- 
+
+## Action Items
+
+- [ ] 
+`;
+
+export const CALENDAR_TEMPLATE_PLACEHOLDERS: Array<{ token: string; description: string }> = [
+  { token: '{{title}}', description: 'Event title' },
+  { token: '{{date}}', description: 'Start date (YYYY-MM-DD)' },
+  { token: '{{start_time}}', description: 'Start time (or All day)' },
+  { token: '{{end_time}}', description: 'End time' },
+  { token: '{{time}}', description: 'Time range (e.g. 14:00 - 15:00 or All day)' },
+  { token: '{{calendar}}', description: 'Calendar name' },
+  { token: '{{location}}', description: 'Event location' },
+  { token: '{{organizer}}', description: 'Event organizer' },
+  { token: '{{attendees}}', description: 'Comma-separated attendee names' },
+  { token: '{{attendees_list}}', description: 'Markdown bullet list of attendees' },
+  { token: '{{meeting_link}}', description: 'Auto-detected Zoom/Teams/Meet URL' },
+  { token: '{{description}}', description: 'Cleaned event description' },
+];
+
+export function formatLocalDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function parseDateKey(dateKey: string): Date {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+export function addDaysToDateKey(dateKey: string, deltaDays: number): string {
+  const dt = parseDateKey(dateKey);
+  dt.setDate(dt.getDate() + deltaDays);
+  return formatLocalDateKey(dt);
+}
+
+export function formatTimeFromISO(iso: string, timeFormat: CalendarTimeFormat): string {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  const hours = dt.getHours();
+  const minutes = String(dt.getMinutes()).padStart(2, '0');
+  if (timeFormat === '12h') {
+    const suffix = hours >= 12 ? 'PM' : 'AM';
+    const h12 = hours % 12 || 12;
+    return `${h12}:${minutes} ${suffix}`;
+  }
+  return `${String(hours).padStart(2, '0')}:${minutes}`;
+}
+
+export function formatEventTimeRange(
+  event: CalendarEvent,
+  timeFormat: CalendarTimeFormat
+): string {
+  if (event.allDay) {
+    if (event.endDate && event.endDate !== event.startDate) {
+      return `All day (${event.startDate} to ${event.endDate})`;
+    }
+    return 'All day';
+  }
+  const startStr = formatTimeFromISO(event.start, timeFormat);
+  const endStr = formatTimeFromISO(event.end, timeFormat);
+  if (startStr && endStr && startStr !== endStr) {
+    return `${startStr} - ${endStr}`;
+  }
+  return startStr || 'All day';
+}
+
+function formatAttendeeLine(a: CalendarAttendee): string {
+  const name = a.name?.trim() || a.email?.trim() || '';
+  const email = a.email?.trim() || '';
+  if (!name) return '';
+  if (email && name.toLowerCase() !== email.toLowerCase()) {
+    return `- ${name} (${email})`;
+  }
+  return `- ${name}`;
+}
+
+function escapeYamlDoubleQuoted(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ');
+}
+
+function buildPlaceholderValues(
+  event: CalendarEvent,
+  timeFormat: CalendarTimeFormat
+): Record<string, string> {
+  const startTime = event.allDay ? 'All day' : formatTimeFromISO(event.start, timeFormat);
+  const endTime = event.allDay ? '' : formatTimeFromISO(event.end, timeFormat);
+  const timeRange = formatEventTimeRange(event, timeFormat);
+  const attendeesInline = (event.attendees || [])
+    .map((a) => a.name || a.email)
+    .filter(Boolean)
+    .join(', ');
+  const attendeesList = (event.attendees || [])
+    .map(formatAttendeeLine)
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    title: event.title || 'Untitled Event',
+    date: event.startDate || '',
+    start_time: startTime,
+    end_time: endTime,
+    time: timeRange,
+    calendar: event.calendarName || '',
+    location: event.location || '',
+    organizer: event.organizer || '',
+    attendees: attendeesInline,
+    attendees_list: attendeesList,
+    meeting_link: event.meetingLink || '',
+    description: event.description || '',
+  };
+}
+
+/**
+ * Renders a user-configurable Markdown template for a calendar event.
+ * Lines that consist solely of a metadata label or YAML key paired with an empty placeholder
+ * are omitted cleanly so generated notes have no dangling empty fields.
+ */
+export function renderEventTemplate(
+  event: CalendarEvent,
+  template: string,
+  timeFormat: CalendarTimeFormat
+): string {
+  const values = buildPlaceholderValues(event, timeFormat);
+  const normalized = (template || DEFAULT_CALENDAR_NOTE_TEMPLATE).replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+
+  let inFrontmatter = false;
+  const rendered: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (i === 0 && line.trim() === '---') {
+      inFrontmatter = true;
+      rendered.push(line);
+      continue;
+    }
+    if (inFrontmatter && line.trim() === '---') {
+      inFrontmatter = false;
+      rendered.push(line);
+      continue;
+    }
+
+    // Detect lines with placeholders where EVERY placeholder on the line resolved to empty
+    const tokens = Array.from(line.matchAll(/\{\{([a-z_]+)\}\}/g)).map((m) => m[1]);
+    if (tokens.length > 0 && tokens.every((key) => !(values[key] ?? '').trim())) {
+      const isYamlKeyValue = inFrontmatter && /^[a-zA-Z0-9_-]+:\s*/.test(line);
+      const isMetadataBullet = /^\s*[-*]\s+\*\*[^*]+:\*\*\s*/.test(line);
+      const isBarePlaceholder = /^\s*\{\{[a-z_]+\}\}\s*$/.test(line);
+      if (isYamlKeyValue || isMetadataBullet) {
+        continue;
+      }
+      if (isBarePlaceholder) {
+        // Also drop the immediately preceding Markdown heading if it only introduced this empty block
+        let prevIdx = rendered.length - 1;
+        while (prevIdx >= 0 && rendered[prevIdx].trim() === '') {
+          prevIdx--;
+        }
+        if (prevIdx >= 0 && /^#{2,6}\s+/.test(rendered[prevIdx])) {
+          rendered.splice(prevIdx);
+        }
+        continue;
+      }
+    }
+
+    const replaced = line.replace(/\{\{([a-z_]+)\}\}/g, (match, key: string) => {
+      if (!(key in values)) return match;
+      const val = values[key];
+      if (inFrontmatter) {
+        return escapeYamlDoubleQuoted(val);
+      }
+      return val;
+    });
+    rendered.push(replaced);
+  }
+
+  // Collapse runs of 3+ blank lines created by omitted sections
+  return rendered.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+}
+
+/**
+ * Renders a compact, frontmatter-free Markdown snippet suitable for inserting into
+ * an existing note or copying to the clipboard.
+ */
+export function renderEventSnippet(
+  event: CalendarEvent,
+  timeFormat: CalendarTimeFormat
+): string {
+  const timeRange = formatEventTimeRange(event, timeFormat);
+  const lines: string[] = [];
+  lines.push(`## ${event.title || 'Untitled Event'} (${event.startDate}, ${timeRange})`);
+  lines.push('');
+
+  if (event.calendarName) {
+    lines.push(`- **Calendar:** ${event.calendarName}`);
+  }
+  if (event.location) {
+    lines.push(`- **Location:** ${event.location}`);
+  }
+  if (event.meetingLink) {
+    lines.push(`- **Meeting Link:** [Join Meeting](${event.meetingLink})`);
+  }
+  if (event.organizer) {
+    lines.push(`- **Organizer:** ${event.organizer}`);
+  }
+  if (event.attendees && event.attendees.length > 0) {
+    const names = event.attendees.map((a) => a.name || a.email).filter(Boolean);
+    if (names.length > 0) {
+      lines.push(`- **Attendees:** ${names.join(', ')}`);
+    }
+  }
+
+  if (event.description) {
+    lines.push('');
+    lines.push(event.description);
+  }
+
+  return lines.join('\n').trim() + '\n';
+}
+
+/**
+ * Sanitizes a single filename component for cross-platform safety (Linux, macOS, Windows).
+ */
+export function sanitizeFilenameSegment(raw: string): string {
+  let clean = raw
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+|\.+$/g, '')
+    .trim();
+
+  if (clean.length > 120) {
+    clean = clean.slice(0, 120).trim();
+  }
+  return clean || 'Event Note';
+}
+
+/**
+ * Computes the workspace-relative Markdown path for an event note based on the
+ * configured target folder and filename pattern.
+ */
+export function buildEventNotePath(
+  event: CalendarEvent,
+  targetFolder: string,
+  filenamePattern: string,
+  timeFormat: CalendarTimeFormat
+): string {
+  const values = buildPlaceholderValues(event, timeFormat);
+  const pattern = (filenamePattern || DEFAULT_CALENDAR_FILENAME_PATTERN).trim();
+
+  const rawName = pattern.replace(/\{\{([a-z_]+)\}\}/g, (match, key: string) => {
+    if (!(key in values)) return match;
+    return values[key];
+  });
+
+  // Strip trailing .md before sanitizing so we always finish with a single .md extension
+  const withoutExt = rawName.replace(/\.md$/i, '');
+  const safeBase = sanitizeFilenameSegment(withoutExt);
+  const fileName = `${safeBase}.md`;
+
+  const cleanFolder = (targetFolder || '')
+    .replace(/\\/g, '/')
+    .split('/')
+    .map((seg) => seg.trim())
+    .filter((seg) => seg && seg !== '.' && seg !== '..')
+    .join('/');
+
+  return cleanFolder ? `${cleanFolder}/${fileName}` : fileName;
+}
+
+/**
+ * Checks whether a workspace-relative path already exists in the loaded FileNode tree.
+ */
+export function doesPathExistInTree(root: FileNode | null, relPath: string): boolean {
+  if (!root || !relPath) return false;
+  const needle = relPath.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+
+  const walk = (node: FileNode): boolean => {
+    if (!node.isDir && node.path) {
+      const normalized = node.path.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
+      if (normalized === needle) return true;
+    }
+    if (node.children) {
+      for (const child of node.children) {
+        if (walk(child)) return true;
+      }
+    }
+    return false;
+  };
+
+  return walk(root);
+}
+
+/**
+ * Returns true if the calendar event occurs on (or spans across) the given YYYY-MM-DD date.
+ */
+export function eventOccursOnDate(event: CalendarEvent, dateKey: string): boolean {
+  if (!event.startDate || !dateKey) return false;
+  const endKey = event.endDate || event.startDate;
+  return dateKey >= event.startDate && dateKey <= endKey;
+}
+
+export interface MonthGridCell {
+  dateKey: string;
+  dayOfMonth: number;
+  inCurrentMonth: boolean;
+}
+
+/**
+ * Builds a 42-cell (6-week) calendar grid for the given year and 0-indexed month.
+ */
+export function buildMonthGrid(
+  year: number,
+  monthZeroBased: number,
+  weekStartsOn: CalendarWeekStart
+): MonthGridCell[] {
+  const firstOfMonth = new Date(year, monthZeroBased, 1);
+  const jsDay = firstOfMonth.getDay(); // 0=Sun..6=Sat
+  const offset = weekStartsOn === 'monday' ? (jsDay + 6) % 7 : jsDay;
+
+  const gridStart = new Date(year, monthZeroBased, 1 - offset);
+  const cells: MonthGridCell[] = [];
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+    cells.push({
+      dateKey: formatLocalDateKey(d),
+      dayOfMonth: d.getDate(),
+      inCurrentMonth: d.getMonth() === monthZeroBased,
+    });
+  }
+  return cells;
+}
+
+export function getWeekdayLabels(weekStartsOn: CalendarWeekStart): string[] {
+  return weekStartsOn === 'monday'
+    ? ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
+    : ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+}

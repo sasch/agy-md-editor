@@ -14,8 +14,10 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/pkg/browser"
+	"github.com/sasch/agy-md-editor/internal/calendar"
 	"github.com/sasch/agy-md-editor/internal/clipboard"
 	"github.com/sasch/agy-md-editor/internal/config"
 	"github.com/sasch/agy-md-editor/internal/git"
@@ -35,6 +37,12 @@ type StartupState struct {
 	ValidRecent          []string `json:"validRecent"`
 }
 
+// CalendarNoteResult describes the result of creating or opening a note from a calendar event.
+type CalendarNoteResult struct {
+	Path    string `json:"path"`
+	Created bool   `json:"created"`
+}
+
 // App struct manages the core desktop application lifecycle and backend API
 type App struct {
 	ctx                  context.Context
@@ -42,6 +50,7 @@ type App struct {
 	ws                   *workspace.Workspace
 	wt                   *watcher.Watcher
 	gm                   *git.Manager
+	cal                  *calendar.Manager
 	appConfig            *config.AppConfig
 	missingLastWorkspace string
 }
@@ -986,5 +995,244 @@ func (a *App) InstallUpdate(downloadURL string) error {
 		wailsRuntime.Quit(a.ctx)
 	}
 	return nil
+}
+
+func (a *App) calendarManager() *calendar.Manager {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.cal == nil {
+		a.cal = calendar.NewManager()
+	}
+	return a.cal
+}
+
+func (a *App) ensureConfig() *config.AppConfig {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.appConfig == nil {
+		cfg, _ := config.LoadConfig()
+		a.appConfig = cfg
+	}
+	return a.appConfig
+}
+
+func parseCalendarWindow(startISO, endISO string) (time.Time, time.Time) {
+	now := time.Now()
+	rangeStart := time.Date(now.Year(), now.Month()-3, 1, 0, 0, 0, 0, time.Local)
+	rangeEnd := time.Date(now.Year(), now.Month()+7, 0, 23, 59, 59, 0, time.Local)
+
+	if s := strings.TrimSpace(startISO); s != "" {
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			rangeStart = t
+		} else if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
+			rangeStart = t
+		}
+	}
+	if e := strings.TrimSpace(endISO); e != "" {
+		if t, err := time.Parse(time.RFC3339, e); err == nil {
+			rangeEnd = t
+		} else if t, err := time.ParseInLocation("2006-01-02", e, time.Local); err == nil {
+			rangeEnd = time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, time.Local)
+		}
+	}
+	if rangeEnd.Before(rangeStart) {
+		rangeEnd = rangeStart.AddDate(0, 6, 0)
+	}
+	return rangeStart, rangeEnd
+}
+
+// GetCalendarSources returns the globally persisted list of iCal calendar sources.
+func (a *App) GetCalendarSources() []config.CalendarSource {
+	cfg := a.ensureConfig()
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if cfg == nil || len(cfg.Calendars) == 0 {
+		return []config.CalendarSource{}
+	}
+	out := make([]config.CalendarSource, len(cfg.Calendars))
+	copy(out, cfg.Calendars)
+	return out
+}
+
+// SaveCalendarSources validates and persists the global list of iCal calendar sources.
+func (a *App) SaveCalendarSources(sources []config.CalendarSource) error {
+	cleaned := make([]config.CalendarSource, 0, len(sources))
+	for _, s := range sources {
+		id := strings.TrimSpace(s.ID)
+		name := strings.TrimSpace(s.Name)
+		loc := strings.TrimSpace(s.Location)
+		kind := strings.ToLower(strings.TrimSpace(s.Kind))
+		if kind != "file" {
+			kind = "url"
+		}
+		if id == "" || loc == "" {
+			continue
+		}
+		if name == "" {
+			name = "Calendar"
+		}
+		color := strings.TrimSpace(s.Color)
+		if color == "" {
+			color = "#3b82f6"
+		}
+		cleaned = append(cleaned, config.CalendarSource{
+			ID:       id,
+			Name:     name,
+			Kind:     kind,
+			Location: loc,
+			Color:    color,
+			Enabled:  s.Enabled,
+		})
+	}
+
+	cfg := a.ensureConfig()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if cfg == nil {
+		return fmt.Errorf("app config not available")
+	}
+	return cfg.SetCalendars(cleaned)
+}
+
+// SelectICSFileDialog opens a native OS file picker filtered to iCal (.ics) files.
+func (a *App) SelectICSFileDialog() (string, error) {
+	if a.ctx == nil {
+		return "", fmt.Errorf("app context not initialized")
+	}
+	defaultDir := defaultBrowseDirectory()
+	return wailsRuntime.OpenFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+		Title:            "Select iCal (.ics) File",
+		DefaultDirectory: defaultDir,
+		Filters: []wailsRuntime.FileFilter{
+			{
+				DisplayName: "iCalendar Files (*.ics;*.ical;*.ifb)",
+				Pattern:     "*.ics;*.ical;*.ifb",
+			},
+			{
+				DisplayName: "All Files (*.*)",
+				Pattern:     "*.*",
+			},
+		},
+	})
+}
+
+// GetCachedCalendarEvents loads calendar events immediately from local disk cache and local .ics files.
+func (a *App) GetCachedCalendarEvents(startISO, endISO string) (*calendar.SyncResult, error) {
+	sources := a.GetCalendarSources()
+	rangeStart, rangeEnd := parseCalendarWindow(startISO, endISO)
+	return a.calendarManager().LoadCached(sources, rangeStart, rangeEnd), nil
+}
+
+// SyncCalendars fetches all enabled remote .ics feeds and reads local .ics files,
+// updating the local disk cache and falling back to cache when offline.
+func (a *App) SyncCalendars(startISO, endISO string) (*calendar.SyncResult, error) {
+	sources := a.GetCalendarSources()
+	rangeStart, rangeEnd := parseCalendarWindow(startISO, endISO)
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return a.calendarManager().Sync(ctx, sources, rangeStart, rangeEnd), nil
+}
+
+// TestCalendarSource checks whether a single remote URL or local .ics file is reachable and valid,
+// returning the number of events found within a 1-year window around today.
+func (a *App) TestCalendarSource(src config.CalendarSource) (int, error) {
+	kind := strings.ToLower(strings.TrimSpace(src.Kind))
+	loc := strings.TrimSpace(src.Location)
+	if loc == "" {
+		return 0, fmt.Errorf("enter a calendar URL or file path")
+	}
+
+	var icsData string
+	var err error
+	if kind == "file" {
+		path := expandHomePath(loc)
+		raw, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return 0, fmt.Errorf("could not read file: %w", readErr)
+		}
+		icsData = string(raw)
+		if !strings.Contains(strings.ToUpper(icsData), "BEGIN:VCALENDAR") {
+			return 0, fmt.Errorf("file does not appear to be a valid iCal (.ics) file")
+		}
+	} else {
+		ctx := a.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		icsData, err = a.calendarManager().FetchRemoteICS(ctx, loc)
+		if err != nil {
+			return 0, err
+		}
+	}
+
+	now := time.Now()
+	rangeStart := now.AddDate(0, -6, 0)
+	rangeEnd := now.AddDate(0, 6, 0)
+	testSrc := src
+	if testSrc.ID == "" {
+		testSrc.ID = "test"
+	}
+	events, err := calendar.ParseICS(icsData, testSrc, rangeStart, rangeEnd, time.Local)
+	if err != nil {
+		return 0, err
+	}
+	return len(events), nil
+}
+
+// EnsureCalendarNote creates a Markdown note at relPath inside the active workspace if it does not
+// already exist. If the file already exists, it returns Created=false without overwriting it.
+func (a *App) EnsureCalendarNote(relPath string, content string) (*CalendarNoteResult, error) {
+	a.mu.RLock()
+	ws := a.ws
+	ctx := a.ctx
+	a.mu.RUnlock()
+
+	if ws == nil {
+		return nil, fmt.Errorf("no workspace open")
+	}
+
+	normalized := strings.ReplaceAll(strings.TrimSpace(relPath), "\\", "/")
+	normalized = strings.TrimLeft(normalized, "/")
+	if normalized == "" {
+		return nil, fmt.Errorf("note path cannot be empty")
+	}
+	cleanRel := filepath.Clean(filepath.FromSlash(normalized))
+	if filepath.IsAbs(cleanRel) || cleanRel == "." || cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(os.PathSeparator)) {
+		return nil, fmt.Errorf("invalid note path outside workspace")
+	}
+
+	absPath := filepath.Join(ws.Root, cleanRel)
+	relCheck, err := filepath.Rel(ws.Root, absPath)
+	if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(os.PathSeparator)) {
+		return nil, fmt.Errorf("invalid note path outside workspace")
+	}
+
+	slashRel := filepath.ToSlash(cleanRel)
+	if fi, err := os.Stat(absPath); err == nil {
+		if fi.IsDir() {
+			return nil, fmt.Errorf("target path %q is a directory", slashRel)
+		}
+		return &CalendarNoteResult{
+			Path:    slashRel,
+			Created: false,
+		}, nil
+	}
+
+	if err := os.MkdirAll(filepath.Dir(absPath), 0755); err != nil {
+		return nil, fmt.Errorf("failed to create target folder: %w", err)
+	}
+	if err := os.WriteFile(absPath, []byte(content), 0644); err != nil {
+		return nil, fmt.Errorf("failed to write note: %w", err)
+	}
+	if ctx != nil {
+		wailsRuntime.EventsEmit(ctx, "tree_changed")
+	}
+
+	return &CalendarNoteResult{
+		Path:    slashRel,
+		Created: true,
+	}, nil
 }
 

@@ -1,7 +1,41 @@
 import React, { useState, useEffect } from 'react';
-import { X, Settings, Sliders, Type, GitBranch, FolderOpen, Check, ChevronDown } from 'lucide-react';
-import { selectWorkspaceDialog } from '../../utils/api';
+import {
+  X,
+  Settings,
+  Sliders,
+  Type,
+  GitBranch,
+  FolderOpen,
+  Check,
+  ChevronDown,
+  CalendarDays,
+  Plus,
+  Trash2,
+  Pencil,
+  Link,
+  FileText,
+  RotateCcw,
+  Loader2,
+  AlertCircle,
+} from 'lucide-react';
+import {
+  selectWorkspaceDialog,
+  selectICSFileDialog,
+  testCalendarSource,
+} from '../../utils/api';
 import { SpellcheckMode } from '../../utils/spellchecker';
+import {
+  CalendarSource,
+  CalendarTimeFormat,
+  CalendarWeekStart,
+} from '../../types/calendar';
+import {
+  CALENDAR_TEMPLATE_PLACEHOLDERS,
+  DEFAULT_CALENDAR_FILENAME_PATTERN,
+  DEFAULT_CALENDAR_NOTE_TEMPLATE,
+} from '../../utils/calendarTemplates';
+
+export type SettingsTab = 'general' | 'editor' | 'git' | 'calendar';
 
 export interface EditorSettings {
   autoSave: boolean;
@@ -14,6 +48,12 @@ export interface EditorSettings {
   spellcheckMode: SpellcheckMode;
   smartTypography: boolean;
   checkUpdatesOnStartup: boolean;
+  calendarSyncIntervalMin: number;
+  calendarWeekStartsOn: CalendarWeekStart;
+  calendarTimeFormat: CalendarTimeFormat;
+  calendarNoteFolder: string;
+  calendarFilenamePattern: string;
+  calendarNoteTemplate: string;
 }
 
 const DEFAULT_SETTINGS: EditorSettings = {
@@ -27,7 +67,22 @@ const DEFAULT_SETTINGS: EditorSettings = {
   spellcheckMode: 'both',
   smartTypography: true,
   checkUpdatesOnStartup: true,
+  calendarSyncIntervalMin: 15,
+  calendarWeekStartsOn: 'monday',
+  calendarTimeFormat: '24h',
+  calendarNoteFolder: '',
+  calendarFilenamePattern: DEFAULT_CALENDAR_FILENAME_PATTERN,
+  calendarNoteTemplate: DEFAULT_CALENDAR_NOTE_TEMPLATE,
 };
+
+const CALENDAR_COLOR_SWATCHES = [
+  '#3b82f6', // blue
+  '#10b981', // emerald
+  '#f59e0b', // amber
+  '#a855f7', // purple
+  '#f43f5e', // rose
+  '#06b6d4', // cyan
+];
 
 export function loadSettings(): EditorSettings {
   try {
@@ -56,25 +111,44 @@ export function saveSettings(settings: EditorSettings) {
 
 interface SettingsModalProps {
   isOpen: boolean;
+  initialTab?: SettingsTab;
+  calendarSources?: CalendarSource[];
+  onSaveCalendarSources?: (sources: CalendarSource[]) => Promise<void> | void;
   onClose: () => void;
   onSettingsChanged: (settings: EditorSettings) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
+  initialTab = 'general',
+  calendarSources = [],
+  onSaveCalendarSources,
   onClose,
   onSettingsChanged,
 }) => {
-  const [activeTab, setActiveTab] = useState<'general' | 'editor' | 'git'>('general');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [settings, setSettings] = useState<EditorSettings>(loadSettings);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  // Calendar source editor form state
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formName, setFormName] = useState('');
+  const [formKind, setFormKind] = useState<'url' | 'file'>('url');
+  const [formLocation, setFormLocation] = useState('');
+  const [formColor, setFormColor] = useState(CALENDAR_COLOR_SWATCHES[0]);
+  const [isTestingFeed, setIsTestingFeed] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
   useEffect(() => {
     if (isOpen) {
+      setActiveTab(initialTab);
       setSettings(loadSettings());
       setSavedNotice(false);
+      setIsFormOpen(false);
+      setTestResult(null);
     }
-  }, [isOpen]);
+  }, [isOpen, initialTab]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -111,6 +185,130 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const openAddCalendarForm = () => {
+    setEditingId(null);
+    setFormName('');
+    setFormKind('url');
+    setFormLocation('');
+    setFormColor(CALENDAR_COLOR_SWATCHES[calendarSources.length % CALENDAR_COLOR_SWATCHES.length]);
+    setTestResult(null);
+    setIsFormOpen(true);
+  };
+
+  const openEditCalendarForm = (src: CalendarSource) => {
+    setEditingId(src.id);
+    setFormName(src.name);
+    setFormKind(src.kind);
+    setFormLocation(src.location);
+    setFormColor(src.color || CALENDAR_COLOR_SWATCHES[0]);
+    setTestResult(null);
+    setIsFormOpen(true);
+  };
+
+  const handleBrowseICSFile = async () => {
+    try {
+      const picked = await selectICSFileDialog();
+      if (picked) {
+        setFormLocation(picked);
+        if (!formName.trim()) {
+          const base = picked.split(/[/\\]/).pop() || 'Local Calendar';
+          setFormName(base.replace(/\.ics$/i, ''));
+        }
+        setTestResult(null);
+      }
+    } catch (err) {
+      console.error('Failed to pick .ics file', err);
+    }
+  };
+
+  const handleTestCalendarFeed = async () => {
+    if (!formLocation.trim()) {
+      setTestResult({ ok: false, message: 'Enter an iCal URL or select a local .ics file first.' });
+      return;
+    }
+    setIsTestingFeed(true);
+    setTestResult(null);
+    try {
+      const count = await testCalendarSource({
+        id: editingId || 'test',
+        name: formName.trim() || 'Test',
+        kind: formKind,
+        location: formLocation.trim(),
+        color: formColor,
+        enabled: true,
+      });
+      setTestResult({
+        ok: true,
+        message: `Connected! Found ${count} event${count === 1 ? '' : 's'} within ±6 months.`,
+      });
+    } catch (err: any) {
+      setTestResult({
+        ok: false,
+        message: err?.message || String(err) || 'Could not load calendar feed.',
+      });
+    } finally {
+      setIsTestingFeed(false);
+    }
+  };
+
+  const handleSaveCalendarForm = async () => {
+    const loc = formLocation.trim();
+    if (!loc || !onSaveCalendarSources) return;
+    const name = formName.trim() || (formKind === 'file' ? loc.split(/[/\\]/).pop() || 'Local Calendar' : 'Calendar');
+
+    let updated: CalendarSource[];
+    if (editingId) {
+      updated = calendarSources.map((s) =>
+        s.id === editingId
+          ? { ...s, name, kind: formKind, location: loc, color: formColor }
+          : s
+      );
+    } else {
+      updated = [
+        ...calendarSources,
+        {
+          id: `cal-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name,
+          kind: formKind,
+          location: loc,
+          color: formColor,
+          enabled: true,
+        },
+      ];
+    }
+
+    await onSaveCalendarSources(updated);
+    setIsFormOpen(false);
+    setTestResult(null);
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 1500);
+  };
+
+  const handleToggleCalendarEnabled = async (id: string) => {
+    if (!onSaveCalendarSources) return;
+    const updated = calendarSources.map((s) =>
+      s.id === id ? { ...s, enabled: !s.enabled } : s
+    );
+    await onSaveCalendarSources(updated);
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 1500);
+  };
+
+  const handleRemoveCalendar = async (id: string) => {
+    if (!onSaveCalendarSources) return;
+    const updated = calendarSources.filter((s) => s.id !== id);
+    await onSaveCalendarSources(updated);
+    if (editingId === id) {
+      setIsFormOpen(false);
+    }
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 1500);
+  };
+
+  const handleAppendTemplateToken = (token: string) => {
+    handleChange('calendarNoteTemplate', `${settings.calendarNoteTemplate}${token}`);
+  };
+
   return (
     <div
       onClick={onClose}
@@ -118,7 +316,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-zinc-900 border border-zinc-700 w-full max-w-xl rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+        className="bg-zinc-900 border border-zinc-700 w-full max-w-2xl rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-800 bg-zinc-950/60">
@@ -172,6 +370,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               <GitBranch className="w-3.5 h-3.5" />
               <span>Git</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('calendar')}
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                activeTab === 'calendar'
+                  ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30'
+                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50'
+              }`}
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              <span>Calendar</span>
             </button>
           </div>
 
@@ -371,6 +581,407 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => handleChange('gitAutoRefresh', e.target.checked)}
                     className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-blue-600 focus:ring-0 cursor-pointer"
                   />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'calendar' && (
+              <div className="space-y-5">
+                {/* Calendar Sources Section */}
+                <div className="space-y-2.5 pb-4 border-b border-zinc-800/60">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-medium text-zinc-100">iCal Calendar Sources</div>
+                      <div className="text-zinc-400 text-[11px]">
+                        Stored globally in app config (never inside your workspace Git repo)
+                      </div>
+                    </div>
+                    {!isFormOpen && (
+                      <button
+                        type="button"
+                        onClick={openAddCalendarForm}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-medium transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Calendar</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Configured Calendars List */}
+                  {calendarSources.length === 0 && !isFormOpen ? (
+                    <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/40 p-3 text-center text-[11px] text-zinc-500">
+                      No calendars added yet. Click &ldquo;Add Calendar&rdquo; to subscribe to an .ics / webcal:// URL or pick a local .ics file.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {calendarSources.map((src) => (
+                        <div
+                          key={src.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-zinc-950/60 border border-zinc-800"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={src.enabled}
+                              onChange={() => void handleToggleCalendarEnabled(src.id)}
+                              title={src.enabled ? 'Disable feed' : 'Enable feed'}
+                              className="w-3.5 h-3.5 rounded bg-zinc-800 border-zinc-700 text-blue-600 focus:ring-0 cursor-pointer shrink-0"
+                            />
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: src.color || '#3b82f6' }}
+                            />
+                            <div className="min-w-0">
+                              <div className="font-medium text-zinc-100 truncate">{src.name}</div>
+                              <div className="text-[10px] text-zinc-500 font-mono truncate max-w-[260px]">
+                                {src.kind === 'file' ? 'File: ' : ''}
+                                {src.location}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openEditCalendarForm(src)}
+                              title="Edit calendar"
+                              className="p-1.5 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveCalendar(src.id)}
+                              title="Remove calendar"
+                              className="p-1.5 rounded text-zinc-400 hover:text-red-400 hover:bg-zinc-800 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Add / Edit Calendar Form */}
+                  {isFormOpen && (
+                    <div className="rounded-lg border border-zinc-700 bg-zinc-950/80 p-3.5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-zinc-100">
+                          {editingId ? 'Edit Calendar Source' : 'New Calendar Source'}
+                        </span>
+                        <div className="flex items-center gap-1 bg-zinc-900 p-0.5 rounded-md border border-zinc-800">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFormKind('url');
+                              setTestResult(null);
+                            }}
+                            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                              formKind === 'url'
+                                ? 'bg-blue-600 text-white'
+                                : 'text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            <Link className="w-3 h-3" />
+                            <span>Remote URL</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFormKind('file');
+                              setTestResult(null);
+                            }}
+                            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                              formKind === 'file'
+                                ? 'bg-blue-600 text-white'
+                                : 'text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            <FileText className="w-3 h-3" />
+                            <span>Local .ics</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <label className="text-[11px] text-zinc-400">Name</label>
+                          <input
+                            type="text"
+                            value={formName}
+                            onChange={(e) => setFormName(e.target.value)}
+                            placeholder="e.g. Work, Personal"
+                            className="w-full bg-zinc-800 border border-zinc-700 rounded px-2.5 py-1.5 text-zinc-100 text-xs focus:outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[11px] text-zinc-400">Color</label>
+                          <div className="flex items-center gap-2 py-1.5">
+                            {CALENDAR_COLOR_SWATCHES.map((swatch) => (
+                              <button
+                                key={swatch}
+                                type="button"
+                                onClick={() => setFormColor(swatch)}
+                                className={`w-5 h-5 rounded-full transition-transform ${
+                                  formColor === swatch
+                                    ? 'ring-2 ring-white ring-offset-2 ring-offset-zinc-950 scale-110'
+                                    : 'opacity-80 hover:opacity-100'
+                                }`}
+                                style={{ backgroundColor: swatch }}
+                                title={swatch}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] text-zinc-400">
+                          {formKind === 'url'
+                            ? 'iCal Feed URL (https:// or webcal://)'
+                            : 'Local .ics File Path'}
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={formLocation}
+                            onChange={(e) => {
+                              setFormLocation(e.target.value);
+                              setTestResult(null);
+                            }}
+                            placeholder={
+                              formKind === 'url'
+                                ? 'https://calendar.google.com/calendar/ical/.../basic.ics'
+                                : '/home/user/calendars/work.ics'
+                            }
+                            className="flex-1 bg-zinc-800 border border-zinc-700 rounded px-2.5 py-1.5 text-zinc-100 text-xs font-mono focus:outline-none focus:border-blue-500"
+                          />
+                          {formKind === 'file' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleBrowseICSFile()}
+                              className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 rounded text-zinc-200 flex items-center gap-1 transition-colors shrink-0"
+                            >
+                              <FolderOpen className="w-3.5 h-3.5 text-blue-400" />
+                              <span>Browse</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {testResult && (
+                        <div
+                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[11px] ${
+                            testResult.ok
+                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                              : 'bg-red-500/15 text-red-300 border border-red-500/30'
+                          }`}
+                        >
+                          {testResult.ok ? (
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>{testResult.message}</span>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleTestCalendarFeed()}
+                          disabled={isTestingFeed || !formLocation.trim()}
+                          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-[11px] font-medium disabled:opacity-40 transition-colors"
+                        >
+                          {isTestingFeed && <Loader2 className="w-3 h-3 animate-spin" />}
+                          <span>Test Feed</span>
+                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsFormOpen(false);
+                              setTestResult(null);
+                            }}
+                            className="px-2.5 py-1.5 rounded text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 text-[11px]"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveCalendarForm()}
+                            disabled={!formLocation.trim()}
+                            className="px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-medium disabled:opacity-40 transition-colors"
+                          >
+                            {editingId ? 'Save Changes' : 'Add Calendar'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Sync & Display Preferences */}
+                <div className="space-y-3 pb-4 border-b border-zinc-800/60">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-medium text-zinc-100">Auto-Sync Interval</div>
+                      <div className="text-zinc-400 text-[11px]">Background refresh cadence for remote feeds</div>
+                    </div>
+                    <div className="relative">
+                      <select
+                        value={settings.calendarSyncIntervalMin}
+                        onChange={(e) => handleChange('calendarSyncIntervalMin', Number(e.target.value))}
+                        className="appearance-none bg-zinc-800 border border-zinc-700 rounded-lg pl-3 pr-8 py-1.5 text-zinc-100 focus:outline-none focus:border-blue-500 text-xs cursor-pointer"
+                      >
+                        <option value={5} className="bg-zinc-900">Every 5 minutes</option>
+                        <option value={15} className="bg-zinc-900">Every 15 minutes</option>
+                        <option value={30} className="bg-zinc-900">Every 30 minutes</option>
+                        <option value={60} className="bg-zinc-900">Every 60 minutes</option>
+                        <option value={0} className="bg-zinc-900">Manual only</option>
+                      </select>
+                      <ChevronDown className="w-3.5 h-3.5 text-zinc-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-medium text-zinc-100">Week Starts On</div>
+                      <div className="text-zinc-400 text-[11px]">First column of the mini month calendar</div>
+                    </div>
+                    <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
+                      <button
+                        type="button"
+                        onClick={() => handleChange('calendarWeekStartsOn', 'monday')}
+                        className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
+                          settings.calendarWeekStartsOn === 'monday'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        Monday
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleChange('calendarWeekStartsOn', 'sunday')}
+                        className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
+                          settings.calendarWeekStartsOn === 'sunday'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        Sunday
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-medium text-zinc-100">Time Format</div>
+                      <div className="text-zinc-400 text-[11px]">Clock format in the calendar and generated notes</div>
+                    </div>
+                    <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
+                      <button
+                        type="button"
+                        onClick={() => handleChange('calendarTimeFormat', '24h')}
+                        className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
+                          settings.calendarTimeFormat === '24h'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        24h (14:30)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleChange('calendarTimeFormat', '12h')}
+                        className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
+                          settings.calendarTimeFormat === '12h'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        12h (2:30 PM)
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* New Note Creation & Template Section */}
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <div className="font-medium text-zinc-100">Default Target Folder</div>
+                      <div className="text-zinc-400 text-[11px]">
+                        Relative to workspace root (blank = root)
+                      </div>
+                      <input
+                        type="text"
+                        value={settings.calendarNoteFolder}
+                        onChange={(e) => handleChange('calendarNoteFolder', e.target.value)}
+                        placeholder="e.g. Meetings"
+                        className="w-full bg-zinc-800 border border-zinc-700 rounded px-2.5 py-1.5 text-zinc-200 text-xs font-mono focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="font-medium text-zinc-100">Filename Pattern</div>
+                      <div className="text-zinc-400 text-[11px]">
+                        Supports {'{{date}}'}, {'{{title}}'}, {'{{calendar}}'}
+                      </div>
+                      <input
+                        type="text"
+                        value={settings.calendarFilenamePattern}
+                        onChange={(e) => handleChange('calendarFilenamePattern', e.target.value)}
+                        placeholder={DEFAULT_CALENDAR_FILENAME_PATTERN}
+                        className="w-full bg-zinc-800 border border-zinc-700 rounded px-2.5 py-1.5 text-zinc-200 text-xs font-mono focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="font-medium text-zinc-100">Event Note Markdown Template</div>
+                        <div className="text-zinc-400 text-[11px]">
+                          Empty metadata lines and sections are omitted automatically
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleChange('calendarNoteTemplate', DEFAULT_CALENDAR_NOTE_TEMPLATE)}
+                        className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+                        title="Restore default note template"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset</span>
+                      </button>
+                    </div>
+
+                    <textarea
+                      value={settings.calendarNoteTemplate}
+                      onChange={(e) => handleChange('calendarNoteTemplate', e.target.value)}
+                      rows={10}
+                      spellCheck={false}
+                      className="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2.5 text-[11px] font-mono text-zinc-200 focus:outline-none focus:border-blue-500 leading-relaxed"
+                    />
+
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {CALENDAR_TEMPLATE_PLACEHOLDERS.map((item) => (
+                        <button
+                          key={item.token}
+                          type="button"
+                          onClick={() => handleAppendTemplateToken(item.token)}
+                          title={`${item.description} (click to append)`}
+                          className="px-1.5 py-0.5 rounded bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700/70 text-[10px] font-mono text-sky-300 transition-colors"
+                        >
+                          {item.token}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

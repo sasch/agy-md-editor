@@ -30,6 +30,18 @@ export function DeleteItem(arg1) {
   return window['go']['main']['App']['DeleteItem'](arg1);
 }
 
+export function EnsureCalendarNote(arg1, arg2) {
+  return window['go']['main']['App']['EnsureCalendarNote'](arg1, arg2);
+}
+
+export function GetCachedCalendarEvents(arg1, arg2) {
+  return window['go']['main']['App']['GetCachedCalendarEvents'](arg1, arg2);
+}
+
+export function GetCalendarSources() {
+  return window['go']['main']['App']['GetCalendarSources']();
+}
+
 export function GetGitCommitDetail(arg1) {
   return window['go']['main']['App']['GetGitCommitDetail'](arg1);
 }
@@ -110,6 +122,10 @@ export function SaveBase64FileAs(arg1, arg2) {
   return window['go']['main']['App']['SaveBase64FileAs'](arg1, arg2);
 }
 
+export function SaveCalendarSources(arg1) {
+  return window['go']['main']['App']['SaveCalendarSources'](arg1);
+}
+
 export function SaveFile(arg1, arg2) {
   return window['go']['main']['App']['SaveFile'](arg1, arg2);
 }
@@ -130,6 +146,10 @@ export function SelectDirectoryDialog(arg1, arg2) {
   return window['go']['main']['App']['SelectDirectoryDialog'](arg1, arg2);
 }
 
+export function SelectICSFileDialog() {
+  return window['go']['main']['App']['SelectICSFileDialog']();
+}
+
 export function SelectWorkspaceDialog() {
   return window['go']['main']['App']['SelectWorkspaceDialog']();
 }
@@ -140,6 +160,14 @@ export function SetWindowTitle(arg1) {
 
 export function SwitchWorkspace(arg1) {
   return window['go']['main']['App']['SwitchWorkspace'](arg1);
+}
+
+export function SyncCalendars(arg1, arg2) {
+  return window['go']['main']['App']['SyncCalendars'](arg1, arg2);
+}
+
+export function TestCalendarSource(arg1) {
+  return window['go']['main']['App']['TestCalendarSource'](arg1);
 }
 
 export function UploadImage(arg1, arg2) {

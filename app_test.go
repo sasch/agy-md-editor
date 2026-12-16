@@ -287,3 +287,62 @@ func TestCloneWorkspaceRepo(t *testing.T) {
 		t.Fatalf("active workspace root = %q, want %q", gotRoot, wantDir)
 	}
 }
+
+func TestEnsureCalendarNoteCreatesAndNeverOverwrites(t *testing.T) {
+	wsDir := t.TempDir()
+	ws, err := workspace.New(wsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{ws: ws}
+
+	res, err := app.EnsureCalendarNote("Meetings/2026-12-16 - Sync.md", "# Sync\n")
+	if err != nil {
+		t.Fatalf("EnsureCalendarNote create: %v", err)
+	}
+	if !res.Created || res.Path != "Meetings/2026-12-16 - Sync.md" {
+		t.Fatalf("unexpected create result: %+v", res)
+	}
+
+	// Second call must NOT overwrite existing user edits
+	absFile := filepath.Join(wsDir, "Meetings", "2026-12-16 - Sync.md")
+	if err := os.WriteFile(absFile, []byte("# Sync\nUser notes here.\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	res2, err := app.EnsureCalendarNote("Meetings/2026-12-16 - Sync.md", "# Overwritten\n")
+	if err != nil {
+		t.Fatalf("EnsureCalendarNote existing: %v", err)
+	}
+	if res2.Created {
+		t.Fatalf("expected Created=false for existing file")
+	}
+	data, _ := os.ReadFile(absFile)
+	if !strings.Contains(string(data), "User notes here.") {
+		t.Fatalf("existing note content was overwritten: %q", string(data))
+	}
+
+	// Path traversal must be rejected
+	if _, err := app.EnsureCalendarNote("../escape.md", "bad"); err == nil {
+		t.Fatalf("expected error for path traversal outside workspace")
+	}
+}
+
+func TestCalendarSourcesRoundTrip(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := NewAppWithConfig(cfg)
+
+	sources := []config.CalendarSource{
+		{ID: "cal-1", Name: "Work", Kind: "url", Location: "https://example.com/cal.ics", Color: "#3b82f6", Enabled: true},
+	}
+	if err := app.SaveCalendarSources(sources); err != nil {
+		t.Fatalf("SaveCalendarSources: %v", err)
+	}
+	got := app.GetCalendarSources()
+	if len(got) != 1 || got[0].Name != "Work" || got[0].Location != "https://example.com/cal.ics" {
+		t.Fatalf("unexpected GetCalendarSources: %+v", got)
+	}
+}

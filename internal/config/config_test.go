@@ -117,3 +117,42 @@ func TestSetWindowStatePersistsAndReloads(t *testing.T) {
 		t.Fatalf("reloaded WindowState = %+v, want %+v", *reloaded.Window, want)
 	}
 }
+
+func TestSetCalendarsPersistsAndReloads(t *testing.T) {
+	cfgHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgHome)
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	want := []CalendarSource{
+		{
+			ID:       "work-1",
+			Name:     "Work",
+			Kind:     "url",
+			Location: "https://example.com/secret.ics",
+			Color:    "#3b82f6",
+			Enabled:  true,
+		},
+		{
+			ID:       "local-1",
+			Name:     "Local",
+			Kind:     "file",
+			Location: "/tmp/events.ics",
+			Color:    "#10b981",
+			Enabled:  false,
+		},
+	}
+	if err := cfg.SetCalendars(want); err != nil {
+		t.Fatalf("SetCalendars: %v", err)
+	}
+
+	reloaded, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("reload LoadConfig: %v", err)
+	}
+	if len(reloaded.Calendars) != 2 || reloaded.Calendars[0] != want[0] || reloaded.Calendars[1] != want[1] {
+		t.Fatalf("reloaded Calendars = %+v, want %+v", reloaded.Calendars, want)
+	}
+}

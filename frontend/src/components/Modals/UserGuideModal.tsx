@@ -8,6 +8,7 @@ import {
   Link2,
   Workflow,
   FolderSearch,
+  CalendarDays,
   GitBranch,
   Printer,
   Keyboard,
@@ -38,6 +39,7 @@ const SECTION_ICONS: Record<GuideSectionId, React.ReactNode> = {
   'links-images-outline': <Link2 className="w-3.5 h-3.5 shrink-0" />,
   diagrams: <Workflow className="w-3.5 h-3.5 shrink-0" />,
   'explorer-search': <FolderSearch className="w-3.5 h-3.5 shrink-0" />,
+  calendar: <CalendarDays className="w-3.5 h-3.5 shrink-0" />,
   'git-sync': <GitBranch className="w-3.5 h-3.5 shrink-0" />,
   'print-settings': <Printer className="w-3.5 h-3.5 shrink-0" />,
 };

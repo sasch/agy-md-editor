@@ -22,7 +22,20 @@ import {
   checkForUpdate,
   switchWorkspace,
   UpdateInfo,
+  fetchCalendarSources,
+  saveCalendarSources,
+  fetchCachedCalendarEvents,
+  syncCalendars,
+  ensureCalendarNote,
 } from './utils/api';
+import { CalendarEvent, CalendarSource, FeedStatus } from './types/calendar';
+import {
+  buildEventNotePath,
+  formatLocalDateKey,
+  renderEventSnippet,
+  renderEventTemplate,
+} from './utils/calendarTemplates';
+import { CalendarSidebar } from './components/Calendar/CalendarSidebar';
 import { TabBar } from './components/Tabs/TabBar';
 import { FileTree } from './components/Sidebar/FileTree';
 import { WysiwygEditor } from './components/Editor/WysiwygEditor';
@@ -56,7 +69,7 @@ import { GlobalSearchPanel } from './components/Search/GlobalSearchPanel';
 import { GitSidebar } from './components/Git/GitSidebar';
 import { WorkspaceModal } from './components/Sidebar/WorkspaceModal';
 import { MenuBar } from './components/Menu/MenuBar';
-import { SettingsModal, EditorSettings, loadSettings, saveSettings } from './components/Modals/SettingsModal';
+import { SettingsModal, EditorSettings, SettingsTab, loadSettings, saveSettings } from './components/Modals/SettingsModal';
 import { AboutModal } from './components/Modals/AboutModal';
 import { VersionHistoryModal } from './components/Modals/VersionHistoryModal';
 import { UpdateModal } from './components/Modals/UpdateModal';
@@ -76,6 +89,7 @@ import {
   FileText,
   ArrowUpCircle,
   ListTree,
+  CalendarDays,
 } from 'lucide-react';
 
 export function App() {
@@ -88,13 +102,27 @@ export function App() {
   const openTabIdsRef = useRef<Set<string>>(new Set());
   openTabIdsRef.current = new Set(tabs.map((t) => t.id));
   const defaultWorkspaceAppliedRef = useRef(false);
-  const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | null>('explorer');
+  const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | 'calendar' | null>('explorer');
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isWorkspaceModal, setIsWorkspaceModal] = useState(false);
   const [isWelcomeSetupModal, setIsWelcomeSetupModal] = useState(false);
   const [startupState, setStartupState] = useState<StartupState | null>(null);
   const startupInitializedRef = useRef(false);
   const [isSettingsModal, setIsSettingsModal] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('general');
+  const [calendarSources, setCalendarSources] = useState<CalendarSource[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
+  const [calendarStatuses, setCalendarStatuses] = useState<FeedStatus[]>([]);
+  const [isCalendarSyncing, setIsCalendarSyncing] = useState(false);
+  const [calendarLastSyncedAt, setCalendarLastSyncedAt] = useState('');
+  const calendarWindowRef = useRef<{ start: string; end: string }>((() => {
+    const now = new Date();
+    return {
+      start: formatLocalDateKey(new Date(now.getFullYear(), now.getMonth() - 3, 1)),
+      end: formatLocalDateKey(new Date(now.getFullYear(), now.getMonth() + 7, 0)),
+    };
+  })());
+  const calendarSyncInFlightRef = useRef(false);
   const [isAboutModal, setIsAboutModal] = useState(false);
   const [isVersionHistoryModal, setIsVersionHistoryModal] = useState(false);
   const [isShortcutsModal, setIsShortcutsModal] = useState(false);
@@ -260,6 +288,131 @@ export function App() {
     }, 15000);
     return () => window.clearInterval(interval);
   }, [editorSettings.gitAutoRefresh]);
+
+  // Calendar sync helpers: load cached immediately on startup, then live-sync in background
+  const runCalendarSync = useCallback(async (forceLive = true) => {
+    const { start, end } = calendarWindowRef.current;
+    if (!forceLive) {
+      try {
+        const cached = await fetchCachedCalendarEvents(start, end);
+        setCalendarEvents(cached.events);
+        setCalendarStatuses(cached.statuses);
+        const latestCached = cached.statuses
+          .map((s) => s.lastSynced)
+          .filter(Boolean)
+          .sort()
+          .pop();
+        if (latestCached) setCalendarLastSyncedAt(latestCached);
+      } catch (err) {
+        console.warn('Failed to read cached calendars:', err);
+      }
+      return;
+    }
+
+    if (calendarSyncInFlightRef.current) return;
+    calendarSyncInFlightRef.current = true;
+    setIsCalendarSyncing(true);
+    try {
+      const synced = await syncCalendars(start, end);
+      setCalendarEvents(synced.events);
+      setCalendarStatuses(synced.statuses);
+      if (synced.syncedAt) setCalendarLastSyncedAt(synced.syncedAt);
+    } catch (err) {
+      console.warn('Calendar sync failed:', err);
+    } finally {
+      calendarSyncInFlightRef.current = false;
+      setIsCalendarSyncing(false);
+    }
+  }, []);
+
+  // Load persisted calendar sources on startup, hydrate cache, then sync remote feeds
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const loaded = await fetchCalendarSources();
+      if (cancelled) return;
+      setCalendarSources(loaded);
+      if (loaded.some((s) => s.enabled)) {
+        await runCalendarSync(false);
+        if (!cancelled) {
+          void runCalendarSync(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [runCalendarSync]);
+
+  // Periodic background calendar sync (respects Settings -> Calendar -> Auto-Sync Interval)
+  useEffect(() => {
+    const intervalMin = editorSettings.calendarSyncIntervalMin;
+    if (!intervalMin || intervalMin <= 0) return;
+    if (!calendarSources.some((s) => s.enabled)) return;
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void runCalendarSync(true);
+      }
+    }, intervalMin * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [editorSettings.calendarSyncIntervalMin, calendarSources, runCalendarSync]);
+
+  const handleSaveCalendarSources = useCallback(
+    async (nextSources: CalendarSource[]) => {
+      await saveCalendarSources(nextSources);
+      setCalendarSources(nextSources);
+      if (nextSources.some((s) => s.enabled)) {
+        await runCalendarSync(false);
+        void runCalendarSync(true);
+      } else {
+        setCalendarEvents([]);
+        setCalendarStatuses([]);
+      }
+    },
+    [runCalendarSync]
+  );
+
+  const handleToggleCalendarSource = useCallback(
+    async (sourceId: string) => {
+      const next = calendarSources.map((s) =>
+        s.id === sourceId ? { ...s, enabled: !s.enabled } : s
+      );
+      await saveCalendarSources(next);
+      setCalendarSources(next);
+      const toggled = next.find((s) => s.id === sourceId);
+      if (toggled?.enabled) {
+        await runCalendarSync(false);
+        void runCalendarSync(true);
+      }
+    },
+    [calendarSources, runCalendarSync]
+  );
+
+  const handleCalendarMonthChange = useCallback(
+    (year: number, monthZeroBased: number) => {
+      const monthStart = formatLocalDateKey(new Date(year, monthZeroBased, 1));
+      const monthEnd = formatLocalDateKey(new Date(year, monthZeroBased + 1, 0));
+      let expanded = false;
+      if (monthStart < calendarWindowRef.current.start) {
+        calendarWindowRef.current.start = formatLocalDateKey(new Date(year, monthZeroBased - 2, 1));
+        expanded = true;
+      }
+      if (monthEnd > calendarWindowRef.current.end) {
+        calendarWindowRef.current.end = formatLocalDateKey(new Date(year, monthZeroBased + 4, 0));
+        expanded = true;
+      }
+      if (expanded && calendarSources.some((s) => s.enabled)) {
+        void runCalendarSync(false);
+      }
+    },
+    [calendarSources, runCalendarSync]
+  );
+
+  const openSettingsAt = useCallback((tab: SettingsTab = 'general') => {
+    setSettingsInitialTab(tab);
+    setIsSettingsModal(true);
+  }, []);
 
   // Check for GitHub Releases updates
   const runUpdateCheck = useCallback(async (silent: boolean) => {
@@ -1122,6 +1275,89 @@ export function App() {
   const activeTab = tabs.find((t) => t.id === activeTabId);
   const hasWorkspace = Boolean(workspaceInfo?.workspace);
 
+  const handleCreateOrOpenCalendarNote = useCallback(
+    async (event: CalendarEvent) => {
+      const targetPath = buildEventNotePath(
+        event,
+        editorSettings.calendarNoteFolder,
+        editorSettings.calendarFilenamePattern,
+        editorSettings.calendarTimeFormat
+      );
+      const noteContent = renderEventTemplate(
+        event,
+        editorSettings.calendarNoteTemplate,
+        editorSettings.calendarTimeFormat
+      );
+
+      if (!hasWorkspace) {
+        const draftName = targetPath.split('/').pop() || 'Event Note.md';
+        const id = `untitled-${Date.now()}.md`;
+        const newTab: TabItem = {
+          id,
+          path: id,
+          name: draftName,
+          content: noteContent,
+          originalContent: '',
+          isDirty: true,
+        };
+        setTabs((prev) => [...prev, newTab]);
+        setActiveTabId(id);
+        showToast(`Opened unsaved draft "${draftName}" (no workspace open)`);
+        return;
+      }
+
+      try {
+        const res = await ensureCalendarNote(targetPath, noteContent);
+        if (res.created) {
+          const updatedTree = await fetchWorkspaceTree();
+          setTree(updatedTree);
+          showToast(`Created "${res.path}"`);
+        } else {
+          showToast(`Opened existing note "${res.path}"`);
+        }
+        await handleOpenFile(res.path);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Could not create note: ${msg}`, 'error', 4000);
+      }
+    },
+    [
+      editorSettings.calendarNoteFolder,
+      editorSettings.calendarFilenamePattern,
+      editorSettings.calendarTimeFormat,
+      editorSettings.calendarNoteTemplate,
+      hasWorkspace,
+      handleOpenFile,
+      showToast,
+    ]
+  );
+
+  const handleInsertCalendarEvent = useCallback(
+    (event: CalendarEvent) => {
+      if (!activeTab || isDiagramFile(activeTab.path)) {
+        showToast('Open a Markdown note first to insert event info', 'error', 3000);
+        return;
+      }
+      const snippet = renderEventSnippet(event, editorSettings.calendarTimeFormat);
+      window.dispatchEvent(new CustomEvent('agy:insert-markdown', { detail: { markdown: snippet } }));
+      showToast(`Inserted "${event.title}" into note`);
+    },
+    [activeTab, editorSettings.calendarTimeFormat, showToast]
+  );
+
+  const handleCopyCalendarEvent = useCallback(
+    async (event: CalendarEvent) => {
+      const snippet = renderEventSnippet(event, editorSettings.calendarTimeFormat);
+      try {
+        await navigator.clipboard.writeText(snippet);
+        showToast(`Copied "${event.title}" as Markdown`);
+      } catch {
+        showToast('Could not copy to clipboard', 'error', 3000);
+      }
+    },
+    [editorSettings.calendarTimeFormat, showToast]
+  );
+
   const openWelcomeSetup = useCallback(async () => {
     const state = await fetchStartupState();
     setStartupState(state);
@@ -1198,6 +1434,9 @@ export function App() {
       } else if (e.altKey && !e.shiftKey && key === 'o') {
         e.preventDefault();
         toggleOutline();
+      } else if (e.altKey && !e.shiftKey && key === 'k') {
+        e.preventDefault();
+        setActiveSidebar((prev) => (prev === 'calendar' ? null : 'calendar'));
       } else if (!e.altKey && e.shiftKey && key === 's') {
         e.preventDefault();
         handleSaveAs();
@@ -1223,7 +1462,7 @@ export function App() {
         handleNativeOpenFile();
       } else if (!e.altKey && !e.shiftKey && e.key === ',') {
         e.preventDefault();
-        setIsSettingsModal(true);
+        openSettingsAt('general');
       } else if (!e.altKey && !e.shiftKey && key === 'n') {
         e.preventDefault();
         handleNewTab();
@@ -1241,7 +1480,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTabId, tabs, activeTab, autoSave, toggleOutline, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
+  }, [activeTabId, tabs, activeTab, autoSave, toggleOutline, openSettingsAt, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
 
   return (
     <div className="flex flex-col h-full bg-workspace-bg text-workspace-text select-none">
@@ -1277,7 +1516,7 @@ export function App() {
               onPrint={() => activeTab && setIsPrintModal(true)}
               onOpenWorkspace={() => setIsWorkspaceModal(true)}
               onExit={() => void handleQuitApp()}
-              onOpenSettings={() => setIsSettingsModal(true)}
+              onOpenSettings={() => openSettingsAt('general')}
               onOpenUserGuide={() => setIsUserGuideModal(true)}
               onOpenAbout={() => setIsAboutModal(true)}
               onOpenVersionHistory={() => setIsVersionHistoryModal(true)}
@@ -1407,6 +1646,21 @@ export function App() {
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-orange-500" />
             )}
           </button>
+
+          <button
+            onClick={() => setActiveSidebar(activeSidebar === 'calendar' ? null : 'calendar')}
+            title="iCal Calendar (Ctrl+Alt+K)"
+            className={`p-2 rounded-lg transition-colors relative ${
+              activeSidebar === 'calendar'
+                ? 'bg-workspace-surface text-sky-400'
+                : 'text-zinc-400 hover:text-zinc-200 hover:bg-workspace-surface'
+            }`}
+          >
+            <CalendarDays className="w-5 h-5" />
+            {calendarStatuses.some((s) => s.error) && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500" />
+            )}
+          </button>
         </nav>
 
         {/* Dynamic Resizable Left Sidebar Panel */}
@@ -1454,6 +1708,31 @@ export function App() {
                   onSetupWorkspace={() => void openWelcomeSetup()}
                   status={gitStatus}
                   onRefresh={loadWorkspace}
+                  onClose={() => setActiveSidebar(null)}
+                />
+              )}
+
+              {activeSidebar === 'calendar' && (
+                <CalendarSidebar
+                  sources={calendarSources}
+                  events={calendarEvents}
+                  statuses={calendarStatuses}
+                  isSyncing={isCalendarSyncing}
+                  lastSyncedAt={calendarLastSyncedAt}
+                  weekStartsOn={editorSettings.calendarWeekStartsOn}
+                  timeFormat={editorSettings.calendarTimeFormat}
+                  noteFolder={editorSettings.calendarNoteFolder}
+                  filenamePattern={editorSettings.calendarFilenamePattern}
+                  workspaceTree={tree}
+                  hasActiveMarkdownTab={Boolean(activeTab && !isDiagramFile(activeTab.path))}
+                  onRefresh={() => void runCalendarSync(true)}
+                  onToggleSource={(id) => void handleToggleCalendarSource(id)}
+                  onOpenCalendarSettings={() => openSettingsAt('calendar')}
+                  onCreateOrOpenNote={(ev) => void handleCreateOrOpenCalendarNote(ev)}
+                  onInsertEventIntoNote={handleInsertCalendarEvent}
+                  onCopyEventMarkdown={(ev) => void handleCopyCalendarEvent(ev)}
+                  onOpenMeetingLink={(url) => void openURL(url)}
+                  onVisibleMonthChange={handleCalendarMonthChange}
                   onClose={() => setActiveSidebar(null)}
                 />
               )}
@@ -1648,12 +1927,15 @@ export function App() {
         isOpen={isUserGuideModal}
         onClose={() => setIsUserGuideModal(false)}
         onOpenShortcuts={() => setIsShortcutsModal(true)}
-        onOpenSettings={() => setIsSettingsModal(true)}
+        onOpenSettings={() => openSettingsAt('general')}
         onOpenWorkspace={() => (hasWorkspace ? setIsWorkspaceModal(true) : void openWelcomeSetup())}
       />
 
       <SettingsModal
         isOpen={isSettingsModal}
+        initialTab={settingsInitialTab}
+        calendarSources={calendarSources}
+        onSaveCalendarSources={handleSaveCalendarSources}
         onClose={() => setIsSettingsModal(false)}
         onSettingsChanged={(newSettings) => {
           setEditorSettings(newSettings);
