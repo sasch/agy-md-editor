@@ -19,6 +19,10 @@ import {
   Repeat,
   AlertTriangle,
   Plus,
+  CheckCircle2,
+  HelpCircle,
+  Clock,
+  XCircle,
 } from 'lucide-react';
 import {
   CalendarEvent,
@@ -37,6 +41,7 @@ import {
   findDayFocusEvent,
   formatEventTimeRange,
   formatLocalDateKey,
+  formatResponseStatusLabel,
   getWeekdayLabels,
   isTitledCalendarEvent,
   parseDateKey,
@@ -50,6 +55,7 @@ interface CalendarSidebarProps {
   lastSyncedAt: string;
   weekStartsOn: CalendarWeekStart;
   timeFormat: CalendarTimeFormat;
+  showDeclinedEvents?: boolean;
   noteFolder: string;
   filenamePattern: string;
   workspaceTree: FileNode | null;
@@ -118,6 +124,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   lastSyncedAt,
   weekStartsOn,
   timeFormat,
+  showDeclinedEvents = false,
   noteFolder,
   filenamePattern,
   workspaceTree,
@@ -167,8 +174,14 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   );
 
   const visibleEvents = useMemo(
-    () => events.filter((ev) => enabledIds.has(ev.calendarId) && isTitledCalendarEvent(ev)),
-    [events, enabledIds]
+    () =>
+      events.filter(
+        (ev) =>
+          enabledIds.has(ev.calendarId) &&
+          isTitledCalendarEvent(ev) &&
+          (showDeclinedEvents || ev.responseStatus !== 'declined')
+      ),
+    [events, enabledIds, showDeclinedEvents]
   );
 
   const monthCells = useMemo(
@@ -649,6 +662,11 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                       !isNowEvent &&
                       !isNextEvent &&
                       new Date(ev.end || ev.start).getTime() <= now.getTime();
+                    const rsvp = ev.responseStatus || '';
+                    const isTentative = rsvp === 'tentative';
+                    const isNeedsAction = rsvp === 'needs-action';
+                    const isDeclined = rsvp === 'declined';
+                    const isAccepted = rsvp === 'accepted';
 
                     return (
                       <div
@@ -663,10 +681,16 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                         className={`rounded-lg border transition-colors overflow-hidden scroll-mt-2 ${
                           isExpanded
                             ? 'bg-zinc-900 border-zinc-700'
+                            : isDeclined
+                            ? 'bg-zinc-900/30 border-rose-500/25 opacity-60 hover:opacity-90'
                             : isNowEvent
                             ? 'bg-emerald-950/30 border-emerald-500/40 hover:border-emerald-400/60'
                             : isNextEvent
                             ? 'bg-blue-950/30 border-blue-500/40 hover:border-blue-400/60'
+                            : isTentative
+                            ? `bg-amber-950/15 border-dashed border-amber-500/40 hover:border-amber-400/60 ${isPastToday ? 'opacity-65 hover:opacity-100' : ''}`
+                            : isNeedsAction
+                            ? `bg-zinc-900/40 border-dashed border-zinc-600/70 hover:border-zinc-500 ${isPastToday ? 'opacity-65 hover:opacity-100' : ''}`
                             : isPastToday
                             ? 'bg-zinc-900/35 border-zinc-800/60 opacity-65 hover:opacity-100 hover:border-zinc-700'
                             : 'bg-zinc-900/50 border-zinc-800/80 hover:border-zinc-700 hover:bg-zinc-900/80'
@@ -696,8 +720,37 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                                     Next
                                   </span>
                                 )}
+                                {isTentative && (
+                                  <span
+                                    title="Tentative (Maybe)"
+                                    className="px-1.5 py-0.2 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9px] font-medium shrink-0"
+                                  >
+                                    Maybe
+                                  </span>
+                                )}
+                                {isNeedsAction && (
+                                  <span
+                                    title="No response yet"
+                                    className="px-1.5 py-0.2 rounded-full bg-zinc-700/60 text-zinc-300 border border-zinc-600/70 text-[9px] font-medium shrink-0"
+                                  >
+                                    No reply
+                                  </span>
+                                )}
+                                {isDeclined && (
+                                  <span
+                                    title="Declined (No)"
+                                    className="px-1.5 py-0.2 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[9px] font-medium shrink-0"
+                                  >
+                                    Declined
+                                  </span>
+                                )}
                               </span>
                               <span className="flex items-center gap-1 shrink-0">
+                                {isAccepted && (
+                                  <span title="Accepted (Yes)">
+                                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                                  </span>
+                                )}
                                 {ev.meetingLink && (
                                   <span title="Meeting link available">
                                     <Video className="w-3 h-3 text-sky-400" />
@@ -715,7 +768,11 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                                 )}
                               </span>
                             </div>
-                            <div className="text-xs font-medium text-zinc-100 leading-snug mt-0.5 break-words">
+                            <div
+                              className={`text-xs font-medium leading-snug mt-0.5 break-words ${
+                                isDeclined ? 'line-through text-zinc-500' : 'text-zinc-100'
+                              }`}
+                            >
                               {ev.title}
                             </div>
                             {!isExpanded && (ev.location || (ev.attendees && ev.attendees.length > 0)) && (
@@ -741,12 +798,35 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                         {isExpanded && (
                           <div className="px-2.5 pb-2.5 pt-1 border-t border-zinc-800/80 space-y-2 text-[11px] select-text">
                             <div className="space-y-1 text-zinc-400">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className="w-2 h-2 rounded-full shrink-0"
-                                  style={{ backgroundColor: ev.calendarColor || '#3b82f6' }}
-                                />
-                                <span className="text-zinc-300 font-medium">{ev.calendarName}</span>
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: ev.calendarColor || '#3b82f6' }}
+                                  />
+                                  <span className="text-zinc-300 font-medium truncate">
+                                    {ev.calendarName}
+                                  </span>
+                                </div>
+                                {rsvp && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${
+                                      isAccepted
+                                        ? 'bg-emerald-500/15 text-emerald-300'
+                                        : isTentative
+                                        ? 'bg-amber-500/15 text-amber-300'
+                                        : isDeclined
+                                        ? 'bg-rose-500/15 text-rose-300'
+                                        : 'bg-zinc-800 text-zinc-300'
+                                    }`}
+                                  >
+                                    {isAccepted && <CheckCircle2 className="w-3 h-3" />}
+                                    {isTentative && <HelpCircle className="w-3 h-3" />}
+                                    {isNeedsAction && <Clock className="w-3 h-3" />}
+                                    {isDeclined && <XCircle className="w-3 h-3" />}
+                                    <span>RSVP: {formatResponseStatusLabel(rsvp)}</span>
+                                  </span>
+                                )}
                               </div>
 
                               {ev.location && (
@@ -767,11 +847,37 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                                 <div className="flex items-start gap-1.5">
                                   <Users className="w-3 h-3 text-zinc-500 shrink-0 mt-0.5" />
                                   <div className="min-w-0 flex-1 space-y-0.5">
-                                    {ev.attendees.slice(0, 8).map((att, idx) => (
-                                      <div key={idx} className="truncate text-zinc-300">
-                                        {att.name || att.email}
-                                      </div>
-                                    ))}
+                                    {ev.attendees.slice(0, 8).map((att, idx) => {
+                                      const st = (att.status || '').toUpperCase();
+                                      return (
+                                        <div key={idx} className="flex items-center gap-1.5 text-zinc-300 min-w-0">
+                                          {st === 'ACCEPTED' ? (
+                                            <span title="Accepted" className="shrink-0">
+                                              <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" />
+                                            </span>
+                                          ) : st === 'TENTATIVE' ? (
+                                            <span title="Maybe" className="shrink-0">
+                                              <HelpCircle className="w-2.5 h-2.5 text-amber-400" />
+                                            </span>
+                                          ) : st === 'DECLINED' ? (
+                                            <span title="Declined" className="shrink-0">
+                                              <XCircle className="w-2.5 h-2.5 text-rose-400" />
+                                            </span>
+                                          ) : (
+                                            <span title="No reply" className="shrink-0">
+                                              <Clock className="w-2.5 h-2.5 text-zinc-500" />
+                                            </span>
+                                          )}
+                                          <span
+                                            className={`truncate ${
+                                              st === 'DECLINED' ? 'line-through text-zinc-500' : ''
+                                            }`}
+                                          >
+                                            {att.name || att.email}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
                                     {ev.attendees.length > 8 && (
                                       <div className="text-[10px] text-zinc-500">
                                         +{ev.attendees.length - 8} more attendees

@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -25,6 +26,7 @@ type rawEvent struct {
 	GoogleConference string
 	Status           string
 	Organizer        string
+	OrganizerEmail   string
 	Attendees        []Attendee
 	Start            time.Time
 	HasStart         bool
@@ -257,6 +259,7 @@ func ParseICS(icsData string, src Source, rangeStart, rangeEnd time.Time, displa
 	var stack []string
 	var rawEvents []*rawEvent
 	var current *rawEvent
+	var calName string
 
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
@@ -282,6 +285,14 @@ func ParseICS(icsData string, src Source, rangeStart, rangeEnd time.Time, displa
 			}
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]
+			}
+			continue
+		}
+
+		// Capture calendar-level X-WR-CALNAME for automatic owner email detection
+		if len(stack) == 1 && stack[0] == "VCALENDAR" {
+			if prop, ok := parsePropertyLine(line); ok && prop.Name == "X-WR-CALNAME" {
+				calName = strings.TrimSpace(unescapeICalText(prop.Value))
 			}
 			continue
 		}
@@ -315,6 +326,7 @@ func ParseICS(icsData string, src Source, rangeStart, rangeEnd time.Time, displa
 			current.Status = strings.ToUpper(strings.TrimSpace(prop.Value))
 		case "ORGANIZER":
 			current.Organizer = formatOrganizer(prop)
+			current.OrganizerEmail = strings.ToLower(strings.TrimSpace(parseMailto(prop.Value)))
 		case "ATTENDEE":
 			if att, ok := parseAttendee(prop); ok {
 				current.Attendees = append(current.Attendees, att)
@@ -370,6 +382,8 @@ func ParseICS(icsData string, src Source, rangeStart, rangeEnd time.Time, displa
 		}
 	}
 
+	ownerEmails := resolveOwnerEmails(src, calName)
+
 	// Index RECURRENCE-ID overrides per UID so master recurring events skip overridden instances
 	overridesByUID := map[string][]exDateEntry{}
 	for _, ev := range rawEvents {
@@ -400,7 +414,7 @@ func ParseICS(icsData string, src Source, rangeStart, rangeEnd time.Time, displa
 			if err != nil {
 				// Fall back to treating as single occurrence if RRULE is malformed
 				if overlapsRange(ev.Start, ev.Start.Add(duration), rangeStart, rangeEnd) {
-					result = append(result, buildCalendarEvent(ev, uid, ev.Start, duration, true, src, displayLoc))
+					result = append(result, buildCalendarEvent(ev, uid, ev.Start, duration, true, src, ownerEmails, displayLoc))
 				}
 				continue
 			}
@@ -426,14 +440,14 @@ func ParseICS(icsData string, src Source, rangeStart, rangeEnd time.Time, displa
 					continue
 				}
 				seenStart[key] = true
-				result = append(result, buildCalendarEvent(ev, uid, occStart, duration, true, src, displayLoc))
+				result = append(result, buildCalendarEvent(ev, uid, occStart, duration, true, src, ownerEmails, displayLoc))
 			}
 			continue
 		}
 
 		if overlapsRange(ev.Start, ev.Start.Add(duration), rangeStart, rangeEnd) {
 			isRec := ev.RecurrenceID != nil
-			result = append(result, buildCalendarEvent(ev, uid, ev.Start, duration, isRec, src, displayLoc))
+			result = append(result, buildCalendarEvent(ev, uid, ev.Start, duration, isRec, src, ownerEmails, displayLoc))
 		}
 	}
 
@@ -479,6 +493,96 @@ func isExcludedOccurrence(occStart time.Time, eventAllDay bool, exclusions []exD
 	return false
 }
 
+func looksLikeEmail(s string) bool {
+	s = strings.TrimSpace(s)
+	at := strings.IndexByte(s, '@')
+	if at <= 0 || at >= len(s)-1 || strings.ContainsAny(s, " \t\r\n/\\") {
+		return false
+	}
+	return strings.Contains(s[at+1:], ".")
+}
+
+// resolveOwnerEmails determines the calendar owner's email address(es) for matching ATTENDEE PARTSTAT.
+// Uses explicit src.Email when configured, otherwise auto-detects from Google Calendar /ical/<email>/
+// URLs and X-WR-CALNAME headers.
+func resolveOwnerEmails(src Source, calName string) map[string]bool {
+	emails := map[string]bool{}
+
+	if raw := strings.TrimSpace(src.Email); raw != "" {
+		fields := strings.FieldsFunc(raw, func(r rune) bool {
+			return r == ',' || r == ';' || r == ' ' || r == '\t'
+		})
+		for _, f := range fields {
+			if clean := strings.ToLower(strings.TrimSpace(f)); clean != "" {
+				emails[clean] = true
+			}
+		}
+		if len(emails) > 0 {
+			return emails
+		}
+	}
+
+	// Auto-detect from Google Calendar /calendar/ical/<email>/... URLs
+	if strings.ToLower(strings.TrimSpace(src.Kind)) != "file" && strings.TrimSpace(src.Location) != "" {
+		if u, err := url.Parse(strings.TrimSpace(src.Location)); err == nil {
+			rawPath := u.RawPath
+			if rawPath == "" {
+				rawPath = u.Path
+			}
+			parts := strings.Split(strings.Trim(rawPath, "/"), "/")
+			for i := 0; i+1 < len(parts); i++ {
+				if strings.EqualFold(parts[i], "ical") {
+					if decoded, err := url.PathUnescape(parts[i+1]); err == nil && looksLikeEmail(decoded) {
+						lower := strings.ToLower(strings.TrimSpace(decoded))
+						if !strings.HasSuffix(lower, "@group.v.calendar.google.com") &&
+							!strings.HasSuffix(lower, "@holiday.calendar.google.com") {
+							emails[lower] = true
+						}
+					}
+					break
+				}
+			}
+		}
+	}
+
+	// Auto-detect from X-WR-CALNAME if it is an email address
+	if looksLikeEmail(calName) {
+		emails[strings.ToLower(strings.TrimSpace(calName))] = true
+	}
+
+	return emails
+}
+
+func resolveResponseStatus(ev *rawEvent, ownerEmails map[string]bool) string {
+	if len(ownerEmails) == 0 || len(ev.Attendees) == 0 {
+		return ""
+	}
+	for _, a := range ev.Attendees {
+		email := strings.ToLower(strings.TrimSpace(a.Email))
+		if email == "" || !ownerEmails[email] {
+			continue
+		}
+		switch strings.ToUpper(strings.TrimSpace(a.Status)) {
+		case "ACCEPTED":
+			return "accepted"
+		case "TENTATIVE":
+			return "tentative"
+		case "DECLINED":
+			return "declined"
+		case "NEEDS-ACTION":
+			return "needs-action"
+		case "":
+			if ev.OrganizerEmail != "" && ownerEmails[ev.OrganizerEmail] {
+				return "accepted"
+			}
+			return "needs-action"
+		default:
+			return "needs-action"
+		}
+	}
+	return ""
+}
+
 func buildCalendarEvent(
 	ev *rawEvent,
 	uid string,
@@ -486,6 +590,7 @@ func buildCalendarEvent(
 	duration time.Duration,
 	isRecurring bool,
 	src Source,
+	ownerEmails map[string]bool,
 	displayLoc *time.Location,
 ) CalendarEvent {
 	localStart := occStart.In(displayLoc)
@@ -541,24 +646,25 @@ func buildCalendarEvent(
 	eventID := fmt.Sprintf("%s::%s::%d", src.ID, uid, localStart.Unix())
 
 	return CalendarEvent{
-		ID:            eventID,
-		UID:           uid,
-		CalendarID:    src.ID,
-		CalendarName:  src.Name,
-		CalendarColor: src.Color,
-		Title:         title,
-		Start:         localStart.Format(time.RFC3339),
-		End:           localEnd.Format(time.RFC3339),
-		StartDate:     startDate,
-		EndDate:       endDate,
-		AllDay:        ev.AllDay,
-		Location:      strings.TrimSpace(ev.Location),
-		Organizer:     ev.Organizer,
-		Attendees:     attendees,
-		Description:   cleanDesc,
-		MeetingLink:   meetingLink,
-		Status:        ev.Status,
-		IsRecurring:   isRecurring,
+		ID:             eventID,
+		UID:            uid,
+		CalendarID:     src.ID,
+		CalendarName:   src.Name,
+		CalendarColor:  src.Color,
+		Title:          title,
+		Start:          localStart.Format(time.RFC3339),
+		End:            localEnd.Format(time.RFC3339),
+		StartDate:      startDate,
+		EndDate:        endDate,
+		AllDay:         ev.AllDay,
+		Location:       strings.TrimSpace(ev.Location),
+		Organizer:      ev.Organizer,
+		Attendees:      attendees,
+		Description:    cleanDesc,
+		MeetingLink:    meetingLink,
+		Status:         ev.Status,
+		ResponseStatus: resolveResponseStatus(ev, ownerEmails),
+		IsRecurring:    isRecurring,
 	}
 }
 

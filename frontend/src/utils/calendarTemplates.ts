@@ -53,6 +53,7 @@ export const CALENDAR_TEMPLATE_PLACEHOLDERS: Array<{ token: string; description:
   { token: '{{organizer}}', description: 'Event organizer' },
   { token: '{{attendees}}', description: 'Comma-separated attendee names' },
   { token: '{{attendees_list}}', description: 'Markdown bullet list of attendees' },
+  { token: '{{rsvp}}', description: 'Your RSVP status (Accepted, Maybe, No reply)' },
   { token: '{{meeting_link}}', description: 'Auto-detected Zoom/Teams/Meet URL' },
   { token: '{{description}}', description: 'Cleaned event description' },
 ];
@@ -121,6 +122,21 @@ function escapeYamlDoubleQuoted(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ');
 }
 
+export function formatResponseStatusLabel(status?: string): string {
+  switch ((status || '').toLowerCase()) {
+    case 'accepted':
+      return 'Accepted';
+    case 'tentative':
+      return 'Maybe';
+    case 'needs-action':
+      return 'No reply';
+    case 'declined':
+      return 'Declined';
+    default:
+      return '';
+  }
+}
+
 function buildPlaceholderValues(
   event: CalendarEvent,
   timeFormat: CalendarTimeFormat
@@ -148,6 +164,7 @@ function buildPlaceholderValues(
     organizer: event.organizer || '',
     attendees: attendeesInline,
     attendees_list: attendeesList,
+    rsvp: formatResponseStatusLabel(event.responseStatus),
     meeting_link: event.meetingLink || '',
     description: event.description || '',
   };

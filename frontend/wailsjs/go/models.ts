@@ -36,6 +36,7 @@ export namespace calendar {
 	    description: string;
 	    meetingLink: string;
 	    status: string;
+	    responseStatus: string;
 	    isRecurring: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -61,6 +62,7 @@ export namespace calendar {
 	        this.description = source["description"];
 	        this.meetingLink = source["meetingLink"];
 	        this.status = source["status"];
+	        this.responseStatus = source["responseStatus"];
 	        this.isRecurring = source["isRecurring"];
 	    }
 	
@@ -148,6 +150,7 @@ export namespace config {
 	    location: string;
 	    color: string;
 	    enabled: boolean;
+	    email?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new CalendarSource(source);
@@ -161,6 +164,7 @@ export namespace config {
 	        this.location = source["location"];
 	        this.color = source["color"];
 	        this.enabled = source["enabled"];
+	        this.email = source["email"];
 	    }
 	}
 

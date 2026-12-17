@@ -5,7 +5,10 @@ export interface CalendarSource {
   location: string;
   color: string;
   enabled: boolean;
+  email?: string;
 }
+
+export type CalendarResponseStatus = 'accepted' | 'tentative' | 'needs-action' | 'declined' | '';
 
 export interface CalendarAttendee {
   name: string;
@@ -32,6 +35,7 @@ export interface CalendarEvent {
   description: string;
   meetingLink: string;
   status: string;
+  responseStatus?: CalendarResponseStatus;
   isRecurring: boolean;
 }
 

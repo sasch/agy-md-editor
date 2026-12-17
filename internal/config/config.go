@@ -25,6 +25,7 @@ type CalendarSource struct {
 	Location string `json:"location"` // remote .ics/webcal URL or local .ics path
 	Color    string `json:"color"`
 	Enabled  bool   `json:"enabled"`
+	Email    string `json:"email,omitempty"` // optional owner email override (auto-detected from Google URLs / X-WR-CALNAME if empty)
 }
 
 type AppConfig struct {

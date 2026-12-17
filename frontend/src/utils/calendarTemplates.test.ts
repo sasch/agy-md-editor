@@ -7,6 +7,7 @@ import {
   doesPathExistInTree,
   eventOccursOnDate,
   findDayFocusEvent,
+  formatResponseStatusLabel,
   isTitledCalendarEvent,
   renderEventSnippet,
   renderEventTemplate,
@@ -176,5 +177,20 @@ describe('calendarTemplates', () => {
       eventId: 'morning',
       status: 'first',
     });
+  });
+
+  it('formats RSVP response status labels and renders {{rsvp}} placeholder', () => {
+    expect(formatResponseStatusLabel('accepted')).toBe('Accepted');
+    expect(formatResponseStatusLabel('tentative')).toBe('Maybe');
+    expect(formatResponseStatusLabel('needs-action')).toBe('No reply');
+    expect(formatResponseStatusLabel('declined')).toBe('Declined');
+    expect(formatResponseStatusLabel('')).toBe('');
+
+    const out = renderEventTemplate(
+      { ...sampleEvent, responseStatus: 'tentative' },
+      '# {{title}}\n- **RSVP:** {{rsvp}}\n',
+      '24h'
+    );
+    expect(out).toContain('- **RSVP:** Maybe');
   });
 });

@@ -358,3 +358,99 @@ func TestManagerConditionalETagAndErrorRedaction(t *testing.T) {
 		t.Fatalf("expected user-friendly timeout error, got: %q", err.Error())
 	}
 }
+
+func TestParseICSOwnerRSVPAutoDetectAndOverride(t *testing.T) {
+	utc := time.UTC
+	ics := strings.Join([]string{
+		"BEGIN:VCALENDAR",
+		"VERSION:2.0",
+		"X-WR-CALNAME:owner@example.com",
+		"BEGIN:VEVENT",
+		"UID:rsvp-accepted",
+		"DTSTART:20261217T090000Z",
+		"DTEND:20261217T093000Z",
+		"SUMMARY:Accepted Sync",
+		"ORGANIZER:mailto:boss@example.com",
+		"ATTENDEE;CN=Owner;PARTSTAT=ACCEPTED:mailto:owner@example.com",
+		"END:VEVENT",
+		"BEGIN:VEVENT",
+		"UID:rsvp-maybe",
+		"DTSTART:20261217T100000Z",
+		"DTEND:20261217T103000Z",
+		"SUMMARY:Maybe Sync",
+		"ORGANIZER:mailto:boss@example.com",
+		"ATTENDEE;CN=Owner;PARTSTAT=TENTATIVE:mailto:owner@example.com",
+		"END:VEVENT",
+		"BEGIN:VEVENT",
+		"UID:rsvp-pending",
+		"DTSTART:20261217T110000Z",
+		"DTEND:20261217T113000Z",
+		"SUMMARY:Unanswered Sync",
+		"ORGANIZER:mailto:boss@example.com",
+		"ATTENDEE;CN=Owner;PARTSTAT=NEEDS-ACTION:mailto:owner@example.com",
+		"END:VEVENT",
+		"BEGIN:VEVENT",
+		"UID:rsvp-declined",
+		"DTSTART:20261217T120000Z",
+		"DTEND:20261217T123000Z",
+		"SUMMARY:Declined Sync",
+		"ORGANIZER:mailto:boss@example.com",
+		"ATTENDEE;CN=Owner;PARTSTAT=DECLINED:mailto:owner@example.com",
+		"END:VEVENT",
+		"BEGIN:VEVENT",
+		"UID:rsvp-solo",
+		"DTSTART:20261217T130000Z",
+		"DTEND:20261217T133000Z",
+		"SUMMARY:Focus Block",
+		"END:VEVENT",
+		"END:VCALENDAR",
+	}, "\n")
+
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, utc)
+	end := time.Date(2026, 12, 31, 23, 59, 59, 0, utc)
+
+	// 1. Auto-detect via Google Calendar /ical/<email>/ URL
+	gSrc := Source{
+		ID:       "google",
+		Name:     "Work",
+		Kind:     "url",
+		Location: "https://calendar.google.com/calendar/ical/owner%40example.com/private-abc123/basic.ics",
+		Enabled:  true,
+	}
+	events, err := ParseICS(ics, gSrc, start, end, utc)
+	if err != nil {
+		t.Fatalf("ParseICS: %v", err)
+	}
+	wantByTitle := map[string]string{
+		"Accepted Sync":   "accepted",
+		"Maybe Sync":      "tentative",
+		"Unanswered Sync": "needs-action",
+		"Declined Sync":   "declined",
+		"Focus Block":     "",
+	}
+	if len(events) != len(wantByTitle) {
+		t.Fatalf("expected %d events, got %d", len(wantByTitle), len(events))
+	}
+	for _, ev := range events {
+		if got, want := ev.ResponseStatus, wantByTitle[ev.Title]; got != want {
+			t.Fatalf("%q ResponseStatus = %q, want %q", ev.Title, got, want)
+		}
+	}
+
+	// 2. Explicit src.Email override (e.g. Outlook/local .ics with alias)
+	overrideSrc := Source{
+		ID:       "local",
+		Name:     "Local",
+		Kind:     "file",
+		Location: "/tmp/cal.ics",
+		Email:    "alias@corp.com, owner@example.com",
+		Enabled:  true,
+	}
+	events2, err := ParseICS(ics, overrideSrc, start, end, utc)
+	if err != nil {
+		t.Fatalf("ParseICS override: %v", err)
+	}
+	if events2[3].ResponseStatus != "declined" {
+		t.Fatalf("expected override email to detect declined, got %q", events2[3].ResponseStatus)
+	}
+}

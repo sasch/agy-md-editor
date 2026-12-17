@@ -51,6 +51,7 @@ export interface EditorSettings {
   calendarSyncIntervalMin: number;
   calendarWeekStartsOn: CalendarWeekStart;
   calendarTimeFormat: CalendarTimeFormat;
+  calendarShowDeclined: boolean;
   calendarNoteFolder: string;
   calendarFilenamePattern: string;
   calendarNoteTemplate: string;
@@ -70,6 +71,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   calendarSyncIntervalMin: 15,
   calendarWeekStartsOn: 'monday',
   calendarTimeFormat: '24h',
+  calendarShowDeclined: false,
   calendarNoteFolder: '',
   calendarFilenamePattern: DEFAULT_CALENDAR_FILENAME_PATTERN,
   calendarNoteTemplate: DEFAULT_CALENDAR_NOTE_TEMPLATE,
@@ -143,6 +145,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [formName, setFormName] = useState('');
   const [formKind, setFormKind] = useState<'url' | 'file'>('url');
   const [formLocation, setFormLocation] = useState('');
+  const [formEmail, setFormEmail] = useState('');
   const [formColor, setFormColor] = useState(CALENDAR_COLOR_SWATCHES[0]);
   const [isTestingFeed, setIsTestingFeed] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -197,6 +200,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setFormName('');
     setFormKind('url');
     setFormLocation('');
+    setFormEmail('');
     setFormColor(CALENDAR_COLOR_SWATCHES[calendarSources.length % CALENDAR_COLOR_SWATCHES.length]);
     setTestResult(null);
     setIsFormOpen(true);
@@ -207,6 +211,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setFormName(src.name);
     setFormKind(src.kind);
     setFormLocation(src.location);
+    setFormEmail(src.email || '');
     setFormColor(src.color || CALENDAR_COLOR_SWATCHES[0]);
     setTestResult(null);
     setIsFormOpen(true);
@@ -243,6 +248,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         location: formLocation.trim(),
         color: formColor,
         enabled: true,
+        email: formEmail.trim(),
       });
       setTestResult({
         ok: true,
@@ -263,11 +269,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!loc || !onSaveCalendarSources) return;
     const name = formName.trim() || (formKind === 'file' ? loc.split(/[/\\]/).pop() || 'Local Calendar' : 'Calendar');
 
+    const email = formEmail.trim();
     let updated: CalendarSource[];
     if (editingId) {
       updated = calendarSources.map((s) =>
         s.id === editingId
-          ? { ...s, name, kind: formKind, location: loc, color: formColor }
+          ? { ...s, name, kind: formKind, location: loc, color: formColor, email }
           : s
       );
     } else {
@@ -280,6 +287,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           location: loc,
           color: formColor,
           enabled: true,
+          email,
         },
       ];
     }
@@ -777,6 +785,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </div>
                       </div>
 
+                      <div className="space-y-1">
+                        <label className="text-[11px] text-zinc-400">
+                          My Email for RSVP matching (optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={formEmail}
+                          onChange={(e) => setFormEmail(e.target.value)}
+                          placeholder="Auto-detected for Google Calendar; enter for Outlook/iCloud/local .ics"
+                          className="w-full bg-zinc-800 border border-zinc-700 rounded px-2.5 py-1.5 text-zinc-100 text-xs font-mono focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+
                       {testResult && (
                         <div
                           className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-[11px] ${
@@ -912,6 +933,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         12h (2:30 PM)
                       </button>
                     </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <div>
+                      <div className="font-medium text-zinc-100">Show Declined Events</div>
+                      <div className="text-zinc-400 text-[11px]">
+                        Hide events you declined (&ldquo;No&rdquo;) by default; show only accepted, maybe, and unanswered invites
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.calendarShowDeclined}
+                      onChange={(e) => handleChange('calendarShowDeclined', e.target.checked)}
+                      className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-blue-600 focus:ring-0 cursor-pointer"
+                    />
                   </div>
                 </div>
 

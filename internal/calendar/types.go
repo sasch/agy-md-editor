@@ -30,9 +30,10 @@ type CalendarEvent struct {
 	Organizer     string     `json:"organizer"`
 	Attendees     []Attendee `json:"attendees"`
 	Description   string     `json:"description"`
-	MeetingLink   string     `json:"meetingLink"`
-	Status        string     `json:"status"`
-	IsRecurring   bool       `json:"isRecurring"`
+	MeetingLink    string     `json:"meetingLink"`
+	Status         string     `json:"status"`
+	ResponseStatus string     `json:"responseStatus"` // "accepted", "tentative", "needs-action", "declined", or ""
+	IsRecurring    bool       `json:"isRecurring"`
 }
 
 // FeedStatus reports sync health and cache status for a single calendar source.

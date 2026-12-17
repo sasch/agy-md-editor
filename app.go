@@ -1082,6 +1082,7 @@ func (a *App) SaveCalendarSources(sources []config.CalendarSource) error {
 			Location: loc,
 			Color:    color,
 			Enabled:  s.Enabled,
+			Email:    strings.TrimSpace(s.Email),
 		})
 	}
 
