@@ -25,13 +25,15 @@ type WatchEvent struct {
 }
 
 type Watcher struct {
-	ws        *workspace.Workspace
-	fsw       *fsnotify.Watcher
-	events    chan WatchEvent
-	closeCh   chan struct{}
-	closeOnce sync.Once
-	mu        sync.Mutex
-	lastMap   map[string]time.Time
+	ws         *workspace.Workspace
+	fsw        *fsnotify.Watcher
+	events     chan WatchEvent
+	closeCh    chan struct{}
+	closeOnce  sync.Once
+	mu         sync.Mutex
+	closed     bool
+	lastTree   map[string]time.Time
+	fileTimers map[string]*time.Timer
 }
 
 func New(ws *workspace.Workspace) (*Watcher, error) {
@@ -41,11 +43,12 @@ func New(ws *workspace.Workspace) (*Watcher, error) {
 	}
 
 	w := &Watcher{
-		ws:      ws,
-		fsw:     fsw,
-		events:  make(chan WatchEvent, 100),
-		closeCh: make(chan struct{}),
-		lastMap: make(map[string]time.Time),
+		ws:         ws,
+		fsw:        fsw,
+		events:     make(chan WatchEvent, 100),
+		closeCh:    make(chan struct{}),
+		lastTree:   make(map[string]time.Time),
+		fileTimers: make(map[string]*time.Timer),
 	}
 
 	if err := w.watchRecursive(ws.Root); err != nil {
@@ -65,6 +68,13 @@ func (w *Watcher) Events() <-chan WatchEvent {
 func (w *Watcher) Close() error {
 	var err error
 	w.closeOnce.Do(func() {
+		w.mu.Lock()
+		w.closed = true
+		for k, timer := range w.fileTimers {
+			timer.Stop()
+			delete(w.fileTimers, k)
+		}
+		w.mu.Unlock()
 		close(w.closeCh)
 		err = w.fsw.Close()
 	})
@@ -92,8 +102,54 @@ func (w *Watcher) watchRecursive(root string) error {
 	})
 }
 
+// scheduleFileChanged emits a trailing-edge debounced FileChanged event so multi-chunk writes
+// and atomic temp-file renames settle on disk before the frontend reads the file.
+func (w *Watcher) scheduleFileChanged(relSlash string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return
+	}
+	if existing, ok := w.fileTimers[relSlash]; ok {
+		existing.Stop()
+	}
+	w.fileTimers[relSlash] = time.AfterFunc(150*time.Millisecond, func() {
+		w.mu.Lock()
+		if w.closed {
+			w.mu.Unlock()
+			return
+		}
+		delete(w.fileTimers, relSlash)
+		w.mu.Unlock()
+
+		// Confirm the file still exists and is a regular file before notifying
+		absPath := filepath.Join(w.ws.Root, filepath.FromSlash(relSlash))
+		fi, err := os.Stat(absPath)
+		if err != nil || fi.IsDir() {
+			return
+		}
+
+		select {
+		case <-w.closeCh:
+		case w.events <- WatchEvent{Type: FileChanged, Path: relSlash}:
+		default:
+		}
+	})
+}
+
 func (w *Watcher) loop() {
-	defer close(w.events)
+	defer func() {
+		// Stop any pending timers before closing the events channel so no timer goroutine sends on closed channel
+		w.mu.Lock()
+		w.closed = true
+		for k, timer := range w.fileTimers {
+			timer.Stop()
+			delete(w.fileTimers, k)
+		}
+		w.mu.Unlock()
+		close(w.events)
+	}()
+
 	for {
 		select {
 		case <-w.closeCh:
@@ -120,46 +176,26 @@ func (w *Watcher) loop() {
 			}
 			relSlash := filepath.ToSlash(rel)
 
-			// Debounce events per event category (tree vs write) for 150ms so a Write
-			// immediately following a Create is never dropped.
 			isTreeEvt := evt.Has(fsnotify.Create) || evt.Has(fsnotify.Remove) || evt.Has(fsnotify.Rename)
-			isWriteEvt := evt.Has(fsnotify.Write)
+			isFileEvt := evt.Has(fsnotify.Write) || evt.Has(fsnotify.Create) || evt.Has(fsnotify.Rename)
 
 			now := time.Now()
 			emitTree := false
-			emitFile := false
 
-			w.mu.Lock()
-			if len(w.lastMap) > 1000 {
-				for k, ts := range w.lastMap {
-					if now.Sub(ts) > time.Second {
-						delete(w.lastMap, k)
+			if isTreeEvt {
+				w.mu.Lock()
+				if len(w.lastTree) > 1000 {
+					for k, ts := range w.lastTree {
+						if now.Sub(ts) > time.Second {
+							delete(w.lastTree, k)
+						}
 					}
 				}
-			}
-			if isTreeEvt {
-				key := "tree:" + relSlash
-				if last, ok := w.lastMap[key]; !ok || now.Sub(last) >= 150*time.Millisecond {
-					w.lastMap[key] = now
+				if last, ok := w.lastTree[relSlash]; !ok || now.Sub(last) >= 150*time.Millisecond {
+					w.lastTree[relSlash] = now
 					emitTree = true
 				}
-			}
-			if isWriteEvt || evt.Has(fsnotify.Create) {
-				key := "write:" + relSlash
-				// Allow Write through even right after Create by keying Write separately from Create
-				if isWriteEvt {
-					if last, ok := w.lastMap[key]; !ok || now.Sub(last) >= 150*time.Millisecond {
-						w.lastMap[key] = now
-						emitFile = true
-					}
-				} else if emitTree {
-					emitFile = true
-				}
-			}
-			w.mu.Unlock()
-
-			if !emitTree && !emitFile {
-				continue
+				w.mu.Unlock()
 			}
 
 			// Check if new directory was created
@@ -183,11 +219,8 @@ func (w *Watcher) loop() {
 				}
 			}
 
-			if emitFile {
-				select {
-				case w.events <- WatchEvent{Type: FileChanged, Path: relSlash}:
-				default:
-				}
+			if isFileEvt {
+				w.scheduleFileChanged(relSlash)
 			}
 		}
 	}

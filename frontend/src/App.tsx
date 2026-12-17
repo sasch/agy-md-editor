@@ -90,6 +90,8 @@ import {
   ArrowUpCircle,
   ListTree,
   CalendarDays,
+  RefreshCw,
+  AlertTriangle,
 } from 'lucide-react';
 
 export function App() {
@@ -139,6 +141,9 @@ export function App() {
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo | null>(null);
   const [toast, setToast] = useState<{ message: string; variant: ToastVariant } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const recentlySavedPathsRef = useRef<Map<string, number>>(new Map());
+  const activeTabIdRef = useRef<string | null>(null);
+  activeTabIdRef.current = activeTabId;
   const autoSave = editorSettings.autoSave;
   const [isOutlineOpen, setIsOutlineOpen] = useState<boolean>(() => {
     return localStorage.getItem('agy_outline_open') === 'true';
@@ -546,6 +551,153 @@ export function App() {
     setRecentFiles((prev) => pruneMissingRecentFiles(prev, tree));
   }, [tree]);
 
+  // Show temporary toast message
+  const showToast = useCallback((msg: string, variant: ToastVariant = 'success', durationMs = 2500) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ message: msg, variant });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, durationMs);
+  }, []);
+
+  // Normalize paths for reliable cross-platform comparison (Windows backslashes/case vs POSIX slashes)
+  const normalizePathKey = useCallback((p: string): string => {
+    const clean = p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    return /^[a-zA-Z]:\//.test(clean) ? clean.toLowerCase() : clean;
+  }, []);
+
+  const markPathRecentlySaved = useCallback(
+    (p: string) => {
+      recentlySavedPathsRef.current.set(normalizePathKey(p), Date.now());
+    },
+    [normalizePathKey]
+  );
+
+  // Sync an open tab from disk (automatic on external/AI edits, or manual via Reload button)
+  const syncTabFromDisk = useCallback(
+    async (
+      targetPath: string,
+      options: { force?: boolean; skipConfirm?: boolean; silentIfUnchanged?: boolean } = {}
+    ): Promise<void> => {
+      const { force = false, skipConfirm = false, silentIfUnchanged = true } = options;
+      const needle = normalizePathKey(targetPath);
+      const tab = tabsRef.current.find(
+        (t) => !t.id.startsWith('untitled-') && normalizePathKey(t.path) === needle
+      );
+      if (!tab) return;
+
+      if (!force) {
+        const lastSavedAt = recentlySavedPathsRef.current.get(needle) || 0;
+        if (Date.now() - lastSavedAt < 1000) {
+          return;
+        }
+      }
+
+      try {
+        const diskContent = await readFile(tab.path);
+        const latestTab = tabsRef.current.find((t) => t.id === tab.id);
+        if (!latestTab) return;
+
+        if (force) {
+          if (latestTab.isDirty && !skipConfirm && diskContent !== latestTab.content) {
+            if (
+              !confirm(
+                `Reload "${latestTab.name}" from disk? Your unsaved local changes will be replaced.`
+              )
+            ) {
+              return;
+            }
+          }
+          const unchanged = diskContent === latestTab.content && !latestTab.isDirty;
+          setTabs((currentTabs) =>
+            currentTabs.map((ct) =>
+              ct.id === latestTab.id
+                ? {
+                    ...ct,
+                    content: diskContent,
+                    originalContent: diskContent,
+                    isDirty: false,
+                    hasExternalChange: false,
+                  }
+                : ct
+            )
+          );
+          if (isDiagramFile(latestTab.path)) {
+            window.dispatchEvent(
+              new CustomEvent('agy:diagram-file-saved', { detail: { path: latestTab.path } })
+            );
+          }
+          if (!unchanged || !silentIfUnchanged) {
+            showToast(
+              unchanged
+                ? `"${latestTab.name}" is already up to date`
+                : `Reloaded "${latestTab.name}" from disk`
+            );
+          }
+          return;
+        }
+
+        // Automatic background check
+        if (diskContent === latestTab.originalContent) {
+          if (latestTab.hasExternalChange) {
+            setTabs((currentTabs) =>
+              currentTabs.map((ct) =>
+                ct.id === latestTab.id ? { ...ct, hasExternalChange: false } : ct
+              )
+            );
+          }
+          return;
+        }
+
+        if (!latestTab.isDirty) {
+          setTabs((currentTabs) =>
+            currentTabs.map((ct) =>
+              ct.id === latestTab.id && !ct.isDirty
+                ? {
+                    ...ct,
+                    content: diskContent,
+                    originalContent: diskContent,
+                    hasExternalChange: false,
+                  }
+                : ct
+            )
+          );
+          if (isDiagramFile(latestTab.path)) {
+            window.dispatchEvent(
+              new CustomEvent('agy:diagram-file-saved', { detail: { path: latestTab.path } })
+            );
+          }
+          if (activeTabIdRef.current === latestTab.id) {
+            showToast(`Reloaded "${latestTab.name}" (updated on disk)`);
+          }
+        } else if (diskContent === latestTab.content) {
+          setTabs((currentTabs) =>
+            currentTabs.map((ct) =>
+              ct.id === latestTab.id
+                ? { ...ct, originalContent: diskContent, isDirty: false, hasExternalChange: false }
+                : ct
+            )
+          );
+        } else if (!latestTab.hasExternalChange) {
+          setTabs((currentTabs) =>
+            currentTabs.map((ct) =>
+              ct.id === latestTab.id ? { ...ct, hasExternalChange: true } : ct
+            )
+          );
+        }
+      } catch (err) {
+        if (force) {
+          const msg = err instanceof Error ? err.message : String(err);
+          showToast(`Could not reload "${tab.name}": ${msg}`, 'error', 4000);
+        }
+      }
+    },
+    [normalizePathKey, showToast]
+  );
+
   // Real-time filesystem events from native Wails backend watcher
   useEffect(() => {
     const unsubFile = onFileChanged((changedPath) => {
@@ -554,20 +706,7 @@ export function App() {
           new CustomEvent('agy:diagram-file-saved', { detail: { path: changedPath } })
         );
       }
-      const targetTab = tabsRef.current.find((t) => t.path === changedPath && !t.isDirty);
-      if (targetTab) {
-        readFile(changedPath)
-          .then((content) => {
-            setTabs((currentTabs) =>
-              currentTabs.map((ct) =>
-                ct.path === changedPath && !ct.isDirty
-                  ? { ...ct, content, originalContent: content }
-                  : ct
-              )
-            );
-          })
-          .catch((err) => console.warn(`Failed to reload ${changedPath}:`, err));
-      }
+      void syncTabFromDisk(changedPath, { force: false });
     });
 
     const unsubTree = onTreeChanged(() => {
@@ -579,7 +718,39 @@ export function App() {
       unsubFile();
       unsubTree();
     };
-  }, []);
+  }, [syncTabFromDisk]);
+
+  // Fallback external-change detection on window focus, visibility change, and 3s interval
+  // (ensures background AI edits reload reliably on cloud mounts like Google Drive/rclone, Windows, or standalone files)
+  useEffect(() => {
+    const checkActiveTab = () => {
+      if (document.visibilityState !== 'visible') return;
+      const currentId = activeTabIdRef.current;
+      if (!currentId || currentId.startsWith('untitled-')) return;
+      const currentTab = tabsRef.current.find((t) => t.id === currentId);
+      if (!currentTab) return;
+      void syncTabFromDisk(currentTab.path, { force: false });
+    };
+
+    const handleFocus = () => {
+      // Check all open saved tabs when returning to the app
+      for (const tab of tabsRef.current) {
+        if (!tab.id.startsWith('untitled-')) {
+          void syncTabFromDisk(tab.path, { force: false });
+        }
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', checkActiveTab);
+    const interval = window.setInterval(checkActiveTab, 3000);
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', checkActiveTab);
+      window.clearInterval(interval);
+    };
+  }, [syncTabFromDisk]);
 
   const EDITABLE_EXTENSIONS = new Set([
     'md', 'markdown', 'txt', 'json', 'yaml', 'yml', 'toml', 'csv', 'log',
@@ -602,18 +773,6 @@ export function App() {
     const ext = fileName.slice(dotIndex + 1);
     return EDITABLE_EXTENSIONS.has(ext);
   };
-
-  // Show temporary toast message
-  const showToast = useCallback((msg: string, variant: ToastVariant = 'success', durationMs = 2500) => {
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    setToast({ message: msg, variant });
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null);
-      toastTimerRef.current = null;
-    }, durationMs);
-  }, []);
 
   // Open a file with the OS default application
   const handleOpenWithDefaultApp = useCallback(async (filePath: string) => {
@@ -846,11 +1005,18 @@ export function App() {
       }
 
       try {
+        markPathRecentlySaved(tab.path);
         await saveFile(tab.path, contentToSave);
         setTabs((prev) =>
           prev.map((t) =>
             t.id === targetId
-              ? { ...t, content: contentToSave, originalContent: contentToSave, isDirty: false }
+              ? {
+                  ...t,
+                  content: contentToSave,
+                  originalContent: contentToSave,
+                  isDirty: false,
+                  hasExternalChange: false,
+                }
               : t
           )
         );
@@ -869,7 +1035,7 @@ export function App() {
         return false;
       }
     },
-    [activeTabId, handleSaveAs, loadWorkspace, touchRecentFile, showToast]
+    [activeTabId, handleSaveAs, loadWorkspace, markPathRecentlySaved, touchRecentFile, showToast]
   );
 
   // Flush or confirm unsaved changes across a set of tabs before destructive actions
@@ -1380,19 +1546,19 @@ export function App() {
     [loadWorkspace, handleOpenFile]
   );
 
-  // Dynamic Window Title with Version v0.13.3
+  // Dynamic Window Title with Version v0.13.4
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = workspaceInfo?.workspace
       ? workspaceInfo.workspace.split(/[/\\]/).pop() || workspaceInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.13.3';
+    let title = 'AGY Markdown Editor v0.13.4';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.13.3 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.13.4 — ${activeName} (${wsName})`;
     } else if (activeName) {
-      title = `AGY Markdown Editor v0.13.3 — ${activeName}`;
+      title = `AGY Markdown Editor v0.13.4 — ${activeName}`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.13.3 — ${wsName}`;
+      title = `AGY Markdown Editor v0.13.4 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, workspaceInfo?.workspace]);
@@ -1421,6 +1587,14 @@ export function App() {
 
       if (!mod) return;
 
+      const handleReloadActiveTab = () => {
+        const currentId = activeTabIdRef.current;
+        if (!currentId || currentId.startsWith('untitled-')) return;
+        const currentTab = tabsRef.current.find((t) => t.id === currentId);
+        if (!currentTab) return;
+        void syncTabFromDisk(currentTab.path, { force: true, silentIfUnchanged: false });
+      };
+
       // Copy & panel shortcuts (Ctrl+Alt+...)
       if (e.altKey && e.shiftKey && key === 'c') {
         e.preventDefault();
@@ -1437,6 +1611,9 @@ export function App() {
       } else if (e.altKey && !e.shiftKey && key === 'k') {
         e.preventDefault();
         setActiveSidebar((prev) => (prev === 'calendar' ? null : 'calendar'));
+      } else if (!e.altKey && e.shiftKey && key === 'r') {
+        e.preventDefault();
+        handleReloadActiveTab();
       } else if (!e.altKey && e.shiftKey && key === 's') {
         e.preventDefault();
         handleSaveAs();
@@ -1480,7 +1657,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTabId, tabs, activeTab, autoSave, toggleOutline, openSettingsAt, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
+  }, [activeTabId, tabs, activeTab, autoSave, toggleOutline, openSettingsAt, syncTabFromDisk, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
 
   return (
     <div className="flex flex-col h-full bg-workspace-bg text-workspace-text select-none">
@@ -1491,7 +1668,7 @@ export function App() {
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shrink-0" />
             <span className="hidden md:inline">AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.13.3
+              v0.13.4
             </span>
           </div>
 
@@ -1513,6 +1690,11 @@ export function App() {
               canReopenClosedTab={closedTabs.length > 0}
               onSave={() => handleSaveFile()}
               onSaveAs={handleSaveAs}
+              onReloadFile={
+                activeTab && !activeTab.id.startsWith('untitled-')
+                  ? () => void syncTabFromDisk(activeTab.path, { force: true, silentIfUnchanged: false })
+                  : undefined
+              }
               onPrint={() => activeTab && setIsPrintModal(true)}
               onOpenWorkspace={() => setIsWorkspaceModal(true)}
               onExit={() => void handleQuitApp()}
@@ -1588,6 +1770,27 @@ export function App() {
               Ctrl+Shift+P
             </kbd>
           </button>
+
+          {activeTab && !activeTab.id.startsWith('untitled-') && (
+            <button
+              onClick={() =>
+                void syncTabFromDisk(activeTab.path, { force: true, silentIfUnchanged: false })
+              }
+              title={
+                activeTab.hasExternalChange
+                  ? 'File modified on disk — click to reload (Ctrl+Shift+R)'
+                  : 'Reload Active File from Disk (Ctrl+Shift+R)'
+              }
+              className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                activeTab.hasExternalChange
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25'
+                  : 'bg-workspace-surface text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-workspace-border'
+              }`}
+            >
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">Reload</span>
+            </button>
+          )}
 
           <button
             onClick={toggleOutline}
@@ -1760,6 +1963,47 @@ export function App() {
             onCopyRelativePath={copyRelativePath}
             onCopyFullPath={copyFullPath}
           />
+
+          {/* External Disk Change Conflict Banner (when active tab has unsaved edits) */}
+          {activeTab?.hasExternalChange && (
+            <div className="px-3 py-1.5 bg-amber-500/15 border-b border-amber-500/30 flex items-center justify-between gap-3 text-xs text-amber-200 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="truncate">
+                  <strong className="font-semibold">{activeTab.name}</strong> was modified on disk while you have unsaved edits.
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void syncTabFromDisk(activeTab.path, {
+                      force: true,
+                      skipConfirm: true,
+                      silentIfUnchanged: false,
+                    })
+                  }
+                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-zinc-950 font-medium text-[11px] transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Reload from Disk</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTabs((prev) =>
+                      prev.map((t) =>
+                        t.id === activeTab.id ? { ...t, hasExternalChange: false } : t
+                      )
+                    )
+                  }
+                  className="px-2 py-1 rounded bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 text-[11px] transition-colors"
+                >
+                  Keep My Edits
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Active Tab View */}
           {activeTab ? (

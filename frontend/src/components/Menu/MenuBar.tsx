@@ -24,6 +24,7 @@ import {
   FilePlus,
   X,
   BookOpen,
+  RefreshCw,
 } from 'lucide-react';
 import { RecentFileEntry } from '../../utils/recentFiles';
 import { isExcalidrawFile, isMermaidFile } from '../../utils/diagramFiles';
@@ -42,6 +43,7 @@ interface MenuBarProps {
   canReopenClosedTab?: boolean;
   onSave: () => void;
   onSaveAs: () => void;
+  onReloadFile?: () => void;
   onPrint?: () => void;
   onOpenWorkspace: () => void;
   onExit: () => void;
@@ -72,6 +74,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   canReopenClosedTab = false,
   onSave,
   onSaveAs,
+  onReloadFile,
   onPrint,
   onOpenWorkspace,
   onExit,
@@ -334,6 +337,19 @@ export const MenuBar: React.FC<MenuBarProps> = ({
               <>
                 <div className="my-1 border-t border-zinc-800" />
 
+                {onReloadFile && (
+                  <button
+                    onClick={() => handleAction(onReloadFile)}
+                    className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Reload from Disk</span>
+                    </span>
+                    <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Shift+R</kbd>
+                  </button>
+                )}
+
                 <button
                   onClick={() => handleAction(onPrint)}
                   className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors"
@@ -497,7 +513,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <History className="w-3.5 h-3.5 text-purple-400" />
                 <span>Version History</span>
               </span>
-              <span className="text-[10px] text-zinc-500 font-mono">v0.13.3</span>
+              <span className="text-[10px] text-zinc-500 font-mono">v0.13.4</span>
             </button>
 
             <button

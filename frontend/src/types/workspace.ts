@@ -30,6 +30,7 @@ export interface TabItem {
   content: string;
   originalContent: string;
   isDirty: boolean;
+  hasExternalChange?: boolean;
   cursorLine?: number;
   cursorLineNonce?: number;
   cursorCh?: number;

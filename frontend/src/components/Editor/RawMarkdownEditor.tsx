@@ -326,6 +326,7 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
   ({ value, onChange, onSave, onBlur, onTriggerLinkModal, onActiveLineChange, showLineNumbers = true, wordWrap = true }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
+    const suppressOnChangeRef = useRef(false);
     const onChangeRef = useRef(onChange);
     const onSaveRef = useRef(onSave);
     const onBlurRef = useRef(onBlur);
@@ -471,7 +472,7 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
           ...historyKeymap,
         ]),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (update.docChanged && !suppressOnChangeRef.current) {
             onChangeRef.current(update.state.doc.toString());
           }
           if (update.selectionSet && onActiveLineChangeRef.current) {
@@ -573,9 +574,14 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       if (!view) return;
       const current = view.state.doc.toString();
       if (value !== current) {
-        view.dispatch({
-          changes: { from: 0, to: current.length, insert: value },
-        });
+        suppressOnChangeRef.current = true;
+        try {
+          view.dispatch({
+            changes: { from: 0, to: current.length, insert: value },
+          });
+        } finally {
+          suppressOnChangeRef.current = false;
+        }
       }
     }, [value]);
 

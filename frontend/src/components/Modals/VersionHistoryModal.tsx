@@ -47,17 +47,44 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({ isOpen
 
         {/* Changelog Timeline */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6 text-xs text-zinc-300">
-          {/* v0.13.3 */}
+          {/* v0.13.4 */}
           <div className="relative pl-6 border-l-2 border-purple-500/50 space-y-2">
             <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-purple-600 flex items-center justify-center ring-4 ring-zinc-900">
               <Sparkles className="w-2.5 h-2.5 text-white" />
             </div>
 
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white">v0.13.3</h3>
+              <h3 className="text-sm font-bold text-white">v0.13.4</h3>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-mono font-medium">
                 Current Release
               </span>
+            </div>
+            <p className="text-zinc-400 text-[11px]">December 2026</p>
+
+            <ul className="space-y-1.5 pt-1 text-zinc-300">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Attendee Strikethrough &amp; Participation Sorting:</strong> Attendees in generated notes (<code>{'{{attendees_list}}'}</code>, <code>{'{{attendees}}'}</code>), Insert/Copy snippets, and the Calendar sidebar are now sorted by participation (Accepted &rarr; Maybe &rarr; No reply &rarr; Declined), with declined attendees struck through (<code>~~Name~~</code>) and tentative/unanswered attendees tagged as <em>(Maybe)</em> / <em>(No reply)</em>.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>German &amp; English Google Meet Footer Cleanup:</strong> Automatically strips German and English Google Meet dial-in boilerplate (<code>Über Google Meet teilnehmen</code>, <code>Oder telefonisch</code>, <code>Weitere Telefonnummern</code>, <code>Weitere Informationen zu Meet</code>) from imported descriptions while preserving the extracted join link.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Live Background File Reload &amp; Reload Button (<code>Ctrl+Shift+R</code>):</strong> Improved file watcher with trailing-edge debounce and atomic temp-rename detection, added window-focus and background disk polling so external/AI edits automatically update clean tabs (including on cloud mounts and in Raw mode without false dirty flags), added a conflict banner when a dirty tab changes on disk, and added a <strong>Reload</strong> button in the top bar and <strong>File</strong> menu.</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* v0.13.3 */}
+          <div className="relative pl-6 border-l-2 border-zinc-700 space-y-2">
+            <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-zinc-700 flex items-center justify-center ring-4 ring-zinc-900">
+              <CheckCircle2 className="w-2.5 h-2.5 text-zinc-300" />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-white">v0.13.3</h3>
             </div>
             <p className="text-zinc-400 text-[11px]">December 2026</p>
 

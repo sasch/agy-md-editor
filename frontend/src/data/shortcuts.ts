@@ -82,6 +82,15 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     keywords: ['export', 'duplicate'],
   },
   {
+    id: 'reload-file',
+    category: 'File & Window',
+    action: 'Reload Active File from Disk',
+    description: 'Reload the active note immediately from disk to pick up external or AI edits',
+    keys: ['Ctrl', 'Shift', 'R'],
+    scope: 'Global',
+    keywords: ['refresh', 'reload', 'external', 'sync', 'disk', 'ai'],
+  },
+  {
     id: 'close-tab',
     category: 'File & Window',
     action: 'Close Active Tab',

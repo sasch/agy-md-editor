@@ -12,6 +12,7 @@ import {
   renderEventSnippet,
   renderEventTemplate,
   sanitizeFilenameSegment,
+  sortAttendeesByParticipation,
 } from './calendarTemplates';
 
 const sampleEvent: CalendarEvent = {
@@ -74,7 +75,7 @@ describe('calendarTemplates', () => {
     const snippet = renderEventSnippet(sampleEvent, '24h');
     expect(snippet.startsWith('## Q4 Roadmap / Sync: Core (2026-12-16,')).toBe(true);
     expect(snippet).not.toContain('---');
-    expect(snippet).toContain('- **Attendees:** Bob Schmidt, Carol Lee');
+    expect(snippet).toContain('- **Attendees:** Bob Schmidt, Carol Lee *(Maybe)*');
     expect(snippet).toContain('Review Q4 milestones.');
   });
 
@@ -192,5 +193,40 @@ describe('calendarTemplates', () => {
       '24h'
     );
     expect(out).toContain('- **RSVP:** Maybe');
+  });
+
+  it('sorts attendees by participation and strikes through declined attendees in notes and snippets', () => {
+    const mixedEvent: CalendarEvent = {
+      ...sampleEvent,
+      attendees: [
+        { name: 'Jane Declined', email: 'jane@example.com', status: 'DECLINED', role: 'REQ-PARTICIPANT' },
+        { name: 'Max Pending', email: 'max@example.com', status: 'NEEDS-ACTION', role: 'REQ-PARTICIPANT' },
+        { name: 'Carol Maybe', email: 'carol@example.com', status: 'TENTATIVE', role: 'OPT-PARTICIPANT' },
+        { name: 'Bob Accepted', email: 'bob@example.com', status: 'ACCEPTED', role: 'REQ-PARTICIPANT' },
+      ],
+    };
+
+    const sorted = sortAttendeesByParticipation(mixedEvent.attendees);
+    expect(sorted.map((a) => a.name)).toEqual([
+      'Bob Accepted',
+      'Carol Maybe',
+      'Max Pending',
+      'Jane Declined',
+    ]);
+
+    const note = renderEventTemplate(mixedEvent, '{{attendees_list}}', '24h');
+    expect(note.trim()).toBe(
+      [
+        '- Bob Accepted (bob@example.com)',
+        '- Carol Maybe (carol@example.com) *(Maybe)*',
+        '- Max Pending (max@example.com) *(No reply)*',
+        '- ~~Jane Declined (jane@example.com)~~',
+      ].join('\n')
+    );
+
+    const snippet = renderEventSnippet(mixedEvent, '24h');
+    expect(snippet).toContain(
+      '- **Attendees:** Bob Accepted, Carol Maybe *(Maybe)*, Max Pending *(No reply)*, ~~Jane Declined~~'
+    );
   });
 });

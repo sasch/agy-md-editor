@@ -45,6 +45,7 @@ import {
   getWeekdayLabels,
   isTitledCalendarEvent,
   parseDateKey,
+  sortAttendeesByParticipation,
 } from '../../utils/calendarTemplates';
 
 interface CalendarSidebarProps {
@@ -847,7 +848,9 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                                 <div className="flex items-start gap-1.5">
                                   <Users className="w-3 h-3 text-zinc-500 shrink-0 mt-0.5" />
                                   <div className="min-w-0 flex-1 space-y-0.5">
-                                    {ev.attendees.slice(0, 8).map((att, idx) => {
+                                    {sortAttendeesByParticipation(ev.attendees)
+                                      .slice(0, 8)
+                                      .map((att, idx) => {
                                       const st = (att.status || '').toUpperCase();
                                       return (
                                         <div key={idx} className="flex items-center gap-1.5 text-zinc-300 min-w-0">

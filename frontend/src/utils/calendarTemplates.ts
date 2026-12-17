@@ -108,14 +108,58 @@ export function formatEventTimeRange(
   return startStr || 'All day';
 }
 
+function attendeeStatusRank(status?: string): number {
+  switch ((status || '').toUpperCase().trim()) {
+    case 'ACCEPTED':
+      return 0;
+    case 'TENTATIVE':
+      return 1;
+    case 'DECLINED':
+      return 3;
+    default:
+      // NEEDS-ACTION or unspecified
+      return 2;
+  }
+}
+
+/**
+ * Sorts attendees by participation: Accepted -> Maybe -> No reply -> Declined.
+ * Preserves relative order within the same status group.
+ */
+export function sortAttendeesByParticipation(
+  attendees: CalendarAttendee[] | undefined | null
+): CalendarAttendee[] {
+  if (!attendees || attendees.length === 0) return [];
+  return [...attendees].sort((a, b) => attendeeStatusRank(a.status) - attendeeStatusRank(b.status));
+}
+
+function formatAttendeeMarkdown(label: string, status?: string): string {
+  const st = (status || '').toUpperCase().trim();
+  if (st === 'DECLINED') {
+    return `~~${label}~~`;
+  }
+  if (st === 'TENTATIVE') {
+    return `${label} *(Maybe)*`;
+  }
+  if (st === 'NEEDS-ACTION' || st === '') {
+    return `${label} *(No reply)*`;
+  }
+  return label;
+}
+
 function formatAttendeeLine(a: CalendarAttendee): string {
   const name = a.name?.trim() || a.email?.trim() || '';
   const email = a.email?.trim() || '';
   if (!name) return '';
-  if (email && name.toLowerCase() !== email.toLowerCase()) {
-    return `- ${name} (${email})`;
-  }
-  return `- ${name}`;
+  const label =
+    email && name.toLowerCase() !== email.toLowerCase() ? `${name} (${email})` : name;
+  return `- ${formatAttendeeMarkdown(label, a.status)}`;
+}
+
+function formatAttendeeInline(a: CalendarAttendee): string {
+  const name = a.name?.trim() || a.email?.trim() || '';
+  if (!name) return '';
+  return formatAttendeeMarkdown(name, a.status);
 }
 
 function escapeYamlDoubleQuoted(value: string): string {
@@ -144,11 +188,12 @@ function buildPlaceholderValues(
   const startTime = event.allDay ? 'All day' : formatTimeFromISO(event.start, timeFormat);
   const endTime = event.allDay ? '' : formatTimeFromISO(event.end, timeFormat);
   const timeRange = formatEventTimeRange(event, timeFormat);
-  const attendeesInline = (event.attendees || [])
-    .map((a) => a.name || a.email)
+  const sortedAttendees = sortAttendeesByParticipation(event.attendees);
+  const attendeesInline = sortedAttendees
+    .map(formatAttendeeInline)
     .filter(Boolean)
     .join(', ');
-  const attendeesList = (event.attendees || [])
+  const attendeesList = sortedAttendees
     .map(formatAttendeeLine)
     .filter(Boolean)
     .join('\n');
@@ -263,7 +308,9 @@ export function renderEventSnippet(
     lines.push(`- **Organizer:** ${event.organizer}`);
   }
   if (event.attendees && event.attendees.length > 0) {
-    const names = event.attendees.map((a) => a.name || a.email).filter(Boolean);
+    const names = sortAttendeesByParticipation(event.attendees)
+      .map(formatAttendeeInline)
+      .filter(Boolean);
     if (names.length > 0) {
       lines.push(`- **Attendees:** ${names.join(', ')}`);
     }

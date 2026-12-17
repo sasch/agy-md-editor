@@ -11,7 +11,7 @@ var (
 	anchorRe      = regexp.MustCompile(`(?is)<a\s+[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>`)
 	blockBreakRe  = regexp.MustCompile(`(?i)</?(?:br|p|div|tr|h[1-6])\b[^>]*>`)
 	listItemRe    = regexp.MustCompile(`(?i)<li\b[^>]*>`)
-	htmlTagRe     = regexp.MustCompile(`<[^>]+>`)
+	htmlTagRe     = regexp.MustCompile(`</?(?:!DOCTYPE|[a-zA-Z][a-zA-Z0-9-]*)(?:\s[^>]*)?/?>`)
 	multiBlankRe  = regexp.MustCompile(`\n{3,}`)
 
 	// Meeting link patterns ordered by specificity
@@ -30,7 +30,7 @@ var (
 	teamsSepRe      = regexp.MustCompile(`(?m)^[ \t]*_{10,}[ \t]*$`)
 	zoomFooterStart = regexp.MustCompile(`(?im)^[ \t]*(?:Join Zoom Meeting|Zoom-Meeting beitreten|One tap mobile|Dial by your location)\b`)
 	teamsLineMarker = regexp.MustCompile(`(?i)(?:microsoft teams|join the meeting now|jetzt an der besprechung teilnehmen|need help\?|benötigen sie hilfe\?|meeting id:|besprechungs-id:)`)
-	googleMeetBlock = regexp.MustCompile(`(?im)^[ \t]*(?:Join with Google Meet|Mit Google Meet teilnehmen|Or dial:|Oder per Telefon:)`)
+	googleMeetBlock = regexp.MustCompile(`(?im)(?:^[ \t]*|(?:\s))(?:Join with Google Meet|Mit Google Meet teilnehmen|Über Google Meet teilnehmen|Or dial:|Oder telefonisch:|Oder per Telefon:|More phone numbers:|Weitere Telefonnummern:|Learn more about Meet|Weitere Informationen zu Meet)`)
 )
 
 // ExtractMeetingLink scans candidate fields (URL, LOCATION, X-GOOGLE-CONFERENCE, DESCRIPTION, etc.)

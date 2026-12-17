@@ -225,6 +225,21 @@ func TestCleanDescriptionHTMLAndZoomGoogle(t *testing.T) {
 	if strings.Contains(cleaned, "Meeting ID:") {
 		t.Fatalf("expected Zoom footer stripped, got %q", cleaned)
 	}
+
+	germanMeet := "Projekt-Update besprechen.\n\nÜber Google Meet teilnehmen: <https://meet.google.com/vxv-amck-xxi>Oder telefonisch: (DE) +49 40 8081617575 PIN: 288699918#\nWeitere Telefonnummern: <https://tel.meet/vxv-amck-xxi?pin=2060676723803&hs=7>\n\nWeitere Informationen zu Meet: <https://support.google.com/a/users/answer/9282720>"
+	meetLink := ExtractMeetingLink(germanMeet)
+	if meetLink != "https://meet.google.com/vxv-amck-xxi" {
+		t.Fatalf("expected Google Meet link extracted, got %q", meetLink)
+	}
+	cleanedMeet := CleanDescription(germanMeet)
+	if cleanedMeet != "Projekt-Update besprechen." {
+		t.Fatalf("expected German Google Meet boilerplate stripped completely, got %q", cleanedMeet)
+	}
+
+	onlyGermanMeet := "Über Google Meet teilnehmen: <https://meet.google.com/vxv-amck-xxi>Oder telefonisch: (DE) +49 40 8081617575 PIN: 288699918#\nWeitere Telefonnummern: <https://tel.meet/vxv-amck-xxi?pin=2060676723803&hs=7>\n\nWeitere Informationen zu Meet: <https://support.google.com/a/users/answer/9282720>"
+	if got := CleanDescription(onlyGermanMeet); got != "" {
+		t.Fatalf("expected pure Google Meet boilerplate to clean to empty string, got %q", got)
+	}
 }
 
 func TestManagerSyncDiskCacheAndOfflineFallback(t *testing.T) {
