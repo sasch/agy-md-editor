@@ -3,6 +3,8 @@
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
 > *This application was **vibe coded with Google Antigravity**.*
+>
+> **Website & Screenshots:** [sasch.github.io/agy-md-editor](https://sasch.github.io/agy-md-editor/)
 
 A fast, lightweight, offline-first desktop Markdown editor designed for speed, distraction-free writing, and seamless pair-programming with AI coding assistants (Google Antigravity, Claude, Aider) on **Linux** and **Windows**.
 
