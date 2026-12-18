@@ -90,7 +90,13 @@
   text-underline-offset: 2px;
 }
 
-.agy-print-doc.agy-print-light a.md-person-mention {
+.agy-print-doc.agy-print-light a:has(.md-person-mention) {
+  text-decoration: none !important;
+}
+
+.agy-print-doc.agy-print-light .md-person-mention {
+  display: inline-flex;
+  align-items: center;
   color: #3730a3;
   background-color: #eef2ff;
   border: 1px solid #c7d2fe;

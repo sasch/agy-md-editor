@@ -857,12 +857,13 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         },
       ];
       if (addTrailingSpace) {
-        contentNodes.push({ type: 'text', text: ' ' });
+        contentNodes.push({ type: 'text', text: ' ', marks: [] });
       }
       ed.chain()
         .focus()
         .deleteRange({ from: target.from, to: target.to })
         .insertContent(contentNodes)
+        .unsetMark('link')
         .run();
     },
     []
@@ -1001,17 +1002,41 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       }
 
       const blockStart = $from.start();
-      const textBefore = editor.state.doc.textBetween(blockStart, $from.pos, '\n', '\0');
-      const atIdx = textBefore.lastIndexOf('@');
+      const parentOffset = $from.parentOffset;
+
+      // Only scan the contiguous unmarked text run after the last link, inline code, or inline atom
+      // so already-inserted `[@Name](...)` mentions never re-trigger the autocomplete popover.
+      let runText = '';
+      let runStartOffset = 0;
+      let offset = 0;
+      $from.parent.forEach((child) => {
+        if (offset >= parentOffset) return;
+        const childEnd = offset + child.nodeSize;
+        const hasBlockingMark =
+          !child.isText ||
+          child.marks.some((m) => m.type.name === 'link' || m.type.name === 'code');
+
+        if (hasBlockingMark) {
+          runText = '';
+          runStartOffset = Math.min(childEnd, parentOffset);
+        } else {
+          const takeLen = Math.min(child.nodeSize, parentOffset - offset);
+          runText += (child.text || '').slice(0, takeLen);
+        }
+        offset = childEnd;
+      });
+
+      const atIdx = runText.lastIndexOf('@');
       if (atIdx === -1) {
         dismissedMentionFromRef.current = null;
         setMentionState((prev) => (prev?.mode === 'wysiwyg' ? null : prev));
         return;
       }
 
-      const charBefore = atIdx > 0 ? textBefore[atIdx - 1] : '';
-      const query = textBefore.slice(atIdx + 1);
-      const validBefore = atIdx === 0 || /[\s(/]/.test(charBefore);
+      const charBefore = atIdx > 0 ? runText[atIdx - 1] : '';
+      const query = runText.slice(atIdx + 1);
+      const validBefore =
+        (atIdx === 0 && runStartOffset === 0) || /[\s(/]/.test(charBefore);
       const validQuery = query.length <= 40 && !/[\[\]()`\n\0]/.test(query);
 
       if (!validBefore || !validQuery) {
@@ -1019,7 +1044,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         return;
       }
 
-      const atPos = blockStart + atIdx;
+      const atPos = blockStart + runStartOffset + atIdx;
       if (dismissedMentionFromRef.current === atPos) {
         return;
       }

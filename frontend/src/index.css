@@ -133,7 +133,12 @@
   color: #7dd3fc;
 }
 
-.ProseMirror a.md-person-mention {
+.ProseMirror a:has(.md-person-mention) {
+  text-decoration: none !important;
+  color: inherit;
+}
+
+.ProseMirror .md-person-mention {
   display: inline-flex;
   align-items: center;
   color: #a5b4fc;
@@ -148,7 +153,8 @@
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.ProseMirror a.md-person-mention:hover {
+.ProseMirror a:hover .md-person-mention,
+.ProseMirror .md-person-mention:hover {
   color: #c7d2fe;
   background-color: rgba(99, 102, 241, 0.26);
   border-color: rgba(129, 140, 248, 0.55);
