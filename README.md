@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.15.1)
+# AGY Markdown Editor (v0.16.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -61,14 +61,15 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🪟 Window State & Dynamic Window Title**:
   - Defaults to `950 × 1280` on first launch (clamped automatically on smaller displays) and remembers your last window size, screen position, and maximized state across restarts.
   - Guided first-start Workspace Setup popup (open existing folder, create new folder with starter `Welcome.md`, or clone a Git repo) so fresh launches never open the executable folder.
-  - Live window title displaying: `AGY Markdown Editor v0.15.1 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.16.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **📅 iCal Calendar & Meeting Notes (`Ctrl+Alt+K`)**:
   - Dedicated left sidebar panel with a mini month grid (Monday/Sunday week start, 24h/12h clock), Selected Day and Upcoming 7d views, event search, and per-calendar color toggles.
   - Subscribe to multiple remote `.ics` / `webcal://` feeds (Google, Outlook, Nextcloud, Apple iCloud) and local `.ics` files stored globally in local app config (never inside workspace Git repos), with disk caching for instant startup and offline viewing plus configurable background auto-sync.
   - Parses recurring events (`RRULE`, `EXDATE`, `RECURRENCE-ID`), Windows/IANA timezones, and strips HTML and Teams/Zoom/Meet boilerplate footers while extracting join links.
-  - One-click **New Note / Open Note** using a customizable target folder, filename pattern, and YAML frontmatter Markdown template in **Settings → Calendar**, plus **Insert into Active Note**, **Copy as Markdown**, and **Join Meeting**.
+  - One-click **New Note / Open Note** using a customizable target folder, filename pattern, and YAML frontmatter Markdown template in **Settings → Calendar**, plus **Insert into Active Note**, **Copy as Markdown**, **Open Event**, and **Join Meeting**.
+  - **Dated Workspace Notes in Calendar**: Automatically surfaces date-prefixed Markdown notes across your workspace (configurable on/off toggle and date format presets/custom `YYYY`/`MM`/`DD` pattern under **Settings → Calendar**, plus a quick **Notes** pill in the sidebar) with mini-calendar dots and 1-click open.
 - **👥 People Database, `@` Mentions & Relationship Graph (`Ctrl+Alt+P`)**:
   - Stores people as plain Git-friendly Markdown files with YAML frontmatter (`name`, `role`, `org`, `email`, `aliases`, `tags`) in a per-workspace configurable folder (default `People/`, with an in-app folder picker, native Browse dialog, and live count preview under **Settings → People**), automatically updating links and the folder setting when renamed or moved.
   - Dedicated left **People Sidebar** to browse, filter, and sort people (including an **Open Tasks** filter), inspect per-person backlinks grouped by note & section with click-to-jump, and toggle `- [ ]` action items mentioning them directly from the sidebar.
