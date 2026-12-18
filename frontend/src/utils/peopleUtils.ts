@@ -1,4 +1,5 @@
 import { GraphEdge, GraphNode, Person } from '../types/people';
+import { FileNode } from '../types/workspace';
 import { computeRelativeLink } from './path';
 
 export const DEFAULT_PEOPLE_FOLDER = 'People';
@@ -26,6 +27,165 @@ export function normalizePeopleFolder(raw?: string | null): string {
     .filter((seg) => seg && seg !== '.' && seg !== '..')
     .join('/');
   return cleaned || DEFAULT_PEOPLE_FOLDER;
+}
+
+/**
+ * Normalizes an absolute workspace path into a consistent storage key across platforms.
+ */
+export function normalizeWorkspaceKey(workspacePath?: string | null): string {
+  if (!workspacePath) return '';
+  let norm = workspacePath.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  if (/^[A-Za-z]:/.test(norm)) {
+    norm = norm.toLowerCase();
+  }
+  return norm;
+}
+
+/**
+ * Resolves the effective People folder for a workspace, falling back to the global default.
+ */
+export function resolveWorkspacePeopleFolder(
+  defaultFolder: string | undefined,
+  overrides: Record<string, string> | undefined,
+  workspacePath?: string | null
+): { folder: string; isOverridden: boolean } {
+  const key = normalizeWorkspaceKey(workspacePath);
+  if (key && overrides) {
+    const rawOverride = overrides[key] ?? (workspacePath ? overrides[workspacePath] : undefined);
+    if (typeof rawOverride === 'string' && rawOverride.trim() !== '') {
+      return {
+        folder: normalizePeopleFolder(rawOverride),
+        isOverridden: true,
+      };
+    }
+  }
+  return {
+    folder: normalizePeopleFolder(defaultFolder),
+    isOverridden: false,
+  };
+}
+
+export interface WorkspaceFolderEntry {
+  path: string;
+  mdCount: number;
+}
+
+function isIndexableMarkdownName(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (lower.endsWith('.excalidraw.md')) return false;
+  return lower.endsWith('.md') || lower.endsWith('.markdown');
+}
+
+/**
+ * Collects all folders in the workspace tree along with the recursive count of
+ * indexable Markdown files inside each folder.
+ */
+export function collectWorkspaceFolders(root: FileNode | null): WorkspaceFolderEntry[] {
+  if (!root) return [];
+  const entries: WorkspaceFolderEntry[] = [];
+
+  const walk = (node: FileNode): number => {
+    if (!node.isDir) {
+      return isIndexableMarkdownName(node.name) ? 1 : 0;
+    }
+    let count = 0;
+    if (node.children) {
+      for (const child of node.children) {
+        count += walk(child);
+      }
+    }
+    if (node.path) {
+      entries.push({
+        path: node.path.replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''),
+        mdCount: count,
+      });
+    }
+    return count;
+  };
+
+  walk(root);
+  entries.sort((a, b) => a.path.localeCompare(b.path));
+  return entries;
+}
+
+/**
+ * Inspects whether a workspace-relative folder currently exists in the tree and counts its Markdown files.
+ */
+export function inspectPeopleFolderInTree(
+  root: FileNode | null,
+  folderPath: string
+): { exists: boolean; mdCount: number } {
+  const target = normalizePeopleFolder(folderPath).toLowerCase();
+  const folders = collectWorkspaceFolders(root);
+  const found = folders.find((f) => f.path.toLowerCase() === target);
+  if (!found) {
+    return { exists: false, mdCount: 0 };
+  }
+  return { exists: true, mdCount: found.mdCount };
+}
+
+/**
+ * Converts a native absolute directory path into a workspace-relative POSIX path,
+ * rejecting folders outside the active workspace or the workspace root itself.
+ */
+export function relativizeFolderToWorkspace(
+  workspaceRoot: string,
+  pickedAbsDir: string
+): { ok: true; relPath: string } | { ok: false; error: string } {
+  const normRoot = workspaceRoot.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  const normPicked = pickedAbsDir.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  if (!normRoot || !normPicked) {
+    return { ok: false, error: 'Workspace or selected folder path is empty.' };
+  }
+
+  const isWin = /^[A-Za-z]:/.test(normRoot) || /^[A-Za-z]:/.test(normPicked);
+  const cmpRoot = isWin ? normRoot.toLowerCase() : normRoot;
+  const cmpPicked = isWin ? normPicked.toLowerCase() : normPicked;
+
+  if (cmpPicked === cmpRoot) {
+    return {
+      ok: false,
+      error: 'Please choose a subfolder inside the workspace rather than the workspace root itself.',
+    };
+  }
+  if (!cmpPicked.startsWith(`${cmpRoot}/`)) {
+    return {
+      ok: false,
+      error: 'The selected folder must be inside the currently open workspace.',
+    };
+  }
+
+  const rel = normPicked.slice(normRoot.length + 1);
+  return { ok: true, relPath: normalizePeopleFolder(rel) };
+}
+
+/**
+ * Remaps the active People folder path if that folder (or one of its ancestor folders)
+ * is renamed or moved inside File Explorer. Returns null when unaffected.
+ */
+export function remapPeopleFolderForMove(
+  currentFolder: string,
+  oldRelPath: string,
+  newRelPath: string,
+  isDir: boolean
+): string | null {
+  if (!isDir) return null;
+  const cur = normalizePeopleFolder(currentFolder);
+  const oldClean = oldRelPath.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const newClean = newRelPath.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!oldClean || !newClean) return null;
+
+  const curLower = cur.toLowerCase();
+  const oldLower = oldClean.toLowerCase();
+
+  if (curLower === oldLower) {
+    return normalizePeopleFolder(newClean);
+  }
+  if (curLower.startsWith(`${oldLower}/`)) {
+    const suffix = cur.slice(oldClean.length);
+    return normalizePeopleFolder(`${newClean}${suffix}`);
+  }
+  return null;
 }
 
 /**

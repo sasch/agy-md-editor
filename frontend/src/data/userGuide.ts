@@ -206,11 +206,12 @@ export const USER_GUIDE_SECTIONS: GuideSection[] = [
         id: 'people-database',
         title: 'Store people as plain Markdown profiles',
         summary:
-          'Each person lives as a regular Markdown file in your workspace People/ folder (configurable in Settings -> People) with YAML frontmatter for name, role, organization, email, aliases, and tags. Because profiles are standard notes, they work offline, sync cleanly via Git, and stay compatible with Obsidian.',
+          'Each person lives as a regular Markdown file in your People folder (configurable per workspace with a global default under Settings -> People) with YAML frontmatter for name, role, organization, email, aliases, and tags. Because profiles are standard notes, they work offline, sync cleanly via Git, and stay compatible with Obsidian.',
         steps: [
           'Open the People sidebar via the Users icon in the left bar or press Ctrl+Alt+P.',
-          'Click + to add a person with full details, or create profiles manually inside People/.',
-          'Rename or move a person file anytime in Explorer (F2) and AGY automatically rewrites all incoming [@Name](...) links across your workspace.',
+          'Click the Settings gear icon or the folder badge in the People sidebar to pick an existing folder in your workspace, browse via the native folder dialog, or set a custom folder path for that workspace.',
+          'Click + to add a person with full details, or create profiles manually inside your People folder.',
+          'Rename or move a person file (or the People folder itself) anytime in Explorer (F2): AGY rewrites all incoming [@Name](...) links and automatically updates the workspace People folder setting.',
         ],
         shortcuts: [{ keys: ['Ctrl', 'Alt', 'P'], label: 'Toggle People Sidebar' }],
         example: {

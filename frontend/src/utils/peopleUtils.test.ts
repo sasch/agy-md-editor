@@ -2,11 +2,18 @@ import { describe, it, expect } from 'vitest';
 import {
   buildPersonLinkMarkdown,
   cleanMentionSnippet,
+  collectWorkspaceFolders,
   computeForceGraphLayout,
   getPersonInitials,
+  inspectPeopleFolderInTree,
   isPersonPath,
   normalizePeopleFolder,
+  normalizeWorkspaceKey,
+  relativizeFolderToWorkspace,
+  remapPeopleFolderForMove,
+  resolveWorkspacePeopleFolder,
 } from './peopleUtils';
+import { FileNode } from '../types/workspace';
 
 describe('peopleUtils', () => {
   it('normalizes People folder paths safely', () => {
@@ -69,5 +76,81 @@ describe('peopleUtils', () => {
       expect(node.y).toBeGreaterThanOrEqual(50);
       expect(node.y).toBeLessThanOrEqual(550);
     }
+  });
+
+  it('resolves per-workspace People folder overrides with global fallback', () => {
+    const overrides = {
+      [normalizeWorkspaceKey('/home/user/WorkVault/')]: 'Team/Personen',
+      [normalizeWorkspaceKey('C:\\Notes\\Personal\\')]: 'Kontakte',
+    };
+
+    expect(resolveWorkspacePeopleFolder('People', overrides, '/home/user/WorkVault')).toEqual({
+      folder: 'Team/Personen',
+      isOverridden: true,
+    });
+    expect(resolveWorkspacePeopleFolder('People', overrides, 'c:/notes/personal')).toEqual({
+      folder: 'Kontakte',
+      isOverridden: true,
+    });
+    expect(resolveWorkspacePeopleFolder('People', overrides, '/home/user/OtherVault')).toEqual({
+      folder: 'People',
+      isOverridden: false,
+    });
+  });
+
+  it('collects workspace folders with recursive Markdown counts', () => {
+    const tree: FileNode = {
+      name: 'Vault',
+      path: '',
+      isDir: true,
+      children: [
+        {
+          name: 'Personen',
+          path: 'Personen',
+          isDir: true,
+          children: [
+            { name: 'Alice.md', path: 'Personen/Alice.md', isDir: false },
+            { name: 'sketch.excalidraw.md', path: 'Personen/sketch.excalidraw.md', isDir: false },
+            {
+              name: 'Clients',
+              path: 'Personen/Clients',
+              isDir: true,
+              children: [{ name: 'Bob.md', path: 'Personen/Clients/Bob.md', isDir: false }],
+            },
+          ],
+        },
+        { name: 'Notes', path: 'Notes', isDir: true, children: [] },
+      ],
+    };
+
+    const folders = collectWorkspaceFolders(tree);
+    expect(folders).toEqual([
+      { path: 'Notes', mdCount: 0 },
+      { path: 'Personen', mdCount: 2 },
+      { path: 'Personen/Clients', mdCount: 1 },
+    ]);
+    expect(inspectPeopleFolderInTree(tree, 'Personen')).toEqual({ exists: true, mdCount: 2 });
+    expect(inspectPeopleFolderInTree(tree, 'Missing')).toEqual({ exists: false, mdCount: 0 });
+  });
+
+  it('relativizes native Browse folder picks and rejects root or external paths', () => {
+    expect(relativizeFolderToWorkspace('/home/sasch/vault', '/home/sasch/vault/03_People')).toEqual({
+      ok: true,
+      relPath: '03_People',
+    });
+    expect(relativizeFolderToWorkspace('C:\\Vault', 'c:\\vault\\Team\\Personen')).toEqual({
+      ok: true,
+      relPath: 'Team/Personen',
+    });
+    expect(relativizeFolderToWorkspace('/home/sasch/vault', '/home/sasch/vault').ok).toBe(false);
+    expect(relativizeFolderToWorkspace('/home/sasch/vault', '/home/sasch/other').ok).toBe(false);
+  });
+
+  it('remaps People folder path when renamed or ancestor folder moved', () => {
+    expect(remapPeopleFolderForMove('People', 'People', 'Personen', true)).toBe('Personen');
+    expect(remapPeopleFolderForMove('Meta/People', 'Meta', '00_Meta', true)).toBe('00_Meta/People');
+    expect(remapPeopleFolderForMove('People', 'People', 'Archive/People', true)).toBe('Archive/People');
+    expect(remapPeopleFolderForMove('People', 'People/Alice.md', 'People/Alice2.md', false)).toBeNull();
+    expect(remapPeopleFolderForMove('People', 'Notes', 'Docs', true)).toBeNull();
   });
 });

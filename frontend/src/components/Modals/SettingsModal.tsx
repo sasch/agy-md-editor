@@ -1,12 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Settings,
   Sliders,
   Type,
   GitBranch,
+  Folder,
   FolderOpen,
   Check,
+  CheckCircle2,
   ChevronDown,
   CalendarDays,
   Plus,
@@ -18,12 +20,15 @@ import {
   Loader2,
   AlertCircle,
   Users,
+  Search,
 } from 'lucide-react';
 import {
   selectWorkspaceDialog,
+  selectDirectoryDialog,
   selectICSFileDialog,
   testCalendarSource,
 } from '../../utils/api';
+import { FileNode } from '../../types/workspace';
 import { SpellcheckMode } from '../../utils/spellchecker';
 import {
   CalendarSource,
@@ -31,7 +36,15 @@ import {
   CalendarWeekStart,
 } from '../../types/calendar';
 import { PersonClickBehavior } from '../../types/people';
-import { DEFAULT_PEOPLE_FOLDER } from '../../utils/peopleUtils';
+import {
+  DEFAULT_PEOPLE_FOLDER,
+  collectWorkspaceFolders,
+  inspectPeopleFolderInTree,
+  normalizePeopleFolder,
+  normalizeWorkspaceKey,
+  relativizeFolderToWorkspace,
+  resolveWorkspacePeopleFolder,
+} from '../../utils/peopleUtils';
 import {
   CALENDAR_TEMPLATE_PLACEHOLDERS,
   DEFAULT_CALENDAR_FILENAME_PATTERN,
@@ -59,6 +72,7 @@ export interface EditorSettings {
   calendarFilenamePattern: string;
   calendarNoteTemplate: string;
   peopleFolder: string;
+  peopleFoldersByWorkspace: Record<string, string>;
   personClickBehavior: PersonClickBehavior;
 }
 
@@ -81,6 +95,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   calendarFilenamePattern: DEFAULT_CALENDAR_FILENAME_PATTERN,
   calendarNoteTemplate: DEFAULT_CALENDAR_NOTE_TEMPLATE,
   peopleFolder: DEFAULT_PEOPLE_FOLDER,
+  peopleFoldersByWorkspace: {},
   personClickBehavior: 'sidebar',
 };
 
@@ -104,7 +119,15 @@ export function loadSettings(): EditorSettings {
   try {
     const raw = localStorage.getItem('agy_editor_settings');
     if (raw) {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+      const parsed = JSON.parse(raw);
+      return {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        peopleFoldersByWorkspace:
+          parsed && typeof parsed.peopleFoldersByWorkspace === 'object' && parsed.peopleFoldersByWorkspace !== null
+            ? parsed.peopleFoldersByWorkspace
+            : {},
+      };
     }
     const legacyAutoSave = localStorage.getItem('agy_autosave');
     if (legacyAutoSave !== null) {
@@ -128,6 +151,8 @@ export function saveSettings(settings: EditorSettings) {
 interface SettingsModalProps {
   isOpen: boolean;
   initialTab?: SettingsTab;
+  workspacePath?: string;
+  workspaceTree?: FileNode | null;
   calendarSources?: CalendarSource[];
   onSaveCalendarSources?: (sources: CalendarSource[]) => Promise<void> | void;
   onClose: () => void;
@@ -137,6 +162,8 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   initialTab = 'general',
+  workspacePath = '',
+  workspaceTree = null,
   calendarSources = [],
   onSaveCalendarSources,
   onClose,
@@ -145,6 +172,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [settings, setSettings] = useState<EditorSettings>(loadSettings);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  // People folder picker state
+  const [isPeoplePickerOpen, setIsPeoplePickerOpen] = useState(false);
+  const [peopleFolderFilter, setPeopleFolderFilter] = useState('');
+  const [peopleBrowseError, setPeopleBrowseError] = useState<string | null>(null);
 
   // Calendar source editor form state
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -164,8 +196,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setSavedNotice(false);
       setIsFormOpen(false);
       setTestResult(null);
+      setIsPeoplePickerOpen(false);
+      setPeopleFolderFilter('');
+      setPeopleBrowseError(null);
     }
   }, [isOpen, initialTab]);
+
+  const workspaceFolders = useMemo(
+    () => collectWorkspaceFolders(workspaceTree),
+    [workspaceTree]
+  );
+
+  const filteredWorkspaceFolders = useMemo(() => {
+    const q = peopleFolderFilter.trim().toLowerCase();
+    if (!q) return workspaceFolders;
+    return workspaceFolders.filter((f) => f.path.toLowerCase().includes(q));
+  }, [workspaceFolders, peopleFolderFilter]);
+
+  const workspaceKey = useMemo(() => normalizeWorkspaceKey(workspacePath), [workspacePath]);
+  const workspaceDisplayName = useMemo(() => {
+    if (!workspacePath) return '';
+    return workspacePath.split(/[/\\]/).filter(Boolean).pop() || workspacePath;
+  }, [workspacePath]);
+
+  const resolvedWorkspacePeople = useMemo(
+    () =>
+      resolveWorkspacePeopleFolder(
+        settings.peopleFolder,
+        settings.peopleFoldersByWorkspace,
+        workspacePath
+      ),
+    [settings.peopleFolder, settings.peopleFoldersByWorkspace, workspacePath]
+  );
+
+  const workspacePeopleInspection = useMemo(
+    () => inspectPeopleFolderInTree(workspaceTree, resolvedWorkspacePeople.folder),
+    [workspaceTree, resolvedWorkspacePeople.folder]
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -189,6 +256,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onSettingsChanged(updated);
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 1500);
+  };
+
+  const handleSetWorkspacePeopleFolder = (nextValue: string) => {
+    if (!workspaceKey) return;
+    setPeopleBrowseError(null);
+    const nextMap = { ...(settings.peopleFoldersByWorkspace || {}) };
+    if (nextValue.trim() === '') {
+      delete nextMap[workspaceKey];
+    } else {
+      nextMap[workspaceKey] = nextValue;
+    }
+    handleChange('peopleFoldersByWorkspace', nextMap);
+  };
+
+  const handleResetWorkspacePeopleFolder = () => {
+    if (!workspaceKey) return;
+    setPeopleBrowseError(null);
+    const nextMap = { ...(settings.peopleFoldersByWorkspace || {}) };
+    delete nextMap[workspaceKey];
+    handleChange('peopleFoldersByWorkspace', nextMap);
+  };
+
+  const handleBrowseWorkspacePeopleFolder = async () => {
+    if (!workspacePath) return;
+    setPeopleBrowseError(null);
+    try {
+      const picked = await selectDirectoryDialog(
+        'Select People Folder inside Workspace',
+        workspacePath
+      );
+      if (!picked) return;
+      const result = relativizeFolderToWorkspace(workspacePath, picked);
+      if (!result.ok) {
+        setPeopleBrowseError(result.error);
+        return;
+      }
+      handleSetWorkspacePeopleFolder(result.relPath);
+      setIsPeoplePickerOpen(false);
+    } catch (err) {
+      console.error('Failed to browse People folder', err);
+      setPeopleBrowseError('Could not open folder picker dialog.');
+    }
   };
 
   const handleBrowseDefaultWorkspace = async () => {
@@ -1049,12 +1158,182 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {activeTab === 'people' && (
               <div className="space-y-4">
+                {/* Per-Workspace People Folder */}
+                {workspaceKey ? (
+                  <div className="space-y-2.5 pb-4 border-b border-zinc-800/60">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-zinc-100">
+                            People Folder for &ldquo;{workspaceDisplayName}&rdquo;
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                              resolvedWorkspacePeople.isOverridden
+                                ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                                : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                            }`}
+                          >
+                            {resolvedWorkspacePeople.isOverridden ? 'Workspace override' : 'Using default'}
+                          </span>
+                        </div>
+                        <div className="text-zinc-400 text-[11px] mt-0.5">
+                          Workspace-relative folder where Markdown person profiles are indexed for this workspace.
+                        </div>
+                      </div>
+                      {resolvedWorkspacePeople.isOverridden && (
+                        <button
+                          type="button"
+                          onClick={handleResetWorkspacePeopleFolder}
+                          title="Use global default folder for this workspace"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors shrink-0"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Reset</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={settings.peopleFoldersByWorkspace?.[workspaceKey] ?? ''}
+                        onChange={(e) => handleSetWorkspacePeopleFolder(e.target.value)}
+                        placeholder={`Default: ${normalizePeopleFolder(settings.peopleFolder)}`}
+                        className="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPeoplePickerOpen((v) => !v);
+                          setPeopleFolderFilter('');
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors shrink-0 ${
+                          isPeoplePickerOpen
+                            ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/40'
+                            : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700'
+                        }`}
+                      >
+                        <Folder className="w-3.5 h-3.5 text-indigo-400" />
+                        <span>Folders</span>
+                        <ChevronDown
+                          className={`w-3 h-3 transition-transform ${
+                            isPeoplePickerOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleBrowseWorkspacePeopleFolder()}
+                        title="Browse with native folder dialog"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-xs font-medium transition-colors shrink-0"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5 text-blue-400" />
+                        <span>Browse...</span>
+                      </button>
+                    </div>
+
+                    {/* Searchable in-app Workspace Folder Picker */}
+                    {isPeoplePickerOpen && (
+                      <div className="rounded-lg border border-zinc-700 bg-zinc-950 overflow-hidden">
+                        <div className="p-2 border-b border-zinc-800 relative">
+                          <input
+                            type="text"
+                            value={peopleFolderFilter}
+                            onChange={(e) => setPeopleFolderFilter(e.target.value)}
+                            placeholder="Filter workspace folders..."
+                            autoFocus
+                            className="w-full bg-zinc-900 border border-zinc-700 rounded pl-7 pr-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-indigo-500"
+                          />
+                          <Search className="w-3 h-3 text-zinc-500 absolute left-4 top-3.5" />
+                        </div>
+                        <div className="max-h-40 overflow-y-auto p-1 space-y-0.5">
+                          {filteredWorkspaceFolders.length === 0 ? (
+                            <div className="px-2.5 py-3 text-center text-[11px] text-zinc-500">
+                              {workspaceFolders.length === 0
+                                ? 'No subfolders exist in this workspace yet. Type a folder name above.'
+                                : 'No matching folders.'}
+                            </div>
+                          ) : (
+                            filteredWorkspaceFolders.map((entry) => {
+                              const isCurrent =
+                                entry.path.toLowerCase() ===
+                                resolvedWorkspacePeople.folder.toLowerCase();
+                              return (
+                                <button
+                                  key={entry.path}
+                                  type="button"
+                                  onClick={() => {
+                                    handleSetWorkspacePeopleFolder(entry.path);
+                                    setIsPeoplePickerOpen(false);
+                                  }}
+                                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded text-left text-xs transition-colors ${
+                                    isCurrent
+                                      ? 'bg-indigo-600/25 text-indigo-200 font-medium'
+                                      : 'text-zinc-300 hover:bg-zinc-800'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <Folder className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                                    <span className="font-mono text-[11px] truncate">
+                                      {entry.path}
+                                    </span>
+                                  </span>
+                                  <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                                    {entry.mdCount} .md
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {peopleBrowseError && (
+                      <div className="flex items-start gap-1.5 px-2.5 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px]">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{peopleBrowseError}</span>
+                      </div>
+                    )}
+
+                    {/* Live Inspection Preview */}
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      {workspacePeopleInspection.exists ? (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+                          <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          <span>
+                            Found <strong>{workspacePeopleInspection.mdCount}</strong> Markdown{' '}
+                            {workspacePeopleInspection.mdCount === 1 ? 'file' : 'files'} in{' '}
+                            <code className="font-mono">{resolvedWorkspacePeople.folder}/</code>
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-zinc-500 text-[11px]">
+                          Folder <code className="text-zinc-300">{resolvedWorkspacePeople.folder}/</code>{' '}
+                          does not exist yet — it will be created automatically when you add your first person.
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-[10px] text-zinc-500 leading-relaxed">
+                      Changing this path switches which folder is indexed without moving files on disk.
+                      Renaming or moving the active People folder in File Explorer updates this path automatically.
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800 text-[11px] text-zinc-400">
+                    Open a workspace to configure a per-workspace People folder override.
+                  </div>
+                )}
+
+                {/* Global Default People Folder */}
                 <div className="space-y-2 pb-3 border-b border-zinc-800/60">
                   <div>
-                    <div className="font-medium text-zinc-100">People Folder</div>
+                    <div className="font-medium text-zinc-100">Default People Folder</div>
                     <div className="text-zinc-400 text-[11px]">
-                      Workspace-relative folder where Markdown person profiles are stored and indexed (default:{' '}
-                      <code className="text-zinc-300">People</code>).
+                      Fallback workspace-relative folder used for any workspace without a custom override
+                      (default: <code className="text-zinc-300">People</code>).
                     </div>
                   </div>
                   <input
@@ -1064,10 +1343,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     placeholder="People"
                     className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-indigo-500"
                   />
-                  <div className="text-[10px] text-zinc-500">
-                    Every <code>.md</code> file inside this folder (including subfolders) appears in the{' '}
-                    <code>@</code> mention picker, People sidebar, task tracker, and relationship graph.
-                  </div>
                 </div>
 
                 <div className="space-y-2">

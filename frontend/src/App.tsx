@@ -34,7 +34,13 @@ import {
 } from './utils/api';
 import { CalendarEvent, CalendarSource, FeedStatus } from './types/calendar';
 import { PeopleIndex, Person, PersonInput } from './types/people';
-import { buildPersonLinkMarkdown, normalizePeopleFolder } from './utils/peopleUtils';
+import {
+  buildPersonLinkMarkdown,
+  normalizePeopleFolder,
+  normalizeWorkspaceKey,
+  remapPeopleFolderForMove,
+  resolveWorkspacePeopleFolder,
+} from './utils/peopleUtils';
 import { PeopleSidebar } from './components/People/PeopleSidebar';
 import { PersonFormModal } from './components/People/PersonFormModal';
 import { PeopleGraphModal } from './components/People/PeopleGraphModal';
@@ -239,7 +245,11 @@ export function App() {
     setRecentFiles((prev) => recordRecentFile(prev, filePath));
   }, []);
 
-  const peopleFolder = normalizePeopleFolder(editorSettings.peopleFolder);
+  const peopleFolder = resolveWorkspacePeopleFolder(
+    editorSettings.peopleFolder,
+    editorSettings.peopleFoldersByWorkspace,
+    workspaceInfo?.workspace
+  ).folder;
   const peopleFolderRef = useRef(peopleFolder);
   peopleFolderRef.current = peopleFolder;
 
@@ -1541,6 +1551,29 @@ export function App() {
       setRecentFiles((prev) => remapRecentFilesForMove(prev, oldPath, newPath));
       setClosedTabs((prev) => prev.map((p) => remapMovedPath(p, oldPath, newPath)));
 
+      // Keep the workspace's configured People folder & active inspector synced on folder rename/move
+      const remappedPeopleFolder = remapPeopleFolderForMove(
+        peopleFolderRef.current,
+        oldPath,
+        newPath,
+        Boolean(result?.isDir)
+      );
+      if (remappedPeopleFolder && workspaceInfo?.workspace) {
+        const wsKey = normalizeWorkspaceKey(workspaceInfo.workspace);
+        setEditorSettings((prev) => {
+          const nextSettings: EditorSettings = {
+            ...prev,
+            peopleFoldersByWorkspace: {
+              ...(prev.peopleFoldersByWorkspace || {}),
+              [wsKey]: remappedPeopleFolder,
+            },
+          };
+          saveSettings(nextSettings);
+          return nextSettings;
+        });
+      }
+      setSelectedPersonPath((prev) => (prev ? remapMovedPath(prev, oldPath, newPath) : prev));
+
       const itemName = newPath.split('/').pop() || newPath;
       const linkCount = result?.updatedLinks || 0;
       const fileCount = result?.updatedFiles?.length || 0;
@@ -2165,6 +2198,7 @@ export function App() {
                     setGraphFocusPersonPath(focusPath || null);
                     setIsPeopleGraphOpen(true);
                   }}
+                  onOpenPeopleSettings={() => openSettingsAt('people')}
                   onOpenFile={handleOpenFile}
                   onInsertPersonMention={handleInsertPersonMention}
                   onToggleTask={handleTogglePersonTask}
@@ -2425,6 +2459,8 @@ export function App() {
       <SettingsModal
         isOpen={isSettingsModal}
         initialTab={settingsInitialTab}
+        workspacePath={workspaceInfo?.workspace || ''}
+        workspaceTree={tree}
         calendarSources={calendarSources}
         onSaveCalendarSources={handleSaveCalendarSources}
         onClose={() => setIsSettingsModal(false)}

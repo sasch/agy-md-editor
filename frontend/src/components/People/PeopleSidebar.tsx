@@ -18,6 +18,8 @@ import {
   ChevronRight,
   Loader2,
   X,
+  Settings,
+  Folder,
 } from 'lucide-react';
 import { PeopleIndex, Person, PersonDetail, PersonMention } from '../../types/people';
 import { fetchPersonDetail, openURL } from '../../utils/api';
@@ -44,6 +46,7 @@ interface PeopleSidebarProps {
   onOpenCreatePerson: () => void;
   onOpenEditPerson: (person: Person) => void;
   onOpenGraph: (focusPersonPath?: string) => void;
+  onOpenPeopleSettings: () => void;
   onOpenFile: (path: string, line?: number) => void;
   onInsertPersonMention: (person: Person) => void;
   onToggleTask: (notePath: string, lineNumber: number) => Promise<void>;
@@ -64,6 +67,7 @@ export const PeopleSidebar: React.FC<PeopleSidebarProps> = ({
   onOpenCreatePerson,
   onOpenEditPerson,
   onOpenGraph,
+  onOpenPeopleSettings,
   onOpenFile,
   onInsertPersonMention,
   onToggleTask,
@@ -225,6 +229,14 @@ export const PeopleSidebar: React.FC<PeopleSidebarProps> = ({
                 className="p-1 rounded text-zinc-400 hover:text-zinc-200 hover:bg-workspace-surface transition-colors"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenPeopleSettings}
+                title={`People Settings (folder: ${peopleFolder}/)`}
+                className="p-1 rounded text-zinc-400 hover:text-zinc-200 hover:bg-workspace-surface transition-colors"
+              >
+                <Settings className="w-3.5 h-3.5" />
               </button>
             </>
           )}
@@ -708,6 +720,19 @@ export const PeopleSidebar: React.FC<PeopleSidebarProps> = ({
                 <option value="name">Name A–Z</option>
               </select>
             </div>
+
+            <button
+              type="button"
+              onClick={onOpenPeopleSettings}
+              title="Change People folder for this workspace"
+              className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-workspace-surface/50 hover:bg-workspace-surface border border-workspace-border/70 text-[10px] text-zinc-400 hover:text-zinc-200 transition-colors"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Folder className="w-3 h-3 text-indigo-400 shrink-0" />
+                <span className="font-mono truncate">{peopleFolder}/</span>
+              </span>
+              <span className="text-indigo-400 shrink-0">Change</span>
+            </button>
           </div>
 
           {/* People List */}
