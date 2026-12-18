@@ -75,8 +75,21 @@ describe('calendarTemplates', () => {
     const snippet = renderEventSnippet(sampleEvent, '24h');
     expect(snippet.startsWith('## Q4 Roadmap / Sync: Core (2026-12-16,')).toBe(true);
     expect(snippet).not.toContain('---');
+    expect(snippet).not.toContain('- **Calendar:**');
     expect(snippet).toContain('- **Attendees:** Bob Schmidt, Carol Lee *(Maybe)*');
     expect(snippet).toContain('Review Q4 milestones.');
+
+    const bareEvent: CalendarEvent = {
+      ...sampleEvent,
+      location: '',
+      meetingLink: '',
+      organizer: '',
+      attendees: [],
+      description: 'Quick notes only.',
+    };
+    const bareSnippet = renderEventSnippet(bareEvent, '24h');
+    expect(bareSnippet).not.toContain('\n\n\n');
+    expect(bareSnippet).toContain('Quick notes only.');
   });
 
   it('sanitizes filenames and joins folder cleanly', () => {
