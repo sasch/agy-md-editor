@@ -21,6 +21,7 @@ import (
 	"github.com/sasch/agy-md-editor/internal/clipboard"
 	"github.com/sasch/agy-md-editor/internal/config"
 	"github.com/sasch/agy-md-editor/internal/git"
+	"github.com/sasch/agy-md-editor/internal/people"
 	"github.com/sasch/agy-md-editor/internal/search"
 	"github.com/sasch/agy-md-editor/internal/updater"
 	"github.com/sasch/agy-md-editor/internal/watcher"
@@ -1235,5 +1236,81 @@ func (a *App) EnsureCalendarNote(relPath string, content string) (*CalendarNoteR
 		Path:    slashRel,
 		Created: true,
 	}, nil
+}
+
+// GetPeopleIndex scans the workspace's People folder and all Markdown notes to return
+// the people directory, task/mention counts, and relationship graph.
+func (a *App) GetPeopleIndex(peopleFolder string) (*people.PeopleIndex, error) {
+	a.mu.RLock()
+	ws := a.ws
+	a.mu.RUnlock()
+
+	idx, _, err := people.BuildIndex(ws, peopleFolder)
+	return idx, err
+}
+
+// GetPersonDetail returns profile metadata, backlinks, action items, and co-mentions for one person.
+func (a *App) GetPersonDetail(peopleFolder string, personPath string) (*people.PersonDetail, error) {
+	a.mu.RLock()
+	ws := a.ws
+	a.mu.RUnlock()
+
+	_, details, err := people.BuildIndex(ws, peopleFolder)
+	if err != nil {
+		return nil, err
+	}
+	cleanTarget := strings.ReplaceAll(strings.TrimSpace(personPath), "\\", "/")
+	if det, ok := details[cleanTarget]; ok {
+		return det, nil
+	}
+	for k, det := range details {
+		if strings.EqualFold(k, cleanTarget) {
+			return det, nil
+		}
+	}
+	return nil, fmt.Errorf("person not found: %s", cleanTarget)
+}
+
+// CreatePerson creates a new Markdown profile inside the configured People folder.
+func (a *App) CreatePerson(peopleFolder string, input people.PersonInput) (*people.Person, error) {
+	a.mu.RLock()
+	ws := a.ws
+	ctx := a.ctx
+	a.mu.RUnlock()
+
+	p, err := people.CreatePerson(ws, peopleFolder, input)
+	if err != nil {
+		return nil, err
+	}
+	if ctx != nil {
+		wailsRuntime.EventsEmit(ctx, "tree_changed")
+	}
+	return p, nil
+}
+
+// UpdatePersonMetadata updates a person profile's YAML frontmatter while keeping the body intact.
+func (a *App) UpdatePersonMetadata(personPath string, input people.PersonInput) (*people.Person, error) {
+	a.mu.RLock()
+	ws := a.ws
+	ctx := a.ctx
+	a.mu.RUnlock()
+
+	p, err := people.UpdatePersonMetadata(ws, personPath, input)
+	if err != nil {
+		return nil, err
+	}
+	if ctx != nil {
+		wailsRuntime.EventsEmit(ctx, "file_changed", p.Path)
+	}
+	return p, nil
+}
+
+// TogglePersonTask flips a Markdown task checkbox on the specified 1-based line of a note.
+func (a *App) TogglePersonTask(notePath string, lineNumber int) (bool, error) {
+	a.mu.RLock()
+	ws := a.ws
+	a.mu.RUnlock()
+
+	return people.ToggleTaskLine(ws, notePath, lineNumber)
 }
 

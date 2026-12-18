@@ -2,6 +2,7 @@ export type GuideSectionId =
   | 'getting-started'
   | 'writing-markdown'
   | 'links-images-outline'
+  | 'people'
   | 'diagrams'
   | 'explorer-search'
   | 'calendar'
@@ -146,16 +147,20 @@ export const USER_GUIDE_SECTIONS: GuideSection[] = [
     items: [
       {
         id: 'note-linking',
-        title: 'Link to other notes with @ or Ctrl+K',
+        title: 'Mention people or link notes with @ and Ctrl+K',
         summary:
-          'Type @ anywhere in WYSIWYG or Raw mode (or press Ctrl+K) to fuzzy-search notes in your workspace and insert a relative Markdown link.',
+          'Type @ anywhere in WYSIWYG or Raw mode to open an inline cursor-anchored picker showing People first and Workspace Notes below. Press Ctrl+K anytime for the full Link modal with custom labels and web URLs.',
         steps: [
-          'Hover any internal link or web URL to preview the target in a floating tooltip.',
-          'Click internal links to open the note in a tab; external http/https links open in your default browser.',
-          'Right-click a link to open it or copy its URL or display text.',
+          'Keep typing after @ (for example @alice) to fuzzy-filter people by name, alias, role, organization, or tag, as well as workspace notes.',
+          'Press Enter or Tab to insert the relative Markdown link, or Escape to keep @ as plain text.',
+          'Hover any internal link, person pill, or web URL to preview details in a floating tooltip.',
+          'Right-click a link to open it, inspect a person in the People sidebar, or copy its URL or display text.',
         ],
-        shortcuts: [{ keys: ['Ctrl', 'K'], label: 'Insert Note Link' }],
-        keywords: ['link', 'wikilink', 'autocomplete', '@', 'tooltip', 'url'],
+        shortcuts: [
+          { keys: ['@'], label: 'Inline People & Note Picker' },
+          { keys: ['Ctrl', 'K'], label: 'Insert Note or Web Link' },
+        ],
+        keywords: ['link', 'wikilink', 'autocomplete', '@', 'mention', 'people', 'tooltip', 'url'],
       },
       {
         id: 'paste-images',
@@ -184,6 +189,77 @@ export const USER_GUIDE_SECTIONS: GuideSection[] = [
           { keys: ['Ctrl', 'H'], label: 'Find & Replace' },
         ],
         keywords: ['outline', 'toc', 'headings', 'find', 'replace', 'ruler', 'search'],
+      },
+    ],
+  },
+  {
+    id: 'people',
+    title: 'People, @ Mentions & Relationship Graph',
+    shortTitle: 'People & @',
+    subtitle: 'Markdown-backed people database, inline @ autocomplete, action items, and connections.',
+    quickAction: {
+      id: 'settings',
+      label: 'People Settings',
+    },
+    items: [
+      {
+        id: 'people-database',
+        title: 'Store people as plain Markdown profiles',
+        summary:
+          'Each person lives as a regular Markdown file in your workspace People/ folder (configurable in Settings -> People) with YAML frontmatter for name, role, organization, email, aliases, and tags. Because profiles are standard notes, they work offline, sync cleanly via Git, and stay compatible with Obsidian.',
+        steps: [
+          'Open the People sidebar via the Users icon in the left bar or press Ctrl+Alt+P.',
+          'Click + to add a person with full details, or create profiles manually inside People/.',
+          'Rename or move a person file anytime in Explorer (F2) and AGY automatically rewrites all incoming [@Name](...) links across your workspace.',
+        ],
+        shortcuts: [{ keys: ['Ctrl', 'Alt', 'P'], label: 'Toggle People Sidebar' }],
+        example: {
+          label: 'People/Alice Smith.md',
+          code: '---\ntype: person\nname: "Alice Smith"\nrole: "Engineering Lead"\norg: "Acme Corp"\nemail: "alice@acme.com"\naliases: ["Alice", "AS"]\ntags: ["engineering", "backend"]\n---\n\n# Alice Smith',
+        },
+        keywords: ['people', 'contacts', 'database', 'frontmatter', 'yaml', 'profile', 'folder'],
+      },
+      {
+        id: 'people-at-mentions',
+        title: 'Insert and quick-create people inline with @',
+        summary:
+          'Type @ in WYSIWYG or Raw mode to open a live autocomplete popup right at your cursor. People appear first (matched by name, aliases, role, org, or tags), followed by workspace notes.',
+        steps: [
+          'Select a person to insert a standard relative link such as [@Alice Smith](People/Alice%20Smith.md), styled as an indigo pill in WYSIWYG mode.',
+          'If the person does not exist yet, choose Create person "..." at the bottom of the popup to create their profile file and insert the link in one step.',
+          'Hover a pill for a quick profile card with role, org, mention count, and open tasks. Click a pill to inspect the person in the sidebar, or Ctrl+Click to open their note (customizable in Settings -> People).',
+        ],
+        shortcuts: [{ keys: ['@'], label: 'Mention Person or Link Note' }],
+        tip: 'Typing an email address like alice@acme.com never triggers the mention popup.',
+        keywords: ['@', 'mention', 'autocomplete', 'pill', 'quick create', 'inline'],
+      },
+      {
+        id: 'people-tasks-backlinks',
+        title: 'Track who is doing what across all notes',
+        summary:
+          'Open any person in the People sidebar to inspect every Markdown task (- [ ]) and note mention referencing them across your entire workspace.',
+        steps: [
+          'Use the Tasks tab to see open and completed action items mentioning that person. Check or uncheck tasks directly from the sidebar to update the note on disk.',
+          'Use the Mentions tab to browse backlinks grouped by note with section headings and line numbers, and click any row to jump directly to that line.',
+          'Use the Open Tasks filter pill in the People directory to focus immediately on people with pending action items.',
+        ],
+        example: {
+          label: 'Action item tracked automatically',
+          code: '- [ ] [@Alice Smith](People/Alice%20Smith.md) review API schema before Friday',
+        },
+        keywords: ['tasks', 'todo', 'action items', 'backlinks', 'mentions', 'who is doing what'],
+      },
+      {
+        id: 'people-relationship-graph',
+        title: 'Explore how people connect with the Relationship Graph',
+        summary:
+          'Whenever two people are mentioned in the same note (or one person profile links to another), AGY links them together in the Connections tab and the interactive Relationship Graph.',
+        steps: [
+          'Click the Network icon in the People sidebar header (or Open in Relationship Graph inside any person inspector) to launch the interactive canvas.',
+          'Drag nodes to arrange them, drag the canvas to pan, and scroll to zoom. Filter by minimum shared notes, hide unconnected people, or color nodes by Org, Tag, or Person.',
+          'Click any node to inspect their summary and neighbors, or click any connecting edge to see and open the exact notes combining those two people.',
+        ],
+        keywords: ['graph', 'network', 'relationships', 'co-mentions', 'connections', 'shared notes'],
       },
     ],
   },

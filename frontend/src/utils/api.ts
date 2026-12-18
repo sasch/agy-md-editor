@@ -15,6 +15,12 @@ import {
   CalendarSource,
   CalendarSyncResult,
 } from '../types/calendar';
+import {
+  PeopleIndex,
+  Person,
+  PersonDetail,
+  PersonInput,
+} from '../types/people';
 
 export async function fetchWorkspaceInfo(): Promise<WorkspaceInfo> {
   try {
@@ -311,4 +317,55 @@ export async function ensureCalendarNote(
     path: res?.path || relPath,
     created: Boolean(res?.created),
   };
+}
+
+// People database & mentions backend APIs
+export async function fetchPeopleIndex(peopleFolder: string): Promise<PeopleIndex> {
+  const res = await App.GetPeopleIndex(peopleFolder);
+  return {
+    folder: res?.folder || peopleFolder || 'People',
+    people: Array.isArray(res?.people) ? (res.people as unknown as Person[]) : [],
+    nodes: Array.isArray(res?.nodes) ? (res.nodes as unknown as PeopleIndex['nodes']) : [],
+    edges: Array.isArray(res?.edges) ? (res.edges as unknown as PeopleIndex['edges']) : [],
+    totalMentions: res?.totalMentions || 0,
+    totalOpenTasks: res?.totalOpenTasks || 0,
+  };
+}
+
+export async function fetchPersonDetail(
+  peopleFolder: string,
+  personPath: string
+): Promise<PersonDetail> {
+  const res = await App.GetPersonDetail(peopleFolder, personPath);
+  return {
+    person: res.person as unknown as Person,
+    mentions: Array.isArray(res?.mentions) ? (res.mentions as unknown as PersonDetail['mentions']) : [],
+    tasks: Array.isArray(res?.tasks) ? (res.tasks as unknown as PersonDetail['tasks']) : [],
+    coMentions: Array.isArray(res?.coMentions)
+      ? (res.coMentions as unknown as PersonDetail['coMentions'])
+      : [],
+  };
+}
+
+export async function createPerson(
+  peopleFolder: string,
+  input: PersonInput
+): Promise<Person> {
+  const res = await App.CreatePerson(peopleFolder, input as any);
+  return res as unknown as Person;
+}
+
+export async function updatePersonMetadata(
+  personPath: string,
+  input: PersonInput
+): Promise<Person> {
+  const res = await App.UpdatePersonMetadata(personPath, input as any);
+  return res as unknown as Person;
+}
+
+export async function togglePersonTask(
+  notePath: string,
+  lineNumber: number
+): Promise<boolean> {
+  return App.TogglePersonTask(notePath, lineNumber);
 }

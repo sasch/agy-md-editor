@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Loader2,
   AlertCircle,
+  Users,
 } from 'lucide-react';
 import {
   selectWorkspaceDialog,
@@ -29,13 +30,15 @@ import {
   CalendarTimeFormat,
   CalendarWeekStart,
 } from '../../types/calendar';
+import { PersonClickBehavior } from '../../types/people';
+import { DEFAULT_PEOPLE_FOLDER } from '../../utils/peopleUtils';
 import {
   CALENDAR_TEMPLATE_PLACEHOLDERS,
   DEFAULT_CALENDAR_FILENAME_PATTERN,
   DEFAULT_CALENDAR_NOTE_TEMPLATE,
 } from '../../utils/calendarTemplates';
 
-export type SettingsTab = 'general' | 'editor' | 'git' | 'calendar';
+export type SettingsTab = 'general' | 'editor' | 'git' | 'calendar' | 'people';
 
 export interface EditorSettings {
   autoSave: boolean;
@@ -55,6 +58,8 @@ export interface EditorSettings {
   calendarNoteFolder: string;
   calendarFilenamePattern: string;
   calendarNoteTemplate: string;
+  peopleFolder: string;
+  personClickBehavior: PersonClickBehavior;
 }
 
 const DEFAULT_SETTINGS: EditorSettings = {
@@ -75,6 +80,8 @@ const DEFAULT_SETTINGS: EditorSettings = {
   calendarNoteFolder: '',
   calendarFilenamePattern: DEFAULT_CALENDAR_FILENAME_PATTERN,
   calendarNoteTemplate: DEFAULT_CALENDAR_NOTE_TEMPLATE,
+  peopleFolder: DEFAULT_PEOPLE_FOLDER,
+  personClickBehavior: 'sidebar',
 };
 
 const CALENDAR_COLOR_SWATCHES = [
@@ -397,6 +404,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               <CalendarDays className="w-3.5 h-3.5" />
               <span>Calendar</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('people')}
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                activeTab === 'people'
+                  ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30'
+                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>People</span>
             </button>
           </div>
 
@@ -1024,6 +1043,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ))}
                     </div>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'people' && (
+              <div className="space-y-4">
+                <div className="space-y-2 pb-3 border-b border-zinc-800/60">
+                  <div>
+                    <div className="font-medium text-zinc-100">People Folder</div>
+                    <div className="text-zinc-400 text-[11px]">
+                      Workspace-relative folder where Markdown person profiles are stored and indexed (default:{' '}
+                      <code className="text-zinc-300">People</code>).
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={settings.peopleFolder}
+                    onChange={(e) => handleChange('peopleFolder', e.target.value)}
+                    placeholder="People"
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-indigo-500"
+                  />
+                  <div className="text-[10px] text-zinc-500">
+                    Every <code>.md</code> file inside this folder (including subfolders) appears in the{' '}
+                    <code>@</code> mention picker, People sidebar, task tracker, and relationship graph.
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div>
+                    <div className="font-medium text-zinc-100">Click Behavior on @ Person Pills</div>
+                    <div className="text-zinc-400 text-[11px]">
+                      Choose what happens when you click a <code>[@Name]</code> pill in WYSIWYG mode. Hold{' '}
+                      <code>Ctrl</code> (or <code>Cmd</code>) while clicking to trigger the alternate action.
+                    </div>
+                  </div>
+                  <select
+                    value={settings.personClickBehavior}
+                    onChange={(e) =>
+                      handleChange('personClickBehavior', e.target.value as PersonClickBehavior)
+                    }
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="sidebar">
+                      Open in People Sidebar (Ctrl+Click opens person note)
+                    </option>
+                    <option value="note">
+                      Open Person Note directly (Ctrl+Click opens People Sidebar)
+                    </option>
+                  </select>
                 </div>
               </div>
             )}

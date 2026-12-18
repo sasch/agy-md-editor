@@ -27,8 +27,17 @@ import {
   fetchCachedCalendarEvents,
   syncCalendars,
   ensureCalendarNote,
+  fetchPeopleIndex,
+  createPerson,
+  updatePersonMetadata,
+  togglePersonTask,
 } from './utils/api';
 import { CalendarEvent, CalendarSource, FeedStatus } from './types/calendar';
+import { PeopleIndex, Person, PersonInput } from './types/people';
+import { buildPersonLinkMarkdown, normalizePeopleFolder } from './utils/peopleUtils';
+import { PeopleSidebar } from './components/People/PeopleSidebar';
+import { PersonFormModal } from './components/People/PersonFormModal';
+import { PeopleGraphModal } from './components/People/PeopleGraphModal';
 import {
   buildEventNotePath,
   formatLocalDateKey,
@@ -90,6 +99,7 @@ import {
   ArrowUpCircle,
   ListTree,
   CalendarDays,
+  Users,
   RefreshCw,
   AlertTriangle,
 } from 'lucide-react';
@@ -104,7 +114,7 @@ export function App() {
   const openTabIdsRef = useRef<Set<string>>(new Set());
   openTabIdsRef.current = new Set(tabs.map((t) => t.id));
   const defaultWorkspaceAppliedRef = useRef(false);
-  const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | 'calendar' | null>('explorer');
+  const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | 'calendar' | 'people' | null>('explorer');
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isWorkspaceModal, setIsWorkspaceModal] = useState(false);
   const [isWelcomeSetupModal, setIsWelcomeSetupModal] = useState(false);
@@ -132,6 +142,20 @@ export function App() {
   const [isUpdateModal, setIsUpdateModal] = useState(false);
   const [isPrintModal, setIsPrintModal] = useState(false);
   const [activeTabIsRawMode, setActiveTabIsRawMode] = useState(false);
+  const [peopleIndex, setPeopleIndex] = useState<PeopleIndex | null>(null);
+  const [isPeopleLoading, setIsPeopleLoading] = useState(false);
+  const [peopleRefreshNonce, setPeopleRefreshNonce] = useState(0);
+  const [selectedPersonPath, setSelectedPersonPath] = useState<string | null>(null);
+  const [isPeopleGraphOpen, setIsPeopleGraphOpen] = useState(false);
+  const [graphFocusPersonPath, setGraphFocusPersonPath] = useState<string | null>(null);
+  const [personFormState, setPersonFormState] = useState<{
+    isOpen: boolean;
+    mode: 'create' | 'edit';
+    initialName?: string;
+    person?: Person | null;
+    onCreated?: (person: Person) => void;
+  }>({ isOpen: false, mode: 'create' });
+  const peopleRefreshTimerRef = useRef<number | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -215,6 +239,42 @@ export function App() {
     setRecentFiles((prev) => recordRecentFile(prev, filePath));
   }, []);
 
+  const peopleFolder = normalizePeopleFolder(editorSettings.peopleFolder);
+  const peopleFolderRef = useRef(peopleFolder);
+  peopleFolderRef.current = peopleFolder;
+
+  const refreshPeopleIndex = useCallback(async (folderOverride?: string) => {
+    const folder = normalizePeopleFolder(folderOverride ?? peopleFolderRef.current);
+    setIsPeopleLoading(true);
+    try {
+      const idx = await fetchPeopleIndex(folder);
+      setPeopleIndex(idx);
+      setPeopleRefreshNonce((n) => n + 1);
+    } catch (err) {
+      console.error('Failed to load people index:', err);
+    } finally {
+      setIsPeopleLoading(false);
+    }
+  }, []);
+
+  const schedulePeopleRefresh = useCallback(() => {
+    if (peopleRefreshTimerRef.current !== null) {
+      window.clearTimeout(peopleRefreshTimerRef.current);
+    }
+    peopleRefreshTimerRef.current = window.setTimeout(() => {
+      peopleRefreshTimerRef.current = null;
+      void refreshPeopleIndex();
+    }, 250);
+  }, [refreshPeopleIndex]);
+
+  useEffect(() => {
+    return () => {
+      if (peopleRefreshTimerRef.current !== null) {
+        window.clearTimeout(peopleRefreshTimerRef.current);
+      }
+    };
+  }, []);
+
   // Initial load
   const loadWorkspace = useCallback(async () => {
     try {
@@ -223,16 +283,24 @@ export function App() {
       if (!info.workspace) {
         setTree(null);
         setGitStatus(null);
+        setPeopleIndex(null);
+        setSelectedPersonPath(null);
         return;
       }
       const root = await fetchWorkspaceTree();
       setTree(root);
       const git = await fetchGitStatus();
       setGitStatus(git);
+      schedulePeopleRefresh();
     } catch (err) {
       console.error('Failed to load workspace data', err);
     }
-  }, []);
+  }, [schedulePeopleRefresh]);
+
+  useEffect(() => {
+    if (!workspaceInfo?.workspace) return;
+    void refreshPeopleIndex(peopleFolder);
+  }, [workspaceInfo?.workspace, peopleFolder, refreshPeopleIndex]);
 
   // Boot sequence: inspect startup state, honor configured Default Workspace,
   // or open the guided first-start setup modal when no workspace is loaded.
@@ -707,18 +775,20 @@ export function App() {
         );
       }
       void syncTabFromDisk(changedPath, { force: false });
+      schedulePeopleRefresh();
     });
 
     const unsubTree = onTreeChanged(() => {
       fetchWorkspaceTree().then(setTree).catch(console.error);
       fetchGitStatus().then(setGitStatus).catch(console.error);
+      schedulePeopleRefresh();
     });
 
     return () => {
       unsubFile();
       unsubTree();
     };
-  }, [syncTabFromDisk]);
+  }, [syncTabFromDisk, schedulePeopleRefresh]);
 
   // Fallback external-change detection on window focus, visibility change, and 3s interval
   // (ensures background AI edits reload reliably on cloud mounts like Google Drive/rclone, Windows, or standalone files)
@@ -1036,6 +1106,117 @@ export function App() {
       }
     },
     [activeTabId, handleSaveAs, loadWorkspace, markPathRecentlySaved, touchRecentFile, showToast]
+  );
+
+  // People database callbacks
+  const handleInspectPerson = useCallback((personPath: string) => {
+    setSelectedPersonPath(personPath);
+    setActiveSidebar('people');
+  }, []);
+
+  const handleQuickCreatePerson = useCallback(
+    async (name: string): Promise<Person | null> => {
+      const cleanName = name.trim();
+      if (!cleanName) return null;
+      try {
+        const created = await createPerson(peopleFolderRef.current, {
+          name: cleanName,
+          role: '',
+          org: '',
+          email: '',
+          aliases: [],
+          tags: [],
+        });
+        showToast(`Created person "${created.name}"`);
+        await loadWorkspace();
+        await refreshPeopleIndex();
+        return created;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Could not create person: ${msg}`, 'error', 4000);
+        return null;
+      }
+    },
+    [loadWorkspace, refreshPeopleIndex, showToast]
+  );
+
+  const handleSubmitPersonForm = useCallback(
+    async (input: PersonInput) => {
+      if (personFormState.mode === 'edit' && personFormState.person) {
+        const targetPath = personFormState.person.path;
+        markPathRecentlySaved(targetPath);
+        const updated = await updatePersonMetadata(targetPath, input);
+        showToast(`Updated "${updated.name}"`);
+        await syncTabFromDisk(targetPath, {
+          force: true,
+          skipConfirm: true,
+          silentIfUnchanged: true,
+        });
+        await refreshPeopleIndex();
+        return;
+      }
+
+      const created = await createPerson(peopleFolderRef.current, input);
+      showToast(`Created person "${created.name}"`);
+      await loadWorkspace();
+      await refreshPeopleIndex();
+      setSelectedPersonPath(created.path);
+      if (personFormState.onCreated) {
+        personFormState.onCreated(created);
+      }
+    },
+    [
+      personFormState,
+      markPathRecentlySaved,
+      syncTabFromDisk,
+      loadWorkspace,
+      refreshPeopleIndex,
+      showToast,
+    ]
+  );
+
+  const handleInsertPersonMention = useCallback(
+    (person: Person) => {
+      const current = tabsRef.current.find((t) => t.id === activeTabIdRef.current);
+      if (!current || isDiagramFile(current.path)) return;
+      const link = buildPersonLinkMarkdown(current.path, person);
+      window.dispatchEvent(
+        new CustomEvent('agy:insert-inline-link', {
+          detail: { label: link.label, href: link.href },
+        })
+      );
+    },
+    []
+  );
+
+  const handleTogglePersonTask = useCallback(
+    async (notePath: string, lineNumber: number) => {
+      try {
+        const normTarget = normalizePathKey(notePath);
+        const openTab = tabsRef.current.find(
+          (t) => !t.id.startsWith('untitled-') && normalizePathKey(t.path) === normTarget
+        );
+        if (openTab && openTab.isDirty) {
+          await handleSaveFile(openTab.id, openTab.content, true);
+        }
+
+        markPathRecentlySaved(notePath);
+        await togglePersonTask(notePath, lineNumber);
+
+        if (openTab) {
+          await syncTabFromDisk(openTab.path, {
+            force: true,
+            skipConfirm: true,
+            silentIfUnchanged: true,
+          });
+        }
+        await refreshPeopleIndex();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Could not toggle task: ${msg}`, 'error', 4000);
+      }
+    },
+    [normalizePathKey, handleSaveFile, markPathRecentlySaved, syncTabFromDisk, refreshPeopleIndex, showToast]
   );
 
   // Flush or confirm unsaved changes across a set of tabs before destructive actions
@@ -1611,6 +1792,9 @@ export function App() {
       } else if (e.altKey && !e.shiftKey && key === 'k') {
         e.preventDefault();
         setActiveSidebar((prev) => (prev === 'calendar' ? null : 'calendar'));
+      } else if (e.altKey && !e.shiftKey && key === 'p') {
+        e.preventDefault();
+        setActiveSidebar((prev) => (prev === 'people' ? null : 'people'));
       } else if (!e.altKey && e.shiftKey && key === 'r') {
         e.preventDefault();
         handleReloadActiveTab();
@@ -1864,6 +2048,24 @@ export function App() {
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500" />
             )}
           </button>
+
+          <button
+            onClick={() => setActiveSidebar(activeSidebar === 'people' ? null : 'people')}
+            title="People & Mentions (Ctrl+Alt+P)"
+            className={`p-2 rounded-lg transition-colors relative ${
+              activeSidebar === 'people'
+                ? 'bg-workspace-surface text-indigo-400'
+                : 'text-zinc-400 hover:text-zinc-200 hover:bg-workspace-surface'
+            }`}
+          >
+            <Users className="w-5 h-5" />
+            {(peopleIndex?.totalOpenTasks ?? 0) > 0 && (
+              <span
+                title={`${peopleIndex?.totalOpenTasks} open tasks across people`}
+                className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500"
+              />
+            )}
+          </button>
         </nav>
 
         {/* Dynamic Resizable Left Sidebar Panel */}
@@ -1937,6 +2139,35 @@ export function App() {
                   onCopyEventMarkdown={(ev) => void handleCopyCalendarEvent(ev)}
                   onOpenMeetingLink={(url) => void openURL(url)}
                   onVisibleMonthChange={handleCalendarMonthChange}
+                  onClose={() => setActiveSidebar(null)}
+                />
+              )}
+
+              {activeSidebar === 'people' && (
+                <PeopleSidebar
+                  hasWorkspace={hasWorkspace}
+                  onSetupWorkspace={() => void openWelcomeSetup()}
+                  peopleIndex={peopleIndex}
+                  peopleFolder={peopleFolder}
+                  loading={isPeopleLoading}
+                  refreshNonce={peopleRefreshNonce}
+                  selectedPersonPath={selectedPersonPath}
+                  hasActiveTab={Boolean(activeTab && !isDiagramFile(activeTab.path))}
+                  onSelectPerson={setSelectedPersonPath}
+                  onRefresh={() => void refreshPeopleIndex()}
+                  onOpenCreatePerson={() =>
+                    setPersonFormState({ isOpen: true, mode: 'create', initialName: '' })
+                  }
+                  onOpenEditPerson={(person) =>
+                    setPersonFormState({ isOpen: true, mode: 'edit', person })
+                  }
+                  onOpenGraph={(focusPath) => {
+                    setGraphFocusPersonPath(focusPath || null);
+                    setIsPeopleGraphOpen(true);
+                  }}
+                  onOpenFile={handleOpenFile}
+                  onInsertPersonMention={handleInsertPersonMention}
+                  onToggleTask={handleTogglePersonTask}
                   onClose={() => setActiveSidebar(null)}
                 />
               )}
@@ -2078,6 +2309,19 @@ export function App() {
                     onOpenFile={handleOpenFile}
                     onContentChange={handleContentChange}
                     onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
+                    people={peopleIndex?.people ?? []}
+                    peopleFolder={peopleFolder}
+                    personClickBehavior={editorSettings.personClickBehavior}
+                    onInspectPerson={handleInspectPerson}
+                    onQuickCreatePerson={handleQuickCreatePerson}
+                    onRequestCreatePersonModal={(initialName, onCreated) => {
+                      setPersonFormState({
+                        isOpen: true,
+                        mode: 'create',
+                        initialName,
+                        onCreated,
+                      });
+                    }}
                   />
                 </div>
               );
@@ -2151,6 +2395,8 @@ export function App() {
           tabViewStatesRef.current = {};
           setTabs([]);
           setActiveTabId(null);
+          setSelectedPersonPath(null);
+          setPeopleIndex(null);
           loadWorkspace();
         }}
       />
@@ -2219,6 +2465,25 @@ export function App() {
         content={activeTab?.content ?? ''}
         isRawMode={activeTabIsRawMode}
         workspaceTree={tree}
+      />
+
+      <PersonFormModal
+        isOpen={personFormState.isOpen}
+        mode={personFormState.mode}
+        initialName={personFormState.initialName}
+        person={personFormState.person}
+        peopleFolder={peopleFolder}
+        onClose={() => setPersonFormState((prev) => ({ ...prev, isOpen: false }))}
+        onSubmit={handleSubmitPersonForm}
+      />
+
+      <PeopleGraphModal
+        isOpen={isPeopleGraphOpen}
+        peopleIndex={peopleIndex}
+        focusPersonPath={graphFocusPersonPath}
+        onClose={() => setIsPeopleGraphOpen(false)}
+        onInspectPerson={handleInspectPerson}
+        onOpenFile={handleOpenFile}
       />
 
       <Toast message={toast?.message ?? null} variant={toast?.variant} />

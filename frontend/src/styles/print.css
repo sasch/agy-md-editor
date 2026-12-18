@@ -90,6 +90,16 @@
   text-underline-offset: 2px;
 }
 
+.agy-print-doc.agy-print-light a.md-person-mention {
+  color: #3730a3;
+  background-color: #eef2ff;
+  border: 1px solid #c7d2fe;
+  border-radius: 4px;
+  padding: 0 4px;
+  text-decoration: none;
+  font-weight: 500;
+}
+
 .agy-print-doc.agy-print-light hr {
   border-top: 1px solid #d4d4d8;
 }

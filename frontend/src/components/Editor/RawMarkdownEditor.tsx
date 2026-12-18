@@ -31,8 +31,16 @@ export interface RawSearchResult {
   matchRatios: number[];
 }
 
+export interface RawMentionState {
+  from: number;
+  to: number;
+  query: string;
+  coords: { top: number; bottom: number; left: number };
+}
+
 export interface RawMarkdownEditorHandle {
   insertText: (text: string) => void;
+  replaceRange: (from: number, to: number, text: string) => void;
   focus: () => void;
   getSelectedText: () => string;
   setSearch: (query: string, caseSensitive: boolean, activeIndex: number) => RawSearchResult;
@@ -145,7 +153,8 @@ interface RawMarkdownEditorProps {
   onChange: (nextValue: string) => void;
   onSave: () => void;
   onBlur?: () => void;
-  onTriggerLinkModal?: () => void;
+  onMentionStateChange?: (state: RawMentionState | null) => void;
+  onMentionKeyDown?: (event: KeyboardEvent) => boolean;
   onActiveLineChange?: (line: number) => void;
   showLineNumbers?: boolean;
   wordWrap?: boolean;
@@ -323,14 +332,28 @@ const htmlCommentDecorator = ViewPlugin.fromClass(
 );
 
 export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdownEditorProps>(
-  ({ value, onChange, onSave, onBlur, onTriggerLinkModal, onActiveLineChange, showLineNumbers = true, wordWrap = true }, ref) => {
+  (
+    {
+      value,
+      onChange,
+      onSave,
+      onBlur,
+      onMentionStateChange,
+      onMentionKeyDown,
+      onActiveLineChange,
+      showLineNumbers = true,
+      wordWrap = true,
+    },
+    ref
+  ) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
     const suppressOnChangeRef = useRef(false);
     const onChangeRef = useRef(onChange);
     const onSaveRef = useRef(onSave);
     const onBlurRef = useRef(onBlur);
-    const onTriggerLinkModalRef = useRef(onTriggerLinkModal);
+    const onMentionStateChangeRef = useRef(onMentionStateChange);
+    const onMentionKeyDownRef = useRef(onMentionKeyDown);
     const onActiveLineChangeRef = useRef(onActiveLineChange);
     onActiveLineChangeRef.current = onActiveLineChange;
 
@@ -338,8 +361,9 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       onChangeRef.current = onChange;
       onSaveRef.current = onSave;
       onBlurRef.current = onBlur;
-      onTriggerLinkModalRef.current = onTriggerLinkModal;
-    }, [onChange, onSave, onBlur, onTriggerLinkModal]);
+      onMentionStateChangeRef.current = onMentionStateChange;
+      onMentionKeyDownRef.current = onMentionKeyDown;
+    }, [onChange, onSave, onBlur, onMentionStateChange, onMentionKeyDown]);
 
     useImperativeHandle(ref, () => ({
       insertText: (text: string) => {
@@ -349,6 +373,18 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
         view.dispatch({
           changes: { from, to, insert: text },
           selection: { anchor: from + text.length },
+        });
+        view.focus();
+      },
+      replaceRange: (from: number, to: number, text: string) => {
+        const view = viewRef.current;
+        if (!view) return;
+        const docLen = view.state.doc.length;
+        const safeFrom = Math.max(0, Math.min(from, docLen));
+        const safeTo = Math.max(safeFrom, Math.min(to, docLen));
+        view.dispatch({
+          changes: { from: safeFrom, to: safeTo, insert: text },
+          selection: { anchor: safeFrom + text.length },
         });
         view.focus();
       },
@@ -479,6 +515,38 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
             const line = update.state.doc.lineAt(update.state.selection.main.head).number;
             onActiveLineChangeRef.current(line);
           }
+          if ((update.docChanged || update.selectionSet) && onMentionStateChangeRef.current) {
+            const sel = update.state.selection.main;
+            if (!sel.empty || !update.view.hasFocus) {
+              onMentionStateChangeRef.current(null);
+            } else {
+              const pos = sel.head;
+              const line = update.state.doc.lineAt(pos);
+              const beforeCursor = line.text.slice(0, pos - line.from);
+              const atIdx = beforeCursor.lastIndexOf('@');
+              let matched: RawMentionState | null = null;
+              if (atIdx !== -1) {
+                const charBefore = atIdx > 0 ? beforeCursor[atIdx - 1] : '';
+                const query = beforeCursor.slice(atIdx + 1);
+                const validBefore = atIdx === 0 || /[\s(/]/.test(charBefore);
+                const validQuery =
+                  query.length <= 40 && !/[\[\]()`\n]/.test(query);
+                if (validBefore && validQuery) {
+                  const atPos = line.from + atIdx;
+                  const coords = update.view.coordsAtPos(atPos);
+                  if (coords) {
+                    matched = {
+                      from: atPos,
+                      to: pos,
+                      query,
+                      coords: { top: coords.top, bottom: coords.bottom, left: coords.left },
+                    };
+                  }
+                }
+              }
+              onMentionStateChangeRef.current(matched);
+            }
+          }
         }),
         EditorView.domEventHandlers({
           scroll: (_event, view) => {
@@ -492,6 +560,9 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
             onBlurRef.current?.();
           },
           keydown: (event, view) => {
+            if (onMentionKeyDownRef.current && onMentionKeyDownRef.current(event)) {
+              return true;
+            }
             if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
               if (event.code === 'Digit7') {
                 event.preventDefault();
@@ -504,15 +575,6 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
               if (event.code === 'Digit9') {
                 event.preventDefault();
                 return toggleRawListType(view, 'task');
-              }
-            }
-            if (event.key === '@' && onTriggerLinkModalRef.current) {
-              const pos = view.state.selection.main.from;
-              const charBefore = pos > 0 ? view.state.doc.sliceString(pos - 1, pos) : '';
-              if (pos === 0 || /\s/.test(charBefore)) {
-                event.preventDefault();
-                onTriggerLinkModalRef.current();
-                return true;
               }
             }
             return false;

@@ -359,6 +359,234 @@ export namespace main {
 
 }
 
+export namespace people {
+	
+	export class CoMention {
+	    personPath: string;
+	    personName: string;
+	    role: string;
+	    org: string;
+	    sharedNotes: string[];
+	    weight: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CoMention(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.personPath = source["personPath"];
+	        this.personName = source["personName"];
+	        this.role = source["role"];
+	        this.org = source["org"];
+	        this.sharedNotes = source["sharedNotes"];
+	        this.weight = source["weight"];
+	    }
+	}
+	export class GraphEdge {
+	    source: string;
+	    target: string;
+	    weight: number;
+	    sharedNotes: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new GraphEdge(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.target = source["target"];
+	        this.weight = source["weight"];
+	        this.sharedNotes = source["sharedNotes"];
+	    }
+	}
+	export class GraphNode {
+	    id: string;
+	    name: string;
+	    role: string;
+	    org: string;
+	    tags: string[];
+	    mentionCount: number;
+	    openTaskCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new GraphNode(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.role = source["role"];
+	        this.org = source["org"];
+	        this.tags = source["tags"];
+	        this.mentionCount = source["mentionCount"];
+	        this.openTaskCount = source["openTaskCount"];
+	    }
+	}
+	export class Person {
+	    path: string;
+	    name: string;
+	    role: string;
+	    org: string;
+	    email: string;
+	    aliases: string[];
+	    tags: string[];
+	    mentionCount: number;
+	    noteCount: number;
+	    openTaskCount: number;
+	    doneTaskCount: number;
+	    lastMentioned: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Person(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.name = source["name"];
+	        this.role = source["role"];
+	        this.org = source["org"];
+	        this.email = source["email"];
+	        this.aliases = source["aliases"];
+	        this.tags = source["tags"];
+	        this.mentionCount = source["mentionCount"];
+	        this.noteCount = source["noteCount"];
+	        this.openTaskCount = source["openTaskCount"];
+	        this.doneTaskCount = source["doneTaskCount"];
+	        this.lastMentioned = source["lastMentioned"];
+	    }
+	}
+	export class PeopleIndex {
+	    folder: string;
+	    people: Person[];
+	    nodes: GraphNode[];
+	    edges: GraphEdge[];
+	    totalMentions: number;
+	    totalOpenTasks: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PeopleIndex(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.folder = source["folder"];
+	        this.people = this.convertValues(source["people"], Person);
+	        this.nodes = this.convertValues(source["nodes"], GraphNode);
+	        this.edges = this.convertValues(source["edges"], GraphEdge);
+	        this.totalMentions = source["totalMentions"];
+	        this.totalOpenTasks = source["totalOpenTasks"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class PersonMention {
+	    notePath: string;
+	    noteTitle: string;
+	    lineNumber: number;
+	    lineText: string;
+	    section: string;
+	    isTask: boolean;
+	    taskDone: boolean;
+	    noteModTime: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PersonMention(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.notePath = source["notePath"];
+	        this.noteTitle = source["noteTitle"];
+	        this.lineNumber = source["lineNumber"];
+	        this.lineText = source["lineText"];
+	        this.section = source["section"];
+	        this.isTask = source["isTask"];
+	        this.taskDone = source["taskDone"];
+	        this.noteModTime = source["noteModTime"];
+	    }
+	}
+	export class PersonDetail {
+	    person: Person;
+	    mentions: PersonMention[];
+	    tasks: PersonMention[];
+	    coMentions: CoMention[];
+	
+	    static createFrom(source: any = {}) {
+	        return new PersonDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.person = this.convertValues(source["person"], Person);
+	        this.mentions = this.convertValues(source["mentions"], PersonMention);
+	        this.tasks = this.convertValues(source["tasks"], PersonMention);
+	        this.coMentions = this.convertValues(source["coMentions"], CoMention);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PersonInput {
+	    name: string;
+	    role: string;
+	    org: string;
+	    email: string;
+	    aliases: string[];
+	    tags: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new PersonInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.role = source["role"];
+	        this.org = source["org"];
+	        this.email = source["email"];
+	        this.aliases = source["aliases"];
+	        this.tags = source["tags"];
+	    }
+	}
+
+}
+
 export namespace search {
 	
 	export class SearchMatch {

@@ -51,13 +51,32 @@ import {
   Unlink,
   TextSelect,
   FileText,
+  User,
 } from 'lucide-react';
 import { FileNode, TabViewState } from '../../types/workspace';
-import { resolveRelativePath } from '../../utils/path';
+import { Person, PersonClickBehavior } from '../../types/people';
+import { computeRelativeLink, resolveRelativePath } from '../../utils/path';
+import {
+  buildPersonLinkMarkdown,
+  getDeterministicColor,
+  getPersonInitials,
+  isPersonPath,
+} from '../../utils/peopleUtils';
 import { uploadImage, openURL } from '../../utils/api';
 import { spellchecker, SpellcheckMode } from '../../utils/spellchecker';
 import { HtmlComment } from './HtmlCommentExtension';
 import { BlankLineParagraph } from './BlankLineParagraphExtension';
+import {
+  PersonMentionExtension,
+  PERSON_MENTION_REFRESH_META,
+} from './PersonMentionExtension';
+import {
+  MentionPopover,
+  MentionCoords,
+  MentionItem,
+  buildMentionItems,
+  collectWorkspaceNotes,
+} from './MentionPopover';
 import { MermaidCodeBlock } from './MermaidCodeBlockExtension';
 import { DiagramEmbed } from './DiagramEmbedExtension';
 import {
@@ -83,7 +102,11 @@ import {
 } from './HeadingFoldExtension';
 import { FindReplaceBar } from './FindReplaceBar';
 import { SearchOverviewRuler } from './SearchOverviewRuler';
-import { RawMarkdownEditor, RawMarkdownEditorHandle } from './RawMarkdownEditor';
+import {
+  RawMarkdownEditor,
+  RawMarkdownEditorHandle,
+  RawMentionState,
+} from './RawMarkdownEditor';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 import { ResizeHandle } from '../Common/ResizeHandle';
 import { LinkNoteModal } from './LinkNoteModal';
@@ -117,6 +140,15 @@ interface WysiwygEditorProps {
   initialViewState?: TabViewState;
   onSaveViewState?: (state: TabViewState) => void;
   onRawModeChange?: (isRawMode: boolean) => void;
+  people?: Person[];
+  peopleFolder?: string;
+  personClickBehavior?: PersonClickBehavior;
+  onInspectPerson?: (personPath: string) => void;
+  onQuickCreatePerson?: (name: string) => Promise<Person | null>;
+  onRequestCreatePersonModal?: (
+    initialName: string,
+    onCreated: (person: Person) => void
+  ) => void;
 }
 
 // Extend TaskList so tight task lists stay tight while intentional blank lines
@@ -223,6 +255,12 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   initialViewState,
   onSaveViewState,
   onRawModeChange,
+  people = [],
+  peopleFolder = 'People',
+  personClickBehavior = 'sidebar',
+  onInspectPerson,
+  onQuickCreatePerson,
+  onRequestCreatePersonModal,
 }) => {
   const [isRawMode, setIsRawMode] = useState(initialViewState?.isRawMode ?? false);
   const [rawText, setRawText] = useState(content);
@@ -271,6 +309,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const [linkTooltip, setLinkTooltip] = useState<{
     url: string;
     isExternal: boolean;
+    person?: Person;
     x: number;
     y: number;
     placeAbove: boolean;
@@ -318,9 +357,46 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const filePathRef = useRef(filePath);
   const workspaceTreeRef = useRef(workspaceTree ?? null);
   const onOpenFileRef = useRef(onOpenFile);
+  const peopleRef = useRef<Person[]>(people);
+  const peopleFolderRef = useRef<string>(peopleFolder);
+  const personClickBehaviorRef = useRef<PersonClickBehavior>(personClickBehavior);
+  const onInspectPersonRef = useRef(onInspectPerson);
+  const onQuickCreatePersonRef = useRef(onQuickCreatePerson);
+  const onRequestCreatePersonModalRef = useRef(onRequestCreatePersonModal);
   const isAtTriggeredRef = useRef(false);
   const handleOpenLinkModalRef = useRef<() => void>(() => {});
   const rawEditorRef = useRef<RawMarkdownEditorHandle>(null);
+
+  const [mentionState, setMentionState] = useState<{
+    mode: 'wysiwyg' | 'raw';
+    from: number;
+    to: number;
+    query: string;
+    coords: MentionCoords;
+  } | null>(null);
+  const [mentionSelectedIndex, setMentionSelectedIndex] = useState(0);
+  const mentionStateRef = useRef(mentionState);
+  mentionStateRef.current = mentionState;
+  const mentionSelectedIndexRef = useRef(mentionSelectedIndex);
+  mentionSelectedIndexRef.current = mentionSelectedIndex;
+  const dismissedMentionFromRef = useRef<number | null>(null);
+  const handleMentionKeyDownRef = useRef<(event: KeyboardEvent) => boolean>(() => false);
+
+  const mentionNotes = useMemo(
+    () => collectWorkspaceNotes(workspaceTree ?? null, peopleFolder),
+    [workspaceTree, peopleFolder]
+  );
+
+  const mentionItems = useMemo(
+    () => (mentionState ? buildMentionItems(mentionState.query, people, mentionNotes) : []),
+    [mentionState, people, mentionNotes]
+  );
+  const mentionItemsRef = useRef<MentionItem[]>(mentionItems);
+  mentionItemsRef.current = mentionItems;
+
+  useEffect(() => {
+    setMentionSelectedIndex(0);
+  }, [mentionState?.query, mentionState?.from]);
 
   const isDirtyRef = useRef(isDirty);
   const autoSaveRef = useRef(autoSave);
@@ -332,12 +408,33 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     filePathRef.current = filePath;
     workspaceTreeRef.current = workspaceTree ?? null;
     onOpenFileRef.current = onOpenFile;
+    peopleRef.current = people;
+    peopleFolderRef.current = peopleFolder;
+    personClickBehaviorRef.current = personClickBehavior;
+    onInspectPersonRef.current = onInspectPerson;
+    onQuickCreatePersonRef.current = onQuickCreatePerson;
+    onRequestCreatePersonModalRef.current = onRequestCreatePersonModal;
     isDirtyRef.current = isDirty;
     autoSaveRef.current = autoSave;
     autoSaveModeRef.current = autoSaveMode;
     spellcheckModeRef.current = spellcheckMode;
     smartTypographyRef.current = smartTypography;
-  }, [filePath, workspaceTree, onOpenFile, isDirty, autoSave, autoSaveMode, spellcheckMode, smartTypography]);
+  }, [
+    filePath,
+    workspaceTree,
+    onOpenFile,
+    people,
+    peopleFolder,
+    personClickBehavior,
+    onInspectPerson,
+    onQuickCreatePerson,
+    onRequestCreatePersonModal,
+    isDirty,
+    autoSave,
+    autoSaveMode,
+    spellcheckMode,
+    smartTypography,
+  ]);
 
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const [linkSelectedText, setLinkSelectedText] = useState('');
@@ -456,6 +553,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         transformCopiedText: true,
       }),
       HtmlComment,
+      PersonMentionExtension.configure({
+        getCurrentFilePath: () => filePathRef.current,
+        getPeopleFolder: () => peopleFolderRef.current,
+      }),
       DiagramEmbed.configure({
         getCurrentFilePath: () => filePathRef.current,
         getWorkspaceTree: () => workspaceTreeRef.current,
@@ -508,7 +609,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         },
       }),
       Placeholder.configure({
-        placeholder: 'Start writing clean Markdown here... Type @ to link notes',
+        placeholder: 'Start writing clean Markdown here... Type @ to mention people or link notes',
       }),
       Image.configure({
         inline: true,
@@ -549,7 +650,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         }
         return false;
       },
-      handleKeyDown: (view, event) => {
+      handleKeyDown: (_view, event) => {
         // Layout-independent formatting & list shortcuts (uses event.code for Digit7/8/9
         // so Ctrl+Shift+7/8/9 work reliably on German QWERTZ and other non-US keyboards
         // under WebKitGTK/WebView2, and rebinds Strikethrough & Code Block off shadowed keys).
@@ -585,26 +686,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           }
         }
 
-        if (event.key === '@') {
-          const { from, empty } = view.state.selection;
-          let shouldTrigger = false;
-          if (empty) {
-            if (from <= 1) {
-              shouldTrigger = true;
-            } else {
-              const charBefore = view.state.doc.textBetween(Math.max(1, from - 1), from);
-              if (!charBefore || /\s/.test(charBefore) || charBefore === '\n') {
-                shouldTrigger = true;
-              }
-            }
-          } else {
-            shouldTrigger = true;
-          }
-
-          if (shouldTrigger) {
-            event.preventDefault();
-            isAtTriggeredRef.current = true;
-            handleOpenLinkModalRef.current();
+        if (mentionStateRef.current && mentionStateRef.current.mode === 'wysiwyg') {
+          if (handleMentionKeyDownRef.current(event)) {
             return true;
           }
         }
@@ -625,9 +708,28 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
               openURL(href);
             } else if (href.startsWith('www.')) {
               openURL(`https://${href}`);
-            } else if (onOpenFileRef.current) {
-              const resolved = resolveRelativePath(filePathRef.current, href);
-              onOpenFileRef.current(resolved);
+            } else {
+              const cleanHref = href.split(/[?#]/)[0];
+              const fromPath =
+                filePathRef.current && !filePathRef.current.startsWith('untitled-')
+                  ? filePathRef.current
+                  : 'untitled.md';
+              const resolved = resolveRelativePath(fromPath, cleanHref);
+              if (
+                isPersonPath(resolved, peopleFolderRef.current) &&
+                onInspectPersonRef.current
+              ) {
+                const modKey = event.ctrlKey || event.metaKey;
+                const openNoteDirectly =
+                  (personClickBehaviorRef.current === 'note') !== modKey;
+                if (openNoteDirectly) {
+                  onOpenFileRef.current?.(resolved);
+                } else {
+                  onInspectPersonRef.current(resolved);
+                }
+              } else if (onOpenFileRef.current) {
+                onOpenFileRef.current(resolved);
+              }
             }
             return true;
           }
@@ -710,6 +812,239 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   useEffect(() => {
     handlePasteImageRef.current = handlePasteImage;
   }, [handlePasteImage]);
+
+  // Refresh person-mention pill decorations when peopleFolder or filePath changes
+  useEffect(() => {
+    if (editorRef.current && !editorRef.current.isDestroyed) {
+      const view = editorRef.current.view;
+      view.dispatch(
+        view.state.tr
+          .setMeta(PERSON_MENTION_REFRESH_META, true)
+          .setMeta('preventUpdate', true)
+      );
+    }
+  }, [peopleFolder, filePath, editor]);
+
+  // Close inline mention popover when switching Raw/WYSIWYG mode or file
+  useEffect(() => {
+    setMentionState(null);
+    dismissedMentionFromRef.current = null;
+  }, [isRawMode, filePath]);
+
+  const applyMentionReplacement = useCallback(
+    (
+      target: { mode: 'wysiwyg' | 'raw'; from: number; to: number },
+      label: string,
+      href: string,
+      addTrailingSpace: boolean
+    ) => {
+      dismissedMentionFromRef.current = null;
+      setMentionState(null);
+
+      if (target.mode === 'raw' && rawEditorRef.current) {
+        const md = `[${label}](${href})${addTrailingSpace ? ' ' : ''}`;
+        rawEditorRef.current.replaceRange(target.from, target.to, md);
+        return;
+      }
+
+      const ed = editorRef.current;
+      if (!ed || ed.isDestroyed) return;
+      const contentNodes: any[] = [
+        {
+          type: 'text',
+          text: label,
+          marks: [{ type: 'link', attrs: { href } }],
+        },
+      ];
+      if (addTrailingSpace) {
+        contentNodes.push({ type: 'text', text: ' ' });
+      }
+      ed.chain()
+        .focus()
+        .deleteRange({ from: target.from, to: target.to })
+        .insertContent(contentNodes)
+        .run();
+    },
+    []
+  );
+
+  const handleSelectMentionItem = useCallback(
+    async (item: MentionItem) => {
+      const current = mentionStateRef.current;
+      if (!current) return;
+      const target = { mode: current.mode, from: current.from, to: current.to };
+
+      if (item.kind === 'person') {
+        const link = buildPersonLinkMarkdown(filePathRef.current, item.person);
+        applyMentionReplacement(target, link.label, link.href, true);
+        return;
+      }
+
+      if (item.kind === 'note') {
+        const fromPath =
+          filePathRef.current && !filePathRef.current.startsWith('untitled-')
+            ? filePathRef.current
+            : 'untitled.md';
+        const href = computeRelativeLink(fromPath, item.note.path);
+        const cleanLabel = item.note.name.replace(/\.(md|markdown)$/i, '');
+        applyMentionReplacement(target, cleanLabel, href, false);
+        return;
+      }
+
+      if (item.kind === 'create-person') {
+        if (!onQuickCreatePersonRef.current) return;
+        const created = await onQuickCreatePersonRef.current(item.name);
+        if (created) {
+          const link = buildPersonLinkMarkdown(filePathRef.current, created);
+          applyMentionReplacement(target, link.label, link.href, true);
+        }
+      }
+    },
+    [applyMentionReplacement]
+  );
+
+  const handleOpenFullCreateFromMention = useCallback(
+    (name: string) => {
+      const current = mentionStateRef.current;
+      if (!current || !onRequestCreatePersonModalRef.current) return;
+      const target = { mode: current.mode, from: current.from, to: current.to };
+      setMentionState(null);
+      onRequestCreatePersonModalRef.current(name, (created) => {
+        const link = buildPersonLinkMarkdown(filePathRef.current, created);
+        applyMentionReplacement(target, link.label, link.href, true);
+      });
+    },
+    [applyMentionReplacement]
+  );
+
+  const handleMentionKeyDown = useCallback(
+    (event: KeyboardEvent): boolean => {
+      const current = mentionStateRef.current;
+      if (!current) return false;
+      const items = mentionItemsRef.current;
+
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (items.length > 0) {
+          setMentionSelectedIndex((prev) => (prev + 1) % items.length);
+        }
+        return true;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (items.length > 0) {
+          setMentionSelectedIndex((prev) => (prev - 1 + items.length) % items.length);
+        }
+        return true;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        if (items.length > 0) {
+          event.preventDefault();
+          const chosen = items[mentionSelectedIndexRef.current] || items[0];
+          if (chosen) {
+            void handleSelectMentionItem(chosen);
+          }
+          return true;
+        }
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        dismissedMentionFromRef.current = current.from;
+        setMentionState(null);
+        return true;
+      }
+      return false;
+    },
+    [handleSelectMentionItem]
+  );
+
+  handleMentionKeyDownRef.current = handleMentionKeyDown;
+
+  const handleRawMentionStateChange = useCallback((rawState: RawMentionState | null) => {
+    if (!rawState) {
+      setMentionState((prev) => (prev?.mode === 'raw' ? null : prev));
+      dismissedMentionFromRef.current = null;
+      return;
+    }
+    if (dismissedMentionFromRef.current === rawState.from) {
+      return;
+    }
+    setMentionState({
+      mode: 'raw',
+      from: rawState.from,
+      to: rawState.to,
+      query: rawState.query,
+      coords: rawState.coords,
+    });
+  }, []);
+
+  // Track inline `@query` mentions in TipTap WYSIWYG mode
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || isRawMode) return;
+
+    const syncWysiwygMention = () => {
+      if (!editor.isFocused) return;
+      const { selection } = editor.state;
+      if (!selection.empty) {
+        setMentionState((prev) => (prev?.mode === 'wysiwyg' ? null : prev));
+        return;
+      }
+      const { $from } = selection;
+      if ($from.parent.type.name === 'codeBlock') {
+        setMentionState((prev) => (prev?.mode === 'wysiwyg' ? null : prev));
+        return;
+      }
+      const marks = $from.marks();
+      if (marks.some((m) => m.type.name === 'code' || m.type.name === 'link')) {
+        setMentionState((prev) => (prev?.mode === 'wysiwyg' ? null : prev));
+        return;
+      }
+
+      const blockStart = $from.start();
+      const textBefore = editor.state.doc.textBetween(blockStart, $from.pos, '\n', '\0');
+      const atIdx = textBefore.lastIndexOf('@');
+      if (atIdx === -1) {
+        dismissedMentionFromRef.current = null;
+        setMentionState((prev) => (prev?.mode === 'wysiwyg' ? null : prev));
+        return;
+      }
+
+      const charBefore = atIdx > 0 ? textBefore[atIdx - 1] : '';
+      const query = textBefore.slice(atIdx + 1);
+      const validBefore = atIdx === 0 || /[\s(/]/.test(charBefore);
+      const validQuery = query.length <= 40 && !/[\[\]()`\n\0]/.test(query);
+
+      if (!validBefore || !validQuery) {
+        setMentionState((prev) => (prev?.mode === 'wysiwyg' ? null : prev));
+        return;
+      }
+
+      const atPos = blockStart + atIdx;
+      if (dismissedMentionFromRef.current === atPos) {
+        return;
+      }
+
+      try {
+        const coords = editor.view.coordsAtPos(atPos);
+        setMentionState({
+          mode: 'wysiwyg',
+          from: atPos,
+          to: $from.pos,
+          query,
+          coords: { top: coords.top, bottom: coords.bottom, left: coords.left },
+        });
+      } catch {
+        setMentionState((prev) => (prev?.mode === 'wysiwyg' ? null : prev));
+      }
+    };
+
+    editor.on('update', syncWysiwygMention);
+    editor.on('selectionUpdate', syncWysiwygMention);
+    return () => {
+      editor.off('update', syncWysiwygMention);
+      editor.off('selectionUpdate', syncWysiwygMention);
+    };
+  }, [editor, isRawMode]);
 
   // Load EN+DE dictionaries and refresh spellcheck decorations on mode/dictionary changes
   const refreshSpellcheck = useCallback(() => {
@@ -833,25 +1168,37 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     hoveredAnchorRef.current = anchorEl;
     const isExternal = /^(https?:\/\/|mailto:|www\.)/i.test(href);
     let displayUrl = href;
+    let matchedPerson: Person | undefined;
     if (isExternal) {
       displayUrl = href.startsWith('www.') ? `https://${href}` : href;
     } else {
       try {
-        displayUrl = resolveRelativePath(filePathRef.current, href);
+        const cleanHref = href.split(/[?#]/)[0];
+        const fromPath =
+          filePathRef.current && !filePathRef.current.startsWith('untitled-')
+            ? filePathRef.current
+            : 'untitled.md';
+        displayUrl = resolveRelativePath(fromPath, cleanHref);
+        if (isPersonPath(displayUrl, peopleFolderRef.current)) {
+          matchedPerson = peopleRef.current.find(
+            (p) => p.path.toLowerCase() === displayUrl.toLowerCase()
+          );
+        }
       } catch {
         displayUrl = href;
       }
     }
 
     const rect = anchorEl.getBoundingClientRect();
-    const placeAbove = rect.top > 96;
-    const maxTooltipWidth = Math.min(560, window.innerWidth - 24);
+    const placeAbove = rect.top > (matchedPerson ? 140 : 96);
+    const maxTooltipWidth = Math.min(matchedPerson ? 320 : 560, window.innerWidth - 24);
     const x = Math.max(12, Math.min(rect.left, window.innerWidth - maxTooltipWidth - 12));
     const y = placeAbove ? rect.top - 8 : rect.bottom + 8;
 
     setLinkTooltip({
       url: displayUrl,
       isExternal,
+      person: matchedPerson,
       x,
       y,
       placeAbove,
@@ -1110,17 +1457,37 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
     if (editorMenu.link) {
       const lk = editorMenu.link;
+      const resolvedLocal = !lk.isExternal
+        ? resolveRelativePath(
+            filePathRef.current && !filePathRef.current.startsWith('untitled-')
+              ? filePathRef.current
+              : 'untitled.md',
+            lk.href.split(/[?#]/)[0]
+          )
+        : '';
+      const isPersonLink =
+        !lk.isExternal && isPersonPath(resolvedLocal, peopleFolderRef.current);
+
+      if (isPersonLink && onInspectPersonRef.current) {
+        items.push({
+          label: 'Inspect in People Sidebar',
+          icon: <User className="w-3.5 h-3.5 text-indigo-400" />,
+          onClick: () => {
+            onInspectPersonRef.current?.(resolvedLocal);
+          },
+        });
+      }
+
       items.push(
         {
-          label: 'Open Link',
+          label: isPersonLink ? 'Open Person Note' : 'Open Link',
           icon: <ExternalLink className="w-3.5 h-3.5 text-blue-400" />,
           onClick: () => {
             if (lk.isExternal) {
               const url = lk.href.startsWith('www.') ? `https://${lk.href}` : lk.href;
               openURL(url);
             } else if (onOpenFileRef.current) {
-              const resolved = resolveRelativePath(filePathRef.current, lk.href);
-              onOpenFileRef.current(resolved);
+              onOpenFileRef.current(resolvedLocal);
             }
           },
         },
@@ -1323,8 +1690,35 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       editor.chain().focus().insertContent(parsedContent).run();
     };
 
+    const handleInsertInlineLink = (e: Event) => {
+      const detail = (e as CustomEvent<{ label?: string; href?: string }>).detail;
+      if (!detail?.label || !detail?.href) return;
+      if (isRawMode && rawEditorRef.current) {
+        rawEditorRef.current.focus();
+        rawEditorRef.current.insertText(`[${detail.label}](${detail.href}) `);
+        return;
+      }
+      if (!editor || editor.isDestroyed) return;
+      editor
+        .chain()
+        .focus()
+        .insertContent([
+          {
+            type: 'text',
+            text: detail.label,
+            marks: [{ type: 'link', attrs: { href: detail.href } }],
+          },
+          { type: 'text', text: ' ' },
+        ])
+        .run();
+    };
+
     window.addEventListener('agy:insert-markdown', handleInsertMarkdown);
-    return () => window.removeEventListener('agy:insert-markdown', handleInsertMarkdown);
+    window.addEventListener('agy:insert-inline-link', handleInsertInlineLink);
+    return () => {
+      window.removeEventListener('agy:insert-markdown', handleInsertMarkdown);
+      window.removeEventListener('agy:insert-inline-link', handleInsertInlineLink);
+    };
   }, [editor, isRawMode]);
 
   // Synchronize external file reloads or post-save clean state without triggering false dirty updates
@@ -2168,11 +2562,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                       triggerSaveRef.current();
                     }
                   }}
-                  onTriggerLinkModal={() => {
-                    isAtTriggeredRef.current = true;
-                    setLinkSelectedText('');
-                    setIsLinkModalOpen(true);
-                  }}
+                  onMentionStateChange={handleRawMentionStateChange}
+                  onMentionKeyDown={handleMentionKeyDown}
                   onActiveLineChange={setRawActiveLine}
                   showLineNumbers={showLineNumbers}
                   wordWrap={wordWrap}
@@ -2270,18 +2661,84 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
             top: `${linkTooltip.y}px`,
             transform: linkTooltip.placeAbove ? 'translateY(-100%)' : 'none',
           }}
-          className="fixed z-50 pointer-events-none max-w-[min(560px,calc(100vw-24px))] bg-zinc-900/95 border border-zinc-700/90 rounded-lg shadow-2xl px-2.5 py-1.5 backdrop-blur-sm flex items-start gap-2 animate-in fade-in duration-75"
+          className="fixed z-50 pointer-events-none max-w-[min(560px,calc(100vw-24px))] bg-zinc-900/95 border border-zinc-700/90 rounded-lg shadow-2xl px-2.5 py-2 backdrop-blur-sm animate-in fade-in duration-75"
         >
-          {linkTooltip.isExternal ? (
-            <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
+          {linkTooltip.person ? (
+            <div className="space-y-1.5 min-w-[210px] max-w-[300px]">
+              <div className="flex items-center gap-2">
+                <span
+                  style={{ backgroundColor: getDeterministicColor(linkTooltip.person.name) }}
+                  className="w-6 h-6 rounded-full text-[10px] font-bold text-white flex items-center justify-center shrink-0"
+                >
+                  {getPersonInitials(linkTooltip.person.name)}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-zinc-100 truncate">
+                    {linkTooltip.person.name}
+                  </div>
+                  {(linkTooltip.person.role || linkTooltip.person.org) && (
+                    <div className="text-[10px] text-zinc-400 truncate">
+                      {[linkTooltip.person.role, linkTooltip.person.org].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
+                </div>
+              </div>
+              {linkTooltip.person.email && (
+                <div className="text-[10px] font-mono text-zinc-400 truncate">
+                  {linkTooltip.person.email}
+                </div>
+              )}
+              <div className="flex items-center gap-2 text-[10px] text-zinc-300 pt-0.5">
+                <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                  {linkTooltip.person.mentionCount} mention{linkTooltip.person.mentionCount === 1 ? '' : 's'}
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded border ${
+                    linkTooltip.person.openTaskCount > 0
+                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                      : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                  }`}
+                >
+                  {linkTooltip.person.openTaskCount} open task{linkTooltip.person.openTaskCount === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="text-[10px] text-zinc-500 pt-0.5 border-t border-zinc-800">
+                {personClickBehavior === 'note'
+                  ? 'Click to open note · Ctrl+Click to inspect'
+                  : 'Click to inspect · Ctrl+Click to open note'}
+              </div>
+            </div>
           ) : (
-            <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2">
+              {linkTooltip.isExternal ? (
+                <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
+              ) : (
+                <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+              )}
+              <span className="font-mono text-[11px] text-zinc-200 break-all leading-snug">
+                {linkTooltip.url}
+              </span>
+            </div>
           )}
-          <span className="font-mono text-[11px] text-zinc-200 break-all leading-snug">
-            {linkTooltip.url}
-          </span>
         </div>
       )}
+
+      <MentionPopover
+        isOpen={Boolean(mentionState)}
+        coords={mentionState?.coords ?? null}
+        query={mentionState?.query ?? ''}
+        items={mentionItems}
+        selectedIndex={mentionSelectedIndex}
+        onSelectIndexChange={setMentionSelectedIndex}
+        onSelectItem={(item) => void handleSelectMentionItem(item)}
+        onOpenFullCreatePerson={handleOpenFullCreateFromMention}
+        onClose={() => {
+          if (mentionStateRef.current) {
+            dismissedMentionFromRef.current = mentionStateRef.current.from;
+          }
+          setMentionState(null);
+        }}
+      />
 
       {editorMenu && (
         <ContextMenu

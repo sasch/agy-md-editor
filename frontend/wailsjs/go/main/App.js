@@ -22,6 +22,10 @@ export function CreateItem(arg1, arg2) {
   return window['go']['main']['App']['CreateItem'](arg1, arg2);
 }
 
+export function CreatePerson(arg1, arg2) {
+  return window['go']['main']['App']['CreatePerson'](arg1, arg2);
+}
+
 export function CreateWorkspaceFolder(arg1, arg2, arg3) {
   return window['go']['main']['App']['CreateWorkspaceFolder'](arg1, arg2, arg3);
 }
@@ -52,6 +56,14 @@ export function GetGitHistory(arg1) {
 
 export function GetGitStatus() {
   return window['go']['main']['App']['GetGitStatus']();
+}
+
+export function GetPeopleIndex(arg1) {
+  return window['go']['main']['App']['GetPeopleIndex'](arg1);
+}
+
+export function GetPersonDetail(arg1, arg2) {
+  return window['go']['main']['App']['GetPersonDetail'](arg1, arg2);
 }
 
 export function GetRecentWorkspaces() {
@@ -168,6 +180,14 @@ export function SyncCalendars(arg1, arg2) {
 
 export function TestCalendarSource(arg1) {
   return window['go']['main']['App']['TestCalendarSource'](arg1);
+}
+
+export function TogglePersonTask(arg1, arg2) {
+  return window['go']['main']['App']['TogglePersonTask'](arg1, arg2);
+}
+
+export function UpdatePersonMetadata(arg1, arg2) {
+  return window['go']['main']['App']['UpdatePersonMetadata'](arg1, arg2);
 }
 
 export function UploadImage(arg1, arg2) {

@@ -133,6 +133,27 @@
   color: #7dd3fc;
 }
 
+.ProseMirror a.md-person-mention {
+  display: inline-flex;
+  align-items: center;
+  color: #a5b4fc;
+  background-color: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.32);
+  border-radius: 5px;
+  padding: 0 5px;
+  margin: 0 1px;
+  text-decoration: none;
+  font-weight: 500;
+  line-height: 1.45;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.ProseMirror a.md-person-mention:hover {
+  color: #c7d2fe;
+  background-color: rgba(99, 102, 241, 0.26);
+  border-color: rgba(129, 140, 248, 0.55);
+}
+
 .ProseMirror hr {
   border: none;
   border-top: 1px solid #3f3f46;
