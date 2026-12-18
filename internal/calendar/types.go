@@ -29,8 +29,9 @@ type CalendarEvent struct {
 	Location      string     `json:"location"`
 	Organizer     string     `json:"organizer"`
 	Attendees     []Attendee `json:"attendees"`
-	Description   string     `json:"description"`
+	Description    string     `json:"description"`
 	MeetingLink    string     `json:"meetingLink"`
+	EventLink      string     `json:"eventLink"`
 	Status         string     `json:"status"`
 	ResponseStatus string     `json:"responseStatus"` // "accepted", "tentative", "needs-action", "declined", or ""
 	IsRecurring    bool       `json:"isRecurring"`

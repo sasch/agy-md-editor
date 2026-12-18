@@ -35,6 +35,7 @@ export namespace calendar {
 	    attendees: Attendee[];
 	    description: string;
 	    meetingLink: string;
+	    eventLink: string;
 	    status: string;
 	    responseStatus: string;
 	    isRecurring: boolean;
@@ -61,6 +62,7 @@ export namespace calendar {
 	        this.attendees = this.convertValues(source["attendees"], Attendee);
 	        this.description = source["description"];
 	        this.meetingLink = source["meetingLink"];
+	        this.eventLink = source["eventLink"];
 	        this.status = source["status"];
 	        this.responseStatus = source["responseStatus"];
 	        this.isRecurring = source["isRecurring"];

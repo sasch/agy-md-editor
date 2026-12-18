@@ -23,6 +23,7 @@ location: "{{location}}"
 - **Calendar:** {{calendar}}
 - **Location:** {{location}}
 - **Organizer:** {{organizer}}
+- **Event:** [Open in Calendar]({{event_link}})
 - **Meeting Link:** [Join Meeting]({{meeting_link}})
 
 ## Attendees
@@ -54,6 +55,7 @@ export const CALENDAR_TEMPLATE_PLACEHOLDERS: Array<{ token: string; description:
   { token: '{{attendees}}', description: 'Comma-separated attendee names' },
   { token: '{{attendees_list}}', description: 'Markdown bullet list of attendees' },
   { token: '{{rsvp}}', description: 'Your RSVP status (Accepted, Maybe, No reply)' },
+  { token: '{{event_link}}', description: 'Link to open the event in Calendar (Google/URL)' },
   { token: '{{meeting_link}}', description: 'Auto-detected Zoom/Teams/Meet URL' },
   { token: '{{description}}', description: 'Cleaned event description' },
 ];
@@ -210,6 +212,7 @@ function buildPlaceholderValues(
     attendees: attendeesInline,
     attendees_list: attendeesList,
     rsvp: formatResponseStatusLabel(event.responseStatus),
+    event_link: event.eventLink || '',
     meeting_link: event.meetingLink || '',
     description: event.description || '',
   };
@@ -297,6 +300,9 @@ export function renderEventSnippet(
   const metaLines: string[] = [];
   if (event.location) {
     metaLines.push(`- **Location:** ${event.location}`);
+  }
+  if (event.eventLink) {
+    metaLines.push(`- **Event:** [Open in Calendar](${event.eventLink})`);
   }
   if (event.meetingLink) {
     metaLines.push(`- **Meeting Link:** [Join Meeting](${event.meetingLink})`);

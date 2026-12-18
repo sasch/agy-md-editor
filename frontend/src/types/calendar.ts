@@ -34,6 +34,7 @@ export interface CalendarEvent {
   attendees: CalendarAttendee[];
   description: string;
   meetingLink: string;
+  eventLink?: string;
   status: string;
   responseStatus?: CalendarResponseStatus;
   isRecurring: boolean;

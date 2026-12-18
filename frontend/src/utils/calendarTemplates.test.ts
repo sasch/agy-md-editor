@@ -35,6 +35,7 @@ const sampleEvent: CalendarEvent = {
   ],
   description: 'Review Q4 milestones.',
   meetingLink: 'https://teams.microsoft.com/l/meetup-join/abc',
+  eventLink: 'https://calendar.google.com/calendar/event?eid=YWJjMTIz',
   status: 'CONFIRMED',
   isRecurring: false,
 };
@@ -46,6 +47,7 @@ describe('calendarTemplates', () => {
     expect(out).toContain('date: 2026-12-16');
     expect(out).toContain('calendar: "Work"');
     expect(out).toContain('- **Location:** Room 3B');
+    expect(out).toContain('- **Event:** [Open in Calendar](https://calendar.google.com/calendar/event?eid=YWJjMTIz)');
     expect(out).toContain('- **Meeting Link:** [Join Meeting](https://teams.microsoft.com/l/meetup-join/abc)');
     expect(out).toContain('- Bob Schmidt (bob@example.com)');
     expect(out).toContain('Review Q4 milestones.');
@@ -61,10 +63,12 @@ describe('calendarTemplates', () => {
       attendees: [],
       description: '',
       meetingLink: '',
+      eventLink: '',
     };
     const out = renderEventTemplate(minimalEvent, DEFAULT_CALENDAR_NOTE_TEMPLATE, '24h');
     expect(out).not.toContain('location:');
     expect(out).not.toContain('- **Location:**');
+    expect(out).not.toContain('- **Event:**');
     expect(out).not.toContain('- **Meeting Link:**');
     expect(out).not.toContain('## Attendees');
     expect(out).not.toContain('## Description');
@@ -76,6 +80,7 @@ describe('calendarTemplates', () => {
     expect(snippet.startsWith('## Q4 Roadmap / Sync: Core (2026-12-16,')).toBe(true);
     expect(snippet).not.toContain('---');
     expect(snippet).not.toContain('- **Calendar:**');
+    expect(snippet).toContain('- **Event:** [Open in Calendar](https://calendar.google.com/calendar/event?eid=YWJjMTIz)');
     expect(snippet).toContain('- **Attendees:** Bob Schmidt, Carol Lee *(Maybe)*');
     expect(snippet).toContain('Review Q4 milestones.');
 
@@ -83,6 +88,7 @@ describe('calendarTemplates', () => {
       ...sampleEvent,
       location: '',
       meetingLink: '',
+      eventLink: '',
       organizer: '',
       attendees: [],
       description: 'Quick notes only.',
