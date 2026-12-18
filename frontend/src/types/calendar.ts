@@ -61,3 +61,11 @@ export interface CalendarNoteResult {
 
 export type CalendarWeekStart = 'monday' | 'sunday';
 export type CalendarTimeFormat = '24h' | '12h';
+
+export interface DatedCalendarNote {
+  path: string;
+  name: string;
+  title: string;
+  folder: string;
+  dateKey: string;
+}

@@ -47,9 +47,12 @@ import {
   resolveWorkspacePeopleFolder,
 } from '../../utils/peopleUtils';
 import {
+  CALENDAR_NOTE_DATE_PRESETS,
   CALENDAR_TEMPLATE_PLACEHOLDERS,
   DEFAULT_CALENDAR_FILENAME_PATTERN,
+  DEFAULT_CALENDAR_NOTE_DATE_FORMAT,
   DEFAULT_CALENDAR_NOTE_TEMPLATE,
+  formatSampleDatePattern,
 } from '../../utils/calendarTemplates';
 import {
   normalizeExcludedFolders,
@@ -73,6 +76,8 @@ export interface EditorSettings {
   calendarWeekStartsOn: CalendarWeekStart;
   calendarTimeFormat: CalendarTimeFormat;
   calendarShowDeclined: boolean;
+  calendarShowDatedNotes: boolean;
+  calendarNoteDateFormat: string;
   calendarNoteFolder: string;
   calendarFilenamePattern: string;
   calendarNoteTemplate: string;
@@ -98,6 +103,8 @@ const DEFAULT_SETTINGS: EditorSettings = {
   calendarWeekStartsOn: 'monday',
   calendarTimeFormat: '24h',
   calendarShowDeclined: false,
+  calendarShowDatedNotes: true,
+  calendarNoteDateFormat: DEFAULT_CALENDAR_NOTE_DATE_FORMAT,
   calendarNoteFolder: '',
   calendarFilenamePattern: DEFAULT_CALENDAR_FILENAME_PATTERN,
   calendarNoteTemplate: DEFAULT_CALENDAR_NOTE_TEMPLATE,
@@ -212,11 +219,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [formColor, setFormColor] = useState(CALENDAR_COLOR_SWATCHES[0]);
   const [isTestingFeed, setIsTestingFeed] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [isCustomDateFormat, setIsCustomDateFormat] = useState<boolean>(() => {
+    const initial = loadSettings().calendarNoteDateFormat || DEFAULT_CALENDAR_NOTE_DATE_FORMAT;
+    return !CALENDAR_NOTE_DATE_PRESETS.some((p) => p.id === initial);
+  });
 
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
-      setSettings(loadSettings());
+      const loaded = loadSettings();
+      setSettings(loaded);
+      setIsCustomDateFormat(
+        !CALENDAR_NOTE_DATE_PRESETS.some(
+          (p) => p.id === (loaded.calendarNoteDateFormat || DEFAULT_CALENDAR_NOTE_DATE_FORMAT)
+        )
+      );
       setSavedNotice(false);
       setIsFormOpen(false);
       setTestResult(null);
@@ -1177,6 +1194,100 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-blue-600 focus:ring-0 cursor-pointer"
                     />
                   </div>
+                </div>
+
+                {/* Dated Workspace Notes Section */}
+                <div className="space-y-3 pb-4 border-b border-zinc-800/60">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-medium text-zinc-100">Show Dated Notes in Calendar</div>
+                      <div className="text-zinc-400 text-[11px]">
+                        Display workspace Markdown notes whose filenames start with a date inside the Calendar sidebar
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.calendarShowDatedNotes}
+                      onChange={(e) => handleChange('calendarShowDatedNotes', e.target.checked)}
+                      className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-blue-600 focus:ring-0 cursor-pointer"
+                    />
+                  </div>
+
+                  {settings.calendarShowDatedNotes && (
+                    <div className="space-y-2 pt-0.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="font-medium text-zinc-100">Note Date Format</div>
+                          <div className="text-zinc-400 text-[11px]">
+                            Date prefix matched at the beginning of Markdown filenames
+                          </div>
+                        </div>
+                        <div className="relative shrink-0">
+                          <select
+                            value={
+                              isCustomDateFormat
+                                ? '__custom__'
+                                : settings.calendarNoteDateFormat || DEFAULT_CALENDAR_NOTE_DATE_FORMAT
+                            }
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '__custom__') {
+                                setIsCustomDateFormat(true);
+                              } else {
+                                setIsCustomDateFormat(false);
+                                handleChange('calendarNoteDateFormat', val);
+                              }
+                            }}
+                            className="appearance-none bg-zinc-800 border border-zinc-700 rounded-lg pl-3 pr-8 py-1.5 text-zinc-100 focus:outline-none focus:border-blue-500 text-xs cursor-pointer"
+                          >
+                            {CALENDAR_NOTE_DATE_PRESETS.map((preset) => (
+                              <option key={preset.id} value={preset.id} className="bg-zinc-900">
+                                {preset.label}
+                              </option>
+                            ))}
+                            <option value="__custom__" className="bg-zinc-900">
+                              Custom pattern...
+                            </option>
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-zinc-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                      </div>
+
+                      {isCustomDateFormat && (
+                        <div className="space-y-1">
+                          <input
+                            type="text"
+                            value={settings.calendarNoteDateFormat}
+                            onChange={(e) => handleChange('calendarNoteDateFormat', e.target.value)}
+                            placeholder="e.g. YYYY-MM-DD or DD.MM.YYYY"
+                            className="w-full bg-zinc-800 border border-zinc-700 rounded px-2.5 py-1.5 text-zinc-100 text-xs font-mono focus:outline-none focus:border-blue-500"
+                          />
+                        </div>
+                      )}
+
+                      {(() => {
+                        const sample = formatSampleDatePattern(
+                          settings.calendarNoteDateFormat || DEFAULT_CALENDAR_NOTE_DATE_FORMAT
+                        );
+                        if (!sample) {
+                          return (
+                            <div className="text-[11px] text-amber-300 flex items-center gap-1.5">
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>Pattern must include YYYY, MM, and DD tokens.</span>
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="text-[11px] text-zinc-400">
+                            Matches:{' '}
+                            <code className="text-zinc-300 font-mono">{sample} - Meeting.md</code>,{' '}
+                            <code className="text-zinc-300 font-mono">{sample}_Daily.md</code>,{' '}
+                            <code className="text-zinc-300 font-mono">{sample}.md</code>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
                 </div>
 
                 {/* New Note Creation & Template Section */}

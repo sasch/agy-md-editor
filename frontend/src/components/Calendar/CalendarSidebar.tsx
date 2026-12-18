@@ -9,6 +9,7 @@ import {
   Search,
   FilePlus,
   FileCheck,
+  FileText,
   ArrowDownToLine,
   Copy,
   Check,
@@ -30,15 +31,19 @@ import {
   CalendarSource,
   CalendarTimeFormat,
   CalendarWeekStart,
+  DatedCalendarNote,
   FeedStatus,
 } from '../../types/calendar';
 import { FileNode } from '../../types/workspace';
 import {
+  DATED_NOTES_COLOR,
+  DEFAULT_CALENDAR_NOTE_DATE_FORMAT,
   addDaysToDateKey,
   buildEventNotePath,
   buildMonthGrid,
   doesPathExistInTree,
   eventOccursOnDate,
+  extractDatedNotesFromTree,
   findDayFocusEvent,
   formatEventTimeRange,
   formatLocalDateKey,
@@ -58,12 +63,17 @@ interface CalendarSidebarProps {
   weekStartsOn: CalendarWeekStart;
   timeFormat: CalendarTimeFormat;
   showDeclinedEvents?: boolean;
+  showDatedNotes?: boolean;
+  noteDateFormat?: string;
   noteFolder: string;
   filenamePattern: string;
   workspaceTree: FileNode | null;
+  activeFilePath?: string;
   hasActiveMarkdownTab: boolean;
   onRefresh: () => void;
   onToggleSource: (sourceId: string) => void;
+  onToggleDatedNotes?: () => void;
+  onOpenFile?: (path: string) => void;
   onOpenCalendarSettings: () => void;
   onCreateOrOpenNote: (event: CalendarEvent) => void;
   onInsertEventIntoNote: (event: CalendarEvent) => void;
@@ -127,12 +137,17 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   weekStartsOn,
   timeFormat,
   showDeclinedEvents = false,
+  showDatedNotes = true,
+  noteDateFormat = DEFAULT_CALENDAR_NOTE_DATE_FORMAT,
   noteFolder,
   filenamePattern,
   workspaceTree,
+  activeFilePath,
   hasActiveMarkdownTab,
   onRefresh,
   onToggleSource,
+  onToggleDatedNotes,
+  onOpenFile,
   onOpenCalendarSettings,
   onCreateOrOpenNote,
   onInsertEventIntoNote,
@@ -186,6 +201,21 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
     [events, enabledIds, showDeclinedEvents]
   );
 
+  const datedNotes = useMemo(
+    () => (showDatedNotes ? extractDatedNotesFromTree(workspaceTree, noteDateFormat) : []),
+    [showDatedNotes, workspaceTree, noteDateFormat]
+  );
+
+  const datedNotesByDate = useMemo(() => {
+    const map = new Map<string, DatedCalendarNote[]>();
+    for (const note of datedNotes) {
+      const list = map.get(note.dateKey) || [];
+      list.push(note);
+      map.set(note.dateKey, list);
+    }
+    return map;
+  }, [datedNotes]);
+
   const monthCells = useMemo(
     () => buildMonthGrid(viewYear, viewMonth, weekStartsOn),
     [viewYear, viewMonth, weekStartsOn]
@@ -193,7 +223,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
 
   const weekdayLabels = useMemo(() => getWeekdayLabels(weekStartsOn), [weekStartsOn]);
 
-  // Map dateKey -> unique calendar colors for mini-calendar dots
+  // Map dateKey -> unique calendar colors for mini-calendar dots (including dated workspace notes)
   const dotsByDate = useMemo(() => {
     const map = new Map<string, string[]>();
     if (monthCells.length === 0) return map;
@@ -219,17 +249,28 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
         cursor = addDaysToDateKey(cursor, 1);
       }
     }
+
+    if (showDatedNotes) {
+      for (const dateKey of datedNotesByDate.keys()) {
+        if (dateKey < gridStart || dateKey > gridEnd) continue;
+        const colors = map.get(dateKey) || [];
+        if (!colors.includes(DATED_NOTES_COLOR) && colors.length < 3) {
+          colors.push(DATED_NOTES_COLOR);
+          map.set(dateKey, colors);
+        }
+      }
+    }
     return map;
-  }, [monthCells, visibleEvents]);
+  }, [monthCells, visibleEvents, showDatedNotes, datedNotesByDate]);
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
 
-  // Compute grouped events for current mode or search
+  // Compute grouped events and dated notes for current mode or search
   const groupedAgenda = useMemo(() => {
-    const groups: Array<{ dateKey: string; items: CalendarEvent[] }> = [];
+    const groups: Array<{ dateKey: string; items: CalendarEvent[]; notes: DatedCalendarNote[] }> = [];
 
     if (trimmedQuery) {
-      const matches = visibleEvents.filter((ev) => {
+      const eventMatches = visibleEvents.filter((ev) => {
         const hay = [
           ev.title,
           ev.location,
@@ -242,23 +283,34 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
           .toLowerCase();
         return hay.includes(trimmedQuery);
       });
-      const byDate = new Map<string, CalendarEvent[]>();
-      for (const ev of matches) {
-        const list = byDate.get(ev.startDate) || [];
-        list.push(ev);
-        byDate.set(ev.startDate, list);
+      const noteMatches = datedNotes.filter((note) => {
+        const hay = [note.title, note.name, note.folder, note.dateKey].join(' ').toLowerCase();
+        return hay.includes(trimmedQuery);
+      });
+
+      const byDate = new Map<string, { items: CalendarEvent[]; notes: DatedCalendarNote[] }>();
+      for (const ev of eventMatches) {
+        const bucket = byDate.get(ev.startDate) || { items: [], notes: [] };
+        bucket.items.push(ev);
+        byDate.set(ev.startDate, bucket);
       }
-      for (const [dateKey, items] of Array.from(byDate.entries()).sort((a, b) =>
+      for (const note of noteMatches) {
+        const bucket = byDate.get(note.dateKey) || { items: [], notes: [] };
+        bucket.notes.push(note);
+        byDate.set(note.dateKey, bucket);
+      }
+      for (const [dateKey, bucket] of Array.from(byDate.entries()).sort((a, b) =>
         a[0].localeCompare(b[0])
       )) {
-        groups.push({ dateKey, items });
+        groups.push({ dateKey, items: bucket.items, notes: bucket.notes });
       }
       return groups;
     }
 
     if (agendaMode === 'day') {
       const items = visibleEvents.filter((ev) => eventOccursOnDate(ev, selectedDate));
-      groups.push({ dateKey: selectedDate, items });
+      const notes = datedNotesByDate.get(selectedDate) || [];
+      groups.push({ dateKey: selectedDate, items, notes });
       return groups;
     }
 
@@ -266,12 +318,13 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
     for (let offset = 0; offset < 7; offset++) {
       const dayKey = addDaysToDateKey(selectedDate, offset);
       const items = visibleEvents.filter((ev) => eventOccursOnDate(ev, dayKey));
-      if (items.length > 0) {
-        groups.push({ dateKey: dayKey, items });
+      const notes = datedNotesByDate.get(dayKey) || [];
+      if (items.length > 0 || notes.length > 0) {
+        groups.push({ dateKey: dayKey, items, notes });
       }
     }
     return groups;
-  }, [visibleEvents, trimmedQuery, agendaMode, selectedDate]);
+  }, [visibleEvents, datedNotes, datedNotesByDate, trimmedQuery, agendaMode, selectedDate]);
 
   const todayEvents = useMemo(
     () => visibleEvents.filter((ev) => eventOccursOnDate(ev, todayKey)),
@@ -422,14 +475,14 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
         </div>
       </div>
 
-      {/* Empty State when no calendars configured */}
-      {sources.length === 0 ? (
+      {/* Empty State when no calendars configured and no dated notes workspace view */}
+      {sources.length === 0 && (!showDatedNotes || !workspaceTree) ? (
         <div className="flex-1 flex flex-col items-center justify-center p-5 text-center">
           <CalendarDays className="w-10 h-10 text-zinc-600 stroke-[1.3] mb-3" />
           <div className="text-sm font-medium text-zinc-200 mb-1">No Calendars Connected</div>
           <p className="text-[11px] text-zinc-400 leading-relaxed mb-4">
             Add remote iCal (.ics / webcal://) feeds from Google, Outlook, Nextcloud, or Apple iCloud,
-            or pick local .ics files to turn meetings into Markdown notes in one click.
+            or enable Dated Notes in Calendar settings to browse date-prefixed workspace notes.
           </p>
           <button
             type="button"
@@ -442,7 +495,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
         </div>
       ) : (
         <>
-          {/* Quick Calendar Filter Pills */}
+          {/* Quick Calendar & Dated Notes Filter Pills */}
           <div className="px-2.5 py-2 border-b border-workspace-border flex flex-wrap gap-1 shrink-0">
             {sources.map((src) => {
               const st = statusByCalendar.get(src.id);
@@ -476,6 +529,43 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                 </button>
               );
             })}
+
+            {workspaceTree && onToggleDatedNotes && (
+              <button
+                type="button"
+                onClick={onToggleDatedNotes}
+                title={
+                  showDatedNotes
+                    ? `Hide dated workspace notes (${noteDateFormat})`
+                    : `Show dated workspace notes (${noteDateFormat})`
+                }
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] border transition-colors ${
+                  showDatedNotes
+                    ? 'bg-purple-500/15 text-purple-200 border-purple-500/40 hover:bg-purple-500/25'
+                    : 'bg-zinc-900/40 text-zinc-500 border-zinc-800/80 hover:text-zinc-300'
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: showDatedNotes ? DATED_NOTES_COLOR : '#52525b',
+                  }}
+                />
+                <span>Notes</span>
+              </button>
+            )}
+
+            {sources.length === 0 && (
+              <button
+                type="button"
+                onClick={onOpenCalendarSettings}
+                title="Connect an iCal (.ics / webcal://) feed"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border border-dashed border-zinc-700 text-zinc-400 hover:text-zinc-200 hover:border-zinc-500 transition-colors"
+              >
+                <Plus className="w-3 h-3 shrink-0" />
+                <span>Add iCal</span>
+              </button>
+            )}
           </div>
 
           {/* Mini Month Calendar */}
@@ -589,7 +679,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search events..."
+                placeholder={showDatedNotes ? 'Search events & notes...' : 'Search events...'}
                 className="w-full bg-zinc-900/80 border border-zinc-800 rounded-md pl-7 pr-6 py-1 text-[11px] text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-blue-500"
               />
               {searchQuery && (
@@ -625,16 +715,18 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
             </div>
           )}
 
-          {/* Scrollable Event List */}
+          {/* Scrollable Event & Dated Notes List */}
           <div ref={eventListRef} className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3">
             {groupedAgenda.length === 0 ||
-            (groupedAgenda.length === 1 && groupedAgenda[0].items.length === 0) ? (
+            (groupedAgenda.length === 1 &&
+              groupedAgenda[0].items.length === 0 &&
+              groupedAgenda[0].notes.length === 0) ? (
               <div className="py-8 text-center text-[11px] text-zinc-500">
                 {trimmedQuery
-                  ? `No events matching "${searchQuery.trim()}"`
+                  ? `No matches for "${searchQuery.trim()}"`
                   : agendaMode === 'day'
-                  ? `No events on ${formatReadableDayHeader(selectedDate, todayKey)}`
-                  : 'No events in the next 7 days'}
+                  ? `Nothing scheduled on ${formatReadableDayHeader(selectedDate, todayKey)}`
+                  : 'No events or dated notes in the next 7 days'}
               </div>
             ) : (
               groupedAgenda.map((group) => (
@@ -988,6 +1080,53 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                       </div>
                     );
                   })}
+
+                  {/* Dated Workspace Notes Block (below meetings) */}
+                  {group.notes.length > 0 && (
+                    <div className={group.items.length > 0 ? 'pt-1 space-y-1' : 'space-y-1'}>
+                      {group.items.length > 0 && (
+                        <div className="flex items-center gap-1 text-[10px] font-medium text-purple-300/80 px-0.5 pt-0.5">
+                          <FileText className="w-2.5 h-2.5 shrink-0" />
+                          <span>Notes ({group.notes.length})</span>
+                        </div>
+                      )}
+                      {group.notes.map((note) => {
+                        const isActive =
+                          Boolean(activeFilePath) &&
+                          activeFilePath!.replace(/\\/g, '/').toLowerCase() ===
+                            note.path.toLowerCase();
+                        return (
+                          <button
+                            key={note.path}
+                            type="button"
+                            onClick={() => onOpenFile?.(note.path)}
+                            title={note.path}
+                            className={`w-full text-left px-2 py-1.5 rounded-lg border flex items-start gap-2 transition-colors ${
+                              isActive
+                                ? 'bg-purple-500/15 border-purple-500/40 text-purple-100'
+                                : 'bg-zinc-900/45 border-zinc-800/80 hover:border-purple-500/35 hover:bg-zinc-900/80 text-zinc-200'
+                            }`}
+                          >
+                            <span
+                              className="w-1 self-stretch rounded-full shrink-0 mt-0.5"
+                              style={{ backgroundColor: DATED_NOTES_COLOR }}
+                            />
+                            <FileText className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-medium leading-snug truncate">
+                                {note.title}
+                              </div>
+                              {note.folder && (
+                                <div className="text-[10px] text-zinc-500 font-mono truncate mt-0.5">
+                                  {note.folder}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               ))
             )}
@@ -996,13 +1135,21 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
           {/* Footer Sync Status */}
           <div className="px-3 py-1.5 border-t border-workspace-border flex items-center justify-between text-[10px] text-zinc-500 shrink-0">
             <span>
-              {isSyncing
+              {sources.length === 0
+                ? 'Local dated notes'
+                : isSyncing
                 ? 'Syncing calendars...'
                 : lastSyncedAt
                 ? `${anyFromCache ? 'Cached' : 'Synced'} ${formatSyncStamp(lastSyncedAt, timeFormat)}`
                 : 'Not synced yet'}
             </span>
-            <span>{visibleEvents.length} events</span>
+            <span>
+              {sources.length > 0 && showDatedNotes
+                ? `${visibleEvents.length} events · ${datedNotes.length} notes`
+                : sources.length > 0
+                ? `${visibleEvents.length} events`
+                : `${datedNotes.length} notes`}
+            </span>
           </div>
         </>
       )}

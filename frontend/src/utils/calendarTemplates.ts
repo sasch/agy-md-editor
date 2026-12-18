@@ -3,10 +3,21 @@ import {
   CalendarEvent,
   CalendarTimeFormat,
   CalendarWeekStart,
+  DatedCalendarNote,
 } from '../types/calendar';
 import { FileNode } from '../types/workspace';
 
 export const DEFAULT_CALENDAR_FILENAME_PATTERN = '{{date}} - {{title}}.md';
+export const DEFAULT_CALENDAR_NOTE_DATE_FORMAT = 'YYYY-MM-DD';
+export const DATED_NOTES_COLOR = '#a855f7'; // purple accent distinct from default blue iCal feeds
+
+export const CALENDAR_NOTE_DATE_PRESETS: Array<{ id: string; label: string }> = [
+  { id: 'YYYY-MM-DD', label: 'YYYY-MM-DD (2026-12-18)' },
+  { id: 'YYYY_MM_DD', label: 'YYYY_MM_DD (2026_12_18)' },
+  { id: 'YYYYMMDD', label: 'YYYYMMDD (20261218)' },
+  { id: 'DD.MM.YYYY', label: 'DD.MM.YYYY (18.12.2026)' },
+  { id: 'DD-MM-YYYY', label: 'DD-MM-YYYY (18-12-2026)' },
+];
 
 export const DEFAULT_CALENDAR_NOTE_TEMPLATE = `---
 title: "{{title}}"
@@ -506,4 +517,190 @@ export function findDayFocusEvent(
 
   const firstTimed = dayEvents.find((ev) => !ev.allDay);
   return { eventId: (firstTimed || dayEvents[0]).id, status: 'first' };
+}
+
+interface CompiledNoteDatePattern {
+  regex: RegExp;
+  yearGroup: number;
+  monthGroup: number;
+  dayGroup: number;
+}
+
+/**
+ * Compiles a user date-format pattern (using YYYY, MM, DD tokens) into a anchored prefix regex.
+ * Returns null if the pattern does not include all three tokens (YYYY, MM, DD).
+ */
+export function compileNoteDatePattern(pattern: string): CompiledNoteDatePattern | null {
+  const trimmed = (pattern || '').trim();
+  if (!trimmed) return null;
+
+  let yearGroup = -1;
+  let monthGroup = -1;
+  let dayGroup = -1;
+  let groupIdx = 0;
+
+  let regexSrc = '^(';
+  let i = 0;
+  while (i < trimmed.length) {
+    const restUpper = trimmed.slice(i).toUpperCase();
+    if (restUpper.startsWith('YYYY') && yearGroup === -1) {
+      groupIdx++;
+      yearGroup = groupIdx;
+      regexSrc += '(\\d{4})';
+      i += 4;
+    } else if (restUpper.startsWith('MM') && monthGroup === -1) {
+      groupIdx++;
+      monthGroup = groupIdx;
+      regexSrc += '(\\d{2})';
+      i += 2;
+    } else if (restUpper.startsWith('DD') && dayGroup === -1) {
+      groupIdx++;
+      dayGroup = groupIdx;
+      regexSrc += '(\\d{2})';
+      i += 2;
+    } else {
+      regexSrc += trimmed[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      i += 1;
+    }
+  }
+  regexSrc += ')(?=$|[^0-9])';
+
+  if (yearGroup === -1 || monthGroup === -1 || dayGroup === -1) {
+    return null;
+  }
+
+  return {
+    regex: new RegExp(regexSrc),
+    // Offset by +1 because group 1 is the entire matched date prefix
+    yearGroup: yearGroup + 1,
+    monthGroup: monthGroup + 1,
+    dayGroup: dayGroup + 1,
+  };
+}
+
+/**
+ * Formats a sample date string using a YYYY/MM/DD pattern for Settings preview.
+ * Returns null if the pattern is invalid.
+ */
+export function formatSampleDatePattern(
+  pattern: string,
+  sample = { year: '2026', month: '12', day: '18' }
+): string | null {
+  if (!compileNoteDatePattern(pattern)) return null;
+  let out = '';
+  let usedY = false;
+  let usedM = false;
+  let usedD = false;
+  const trimmed = pattern.trim();
+  let i = 0;
+  while (i < trimmed.length) {
+    const restUpper = trimmed.slice(i).toUpperCase();
+    if (restUpper.startsWith('YYYY') && !usedY) {
+      out += sample.year;
+      usedY = true;
+      i += 4;
+    } else if (restUpper.startsWith('MM') && !usedM) {
+      out += sample.month;
+      usedM = true;
+      i += 2;
+    } else if (restUpper.startsWith('DD') && !usedD) {
+      out += sample.day;
+      usedD = true;
+      i += 2;
+    } else {
+      out += trimmed[i];
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * Parses a date-prefixed Markdown filename stem using a compiled date pattern.
+ */
+export function parseDatedNoteFilename(
+  fileName: string,
+  dateFormat: string
+): { dateKey: string; title: string } | null {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.excalidraw.md')) return null;
+  const extMatch = fileName.match(/\.(md|markdown)$/i);
+  if (!extMatch) return null;
+
+  const compiled = compileNoteDatePattern(dateFormat);
+  if (!compiled) return null;
+
+  const stem = fileName.slice(0, fileName.length - extMatch[0].length);
+  const m = compiled.regex.exec(stem);
+  if (!m) return null;
+
+  const year = Number(m[compiled.yearGroup]);
+  const month = Number(m[compiled.monthGroup]);
+  const day = Number(m[compiled.dayGroup]);
+  if (year < 1900 || year > 2199 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+
+  // Reject impossible calendar dates like 2026-02-31
+  const dt = new Date(year, month - 1, day);
+  if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+    return null;
+  }
+
+  const matchedPrefix = m[1];
+  const remainder = stem.slice(matchedPrefix.length).replace(/^[\s._\-–—:|]+/, '').trim();
+  const dateKey = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+  return {
+    dateKey,
+    title: remainder || matchedPrefix,
+  };
+}
+
+/**
+ * Scans the workspace FileNode tree for Markdown notes whose filenames start with a date
+ * matching the configured dateFormat.
+ */
+export function extractDatedNotesFromTree(
+  root: FileNode | null,
+  dateFormat: string
+): DatedCalendarNote[] {
+  if (!root) return [];
+  if (!compileNoteDatePattern(dateFormat)) return [];
+
+  const results: DatedCalendarNote[] = [];
+
+  const walk = (node: FileNode) => {
+    if (!node.isDir && node.path && node.name) {
+      const parsed = parseDatedNoteFilename(node.name, dateFormat);
+      if (parsed) {
+        const normalizedPath = node.path.replace(/\\/g, '/').replace(/^\/+/, '');
+        const lastSlash = normalizedPath.lastIndexOf('/');
+        const folder = lastSlash > 0 ? normalizedPath.slice(0, lastSlash) : '';
+        results.push({
+          path: normalizedPath,
+          name: node.name,
+          title: parsed.title,
+          folder,
+          dateKey: parsed.dateKey,
+        });
+      }
+    }
+    if (node.children) {
+      for (const child of node.children) {
+        walk(child);
+      }
+    }
+  };
+
+  walk(root);
+
+  results.sort((a, b) => {
+    if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
+    const titleCmp = a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+    if (titleCmp !== 0) return titleCmp;
+    return a.path.localeCompare(b.path);
+  });
+
+  return results;
 }

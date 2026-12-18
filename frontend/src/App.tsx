@@ -249,6 +249,14 @@ export function App() {
     });
   }, []);
 
+  const toggleCalendarDatedNotes = useCallback(() => {
+    setEditorSettings((prev) => {
+      const next = { ...prev, calendarShowDatedNotes: !prev.calendarShowDatedNotes };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
   const [restoredWorkspace, setRestoredWorkspace] = useState<string | null>(null);
   const [recentFiles, setRecentFiles] = useState<RecentFileEntry[]>([]);
   const [closedTabs, setClosedTabs] = useState<string[]>([]);
@@ -2277,12 +2285,17 @@ export function App() {
                   weekStartsOn={editorSettings.calendarWeekStartsOn}
                   timeFormat={editorSettings.calendarTimeFormat}
                   showDeclinedEvents={editorSettings.calendarShowDeclined}
+                  showDatedNotes={editorSettings.calendarShowDatedNotes}
+                  noteDateFormat={editorSettings.calendarNoteDateFormat}
                   noteFolder={editorSettings.calendarNoteFolder}
                   filenamePattern={editorSettings.calendarFilenamePattern}
                   workspaceTree={tree}
+                  activeFilePath={activeTab?.path}
                   hasActiveMarkdownTab={Boolean(activeTab && !isDiagramFile(activeTab.path))}
                   onRefresh={() => void runCalendarSync(true)}
                   onToggleSource={(id) => void handleToggleCalendarSource(id)}
+                  onToggleDatedNotes={toggleCalendarDatedNotes}
+                  onOpenFile={handleOpenFile}
                   onOpenCalendarSettings={() => openSettingsAt('calendar')}
                   onCreateOrOpenNote={(ev) => void handleCreateOrOpenCalendarNote(ev)}
                   onInsertEventIntoNote={handleInsertCalendarEvent}

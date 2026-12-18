@@ -6,9 +6,12 @@ import {
   buildMonthGrid,
   doesPathExistInTree,
   eventOccursOnDate,
+  extractDatedNotesFromTree,
   findDayFocusEvent,
   formatResponseStatusLabel,
+  formatSampleDatePattern,
   isTitledCalendarEvent,
+  parseDatedNoteFilename,
   renderEventSnippet,
   renderEventTemplate,
   sanitizeFilenameSegment,
@@ -247,5 +250,99 @@ describe('calendarTemplates', () => {
     expect(snippet).toContain(
       '- **Attendees:** Bob Accepted, Carol Maybe *(Maybe)*, Max Pending *(No reply)*, ~~Jane Declined~~'
     );
+  });
+
+  it('parses date-prefixed Markdown filenames across presets and custom formats', () => {
+    expect(parseDatedNoteFilename('2026-12-18 - Sprint Review.md', 'YYYY-MM-DD')).toEqual({
+      dateKey: '2026-12-18',
+      title: 'Sprint Review',
+    });
+    expect(parseDatedNoteFilename('2026-12-18_Friday.md', 'YYYY-MM-DD')).toEqual({
+      dateKey: '2026-12-18',
+      title: 'Friday',
+    });
+    expect(parseDatedNoteFilename('2026-12-18.md', 'YYYY-MM-DD')).toEqual({
+      dateKey: '2026-12-18',
+      title: '2026-12-18',
+    });
+    expect(parseDatedNoteFilename('18.12.2026 Protokoll.markdown', 'DD.MM.YYYY')).toEqual({
+      dateKey: '2026-12-18',
+      title: 'Protokoll',
+    });
+    expect(parseDatedNoteFilename('20261218_Standup.md', 'YYYYMMDD')).toEqual({
+      dateKey: '2026-12-18',
+      title: 'Standup',
+    });
+
+    // Reject impossible dates, trailing digits, non-markdown, and excalidraw files
+    expect(parseDatedNoteFilename('2026-02-31 - Invalid.md', 'YYYY-MM-DD')).toBeNull();
+    expect(parseDatedNoteFilename('2026121899.md', 'YYYYMMDD')).toBeNull();
+    expect(parseDatedNoteFilename('2026-12-18 - Sketch.excalidraw.md', 'YYYY-MM-DD')).toBeNull();
+    expect(parseDatedNoteFilename('2026-12-18 - Image.png', 'YYYY-MM-DD')).toBeNull();
+
+    // Sample preview helper
+    expect(formatSampleDatePattern('DD.MM.YYYY')).toBe('18.12.2026');
+    expect(formatSampleDatePattern('YYYY-MM')).toBeNull();
+  });
+
+  it('extracts and sorts dated notes from workspace tree', () => {
+    const tree = {
+      name: 'vault',
+      path: '',
+      isDir: true,
+      children: [
+        {
+          name: '00_Inbox',
+          path: '00_Inbox',
+          isDir: true,
+          children: [
+            { name: '2026-12-18_Friday.md', path: '00_Inbox/2026-12-18_Friday.md', isDir: false },
+            { name: 'README.md', path: '00_Inbox/README.md', isDir: false },
+          ],
+        },
+        {
+          name: 'Meetings',
+          path: 'Meetings',
+          isDir: true,
+          children: [
+            {
+              name: '2026-12-16 - Kickoff.md',
+              path: 'Meetings/2026-12-16 - Kickoff.md',
+              isDir: false,
+            },
+            {
+              name: '2026-12-18 - Alpha Review.md',
+              path: 'Meetings/2026-12-18 - Alpha Review.md',
+              isDir: false,
+            },
+          ],
+        },
+      ],
+    };
+
+    const notes = extractDatedNotesFromTree(tree, 'YYYY-MM-DD');
+    expect(notes).toEqual([
+      {
+        path: 'Meetings/2026-12-16 - Kickoff.md',
+        name: '2026-12-16 - Kickoff.md',
+        title: 'Kickoff',
+        folder: 'Meetings',
+        dateKey: '2026-12-16',
+      },
+      {
+        path: 'Meetings/2026-12-18 - Alpha Review.md',
+        name: '2026-12-18 - Alpha Review.md',
+        title: 'Alpha Review',
+        folder: 'Meetings',
+        dateKey: '2026-12-18',
+      },
+      {
+        path: '00_Inbox/2026-12-18_Friday.md',
+        name: '2026-12-18_Friday.md',
+        title: 'Friday',
+        folder: '00_Inbox',
+        dateKey: '2026-12-18',
+      },
+    ]);
   });
 });
