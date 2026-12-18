@@ -74,6 +74,10 @@ export function GetStartupState() {
   return window['go']['main']['App']['GetStartupState']();
 }
 
+export function GetTasksIndex(arg1, arg2) {
+  return window['go']['main']['App']['GetTasksIndex'](arg1, arg2);
+}
+
 export function GetTree() {
   return window['go']['main']['App']['GetTree']();
 }
@@ -184,6 +188,10 @@ export function TestCalendarSource(arg1) {
 
 export function TogglePersonTask(arg1, arg2) {
   return window['go']['main']['App']['TogglePersonTask'](arg1, arg2);
+}
+
+export function ToggleTask(arg1, arg2) {
+  return window['go']['main']['App']['ToggleTask'](arg1, arg2);
 }
 
 export function UpdatePersonMetadata(arg1, arg2) {

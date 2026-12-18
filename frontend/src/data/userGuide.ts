@@ -3,6 +3,7 @@ export type GuideSectionId =
   | 'writing-markdown'
   | 'links-images-outline'
   | 'people'
+  | 'tasks'
   | 'diagrams'
   | 'explorer-search'
   | 'calendar'
@@ -261,6 +262,53 @@ export const USER_GUIDE_SECTIONS: GuideSection[] = [
           'Click any node to inspect their summary and neighbors, or click any connecting edge to see and open the exact notes combining those two people.',
         ],
         keywords: ['graph', 'network', 'relationships', 'co-mentions', 'connections', 'shared notes'],
+      },
+    ],
+  },
+  {
+    id: 'tasks',
+    title: 'Tasks Summary Sidebar',
+    shortTitle: 'Tasks',
+    subtitle: 'Workspace-wide task aggregation, due dates, priorities, grouping, filtering, and search.',
+    quickAction: {
+      id: 'settings',
+      label: 'Configure Excluded Folders',
+    },
+    items: [
+      {
+        id: 'tasks-overview',
+        title: 'Aggregate all Markdown checkboxes across your workspace',
+        summary:
+          'Press Ctrl+Alt+T or click the CheckSquare icon in the left Activity Bar to open the Tasks sidebar. Every standard Markdown task (- [ ] / - [x]), including nested sub-tasks, is indexed live across your workspace.',
+        steps: [
+          'Use the clickable summary strip at the top to jump straight to Open, Overdue, Today, or Done tasks.',
+          'Check or uncheck any task directly from the sidebar to flip [ ] <-> [x] on disk while keeping open editor tabs synced.',
+          'Click any task text to open its source note and jump directly to that line.',
+        ],
+        shortcuts: [{ keys: ['Ctrl', 'Alt', 'T'], label: 'Toggle Tasks Sidebar' }],
+        keywords: ['tasks', 'todo', 'checkbox', 'summary', 'sidebar', 'subtasks'],
+      },
+      {
+        id: 'tasks-metadata-syntax',
+        title: 'Due dates, priorities, #tags, and @people',
+        summary:
+          'Tasks automatically extract optional inline metadata in both Obsidian Tasks emoji syntax and plain text without modifying your Markdown.',
+        example: {
+          label: 'Supported inline task metadata',
+          code: '- [ ] Send roadmap to [@Alice Smith](People/Alice%20Smith.md) 📅 2026-12-20 ⏫ #q4\n  - [ ] Confirm budget numbers due:2026-12-18 p2 #finance',
+        },
+        tip: 'Click any #tag or priority badge on a task to filter by it. Click an @person chip to filter, or Ctrl+Click to jump to their People profile.',
+        keywords: ['due date', 'priority', 'emoji', 'obsidian tasks', 'tags', 'mentions', 'p1', 'p2', 'p3'],
+      },
+      {
+        id: 'tasks-filter-group-sort',
+        title: 'Group, sort, filter, and exclude folders',
+        summary:
+          'Group tasks by Note, Due Date, Priority, Person, Folder, or Flat List; sort by Modified, Due Date, Priority, Note, or Task Text (Asc/Desc); and combine search with Current Note, Due, Priority, Person, Tag, and Folder filters.',
+        steps: [
+          'Click the gear icon in the Tasks sidebar header (or Settings -> Tasks) to exclude folders like Templates or Archive per workspace.',
+        ],
+        keywords: ['group', 'sort', 'filter', 'search', 'exclude', 'templates', 'archive'],
       },
     ],
   },

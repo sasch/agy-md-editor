@@ -21,6 +21,7 @@ import {
   PersonDetail,
   PersonInput,
 } from '../types/people';
+import { TasksIndex } from '../types/tasks';
 
 export async function fetchWorkspaceInfo(): Promise<WorkspaceInfo> {
   try {
@@ -368,4 +369,44 @@ export async function togglePersonTask(
   lineNumber: number
 ): Promise<boolean> {
   return App.TogglePersonTask(notePath, lineNumber);
+}
+
+export async function fetchTasksIndex(
+  peopleFolder: string,
+  excludedFolders: string[]
+): Promise<TasksIndex> {
+  try {
+    const res = await App.GetTasksIndex(peopleFolder, excludedFolders);
+    return {
+      tasks: (res?.tasks || []) as unknown as TasksIndex['tasks'],
+      totalCount: res?.totalCount || 0,
+      openCount: res?.openCount || 0,
+      doneCount: res?.doneCount || 0,
+      overdueCount: res?.overdueCount || 0,
+      dueTodayCount: res?.dueTodayCount || 0,
+      folders: res?.folders || [],
+      tags: res?.tags || [],
+      excludedFolders: res?.excludedFolders || [],
+    };
+  } catch (err) {
+    console.error('Failed to fetch tasks index:', err);
+    return {
+      tasks: [],
+      totalCount: 0,
+      openCount: 0,
+      doneCount: 0,
+      overdueCount: 0,
+      dueTodayCount: 0,
+      folders: [],
+      tags: [],
+      excludedFolders: excludedFolders || [],
+    };
+  }
+}
+
+export async function toggleTask(
+  notePath: string,
+  lineNumber: number
+): Promise<boolean> {
+  return App.ToggleTask(notePath, lineNumber);
 }

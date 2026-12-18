@@ -247,6 +247,15 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     keywords: ['people', 'contacts', 'mentions', 'tasks', 'graph', 'relationships', 'sidebar'],
   },
   {
+    id: 'toggle-tasks',
+    category: 'Search & Navigation',
+    action: 'Toggle Tasks Sidebar',
+    description: 'Show or hide the workspace-wide Tasks summary with grouping, filtering, sorting, and search',
+    keys: ['Ctrl', 'Alt', 'T'],
+    scope: 'Global',
+    keywords: ['tasks', 'todo', 'checklist', 'due', 'priority', 'overdue', 'sidebar'],
+  },
+  {
     id: 'mention-picker',
     category: 'Search & Navigation',
     action: 'Mention Person or Link Note',

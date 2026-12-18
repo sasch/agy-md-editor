@@ -30,10 +30,12 @@ import {
   fetchPeopleIndex,
   createPerson,
   updatePersonMetadata,
-  togglePersonTask,
+  fetchTasksIndex,
+  toggleTask,
 } from './utils/api';
 import { CalendarEvent, CalendarSource, FeedStatus } from './types/calendar';
 import { PeopleIndex, Person, PersonInput } from './types/people';
+import { TasksIndex } from './types/tasks';
 import {
   buildPersonLinkMarkdown,
   normalizePeopleFolder,
@@ -41,9 +43,16 @@ import {
   remapPeopleFolderForMove,
   resolveWorkspacePeopleFolder,
 } from './utils/peopleUtils';
+import {
+  computeTaskSummary,
+  getLocalTodayDateString,
+  remapExcludedFoldersForMove,
+  resolveWorkspaceExcludedFolders,
+} from './utils/tasksUtils';
 import { PeopleSidebar } from './components/People/PeopleSidebar';
 import { PersonFormModal } from './components/People/PersonFormModal';
 import { PeopleGraphModal } from './components/People/PeopleGraphModal';
+import { TasksSidebar } from './components/Tasks/TasksSidebar';
 import {
   buildEventNotePath,
   formatLocalDateKey,
@@ -106,6 +115,7 @@ import {
   ListTree,
   CalendarDays,
   Users,
+  CheckSquare,
   RefreshCw,
   AlertTriangle,
 } from 'lucide-react';
@@ -120,7 +130,7 @@ export function App() {
   const openTabIdsRef = useRef<Set<string>>(new Set());
   openTabIdsRef.current = new Set(tabs.map((t) => t.id));
   const defaultWorkspaceAppliedRef = useRef(false);
-  const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | 'calendar' | 'people' | null>('explorer');
+  const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | 'calendar' | 'people' | 'tasks' | null>('explorer');
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isWorkspaceModal, setIsWorkspaceModal] = useState(false);
   const [isWelcomeSetupModal, setIsWelcomeSetupModal] = useState(false);
@@ -162,6 +172,9 @@ export function App() {
     onCreated?: (person: Person) => void;
   }>({ isOpen: false, mode: 'create' });
   const peopleRefreshTimerRef = useRef<number | null>(null);
+  const [tasksIndex, setTasksIndex] = useState<TasksIndex | null>(null);
+  const [isTasksLoading, setIsTasksLoading] = useState(false);
+  const tasksRefreshTimerRef = useRef<number | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
@@ -253,6 +266,15 @@ export function App() {
   const peopleFolderRef = useRef(peopleFolder);
   peopleFolderRef.current = peopleFolder;
 
+  const tasksExcludedFolders = resolveWorkspaceExcludedFolders(
+    editorSettings.tasksExcludedFolders,
+    editorSettings.tasksExcludedFoldersByWorkspace,
+    workspaceInfo?.workspace
+  ).folders;
+  const tasksExcludedFoldersKey = tasksExcludedFolders.join('\n');
+  const tasksExcludedFoldersRef = useRef(tasksExcludedFolders);
+  tasksExcludedFoldersRef.current = tasksExcludedFolders;
+
   const refreshPeopleIndex = useCallback(async (folderOverride?: string) => {
     const folder = normalizePeopleFolder(folderOverride ?? peopleFolderRef.current);
     setIsPeopleLoading(true);
@@ -267,6 +289,23 @@ export function App() {
     }
   }, []);
 
+  const refreshTasksIndex = useCallback(
+    async (folderOverride?: string, excludedOverride?: string[]) => {
+      const folder = normalizePeopleFolder(folderOverride ?? peopleFolderRef.current);
+      const excluded = excludedOverride ?? tasksExcludedFoldersRef.current;
+      setIsTasksLoading(true);
+      try {
+        const idx = await fetchTasksIndex(folder, excluded);
+        setTasksIndex(idx);
+      } catch (err) {
+        console.error('Failed to load tasks index:', err);
+      } finally {
+        setIsTasksLoading(false);
+      }
+    },
+    []
+  );
+
   const schedulePeopleRefresh = useCallback(() => {
     if (peopleRefreshTimerRef.current !== null) {
       window.clearTimeout(peopleRefreshTimerRef.current);
@@ -277,10 +316,23 @@ export function App() {
     }, 250);
   }, [refreshPeopleIndex]);
 
+  const scheduleTasksRefresh = useCallback(() => {
+    if (tasksRefreshTimerRef.current !== null) {
+      window.clearTimeout(tasksRefreshTimerRef.current);
+    }
+    tasksRefreshTimerRef.current = window.setTimeout(() => {
+      tasksRefreshTimerRef.current = null;
+      void refreshTasksIndex();
+    }, 250);
+  }, [refreshTasksIndex]);
+
   useEffect(() => {
     return () => {
       if (peopleRefreshTimerRef.current !== null) {
         window.clearTimeout(peopleRefreshTimerRef.current);
+      }
+      if (tasksRefreshTimerRef.current !== null) {
+        window.clearTimeout(tasksRefreshTimerRef.current);
       }
     };
   }, []);
@@ -295,6 +347,7 @@ export function App() {
         setGitStatus(null);
         setPeopleIndex(null);
         setSelectedPersonPath(null);
+        setTasksIndex(null);
         return;
       }
       const root = await fetchWorkspaceTree();
@@ -302,15 +355,21 @@ export function App() {
       const git = await fetchGitStatus();
       setGitStatus(git);
       schedulePeopleRefresh();
+      scheduleTasksRefresh();
     } catch (err) {
       console.error('Failed to load workspace data', err);
     }
-  }, [schedulePeopleRefresh]);
+  }, [schedulePeopleRefresh, scheduleTasksRefresh]);
 
   useEffect(() => {
     if (!workspaceInfo?.workspace) return;
     void refreshPeopleIndex(peopleFolder);
   }, [workspaceInfo?.workspace, peopleFolder, refreshPeopleIndex]);
+
+  useEffect(() => {
+    if (!workspaceInfo?.workspace) return;
+    void refreshTasksIndex(peopleFolder, tasksExcludedFoldersRef.current);
+  }, [workspaceInfo?.workspace, peopleFolder, tasksExcludedFoldersKey, refreshTasksIndex]);
 
   // Boot sequence: inspect startup state, honor configured Default Workspace,
   // or open the guided first-start setup modal when no workspace is loaded.
@@ -786,19 +845,21 @@ export function App() {
       }
       void syncTabFromDisk(changedPath, { force: false });
       schedulePeopleRefresh();
+      scheduleTasksRefresh();
     });
 
     const unsubTree = onTreeChanged(() => {
       fetchWorkspaceTree().then(setTree).catch(console.error);
       fetchGitStatus().then(setGitStatus).catch(console.error);
       schedulePeopleRefresh();
+      scheduleTasksRefresh();
     });
 
     return () => {
       unsubFile();
       unsubTree();
     };
-  }, [syncTabFromDisk, schedulePeopleRefresh]);
+  }, [syncTabFromDisk, schedulePeopleRefresh, scheduleTasksRefresh]);
 
   // Fallback external-change detection on window focus, visibility change, and 3s interval
   // (ensures background AI edits reload reliably on cloud mounts like Google Drive/rclone, Windows, or standalone files)
@@ -1211,7 +1272,7 @@ export function App() {
         }
 
         markPathRecentlySaved(notePath);
-        await togglePersonTask(notePath, lineNumber);
+        await toggleTask(notePath, lineNumber);
 
         if (openTab) {
           await syncTabFromDisk(openTab.path, {
@@ -1220,13 +1281,13 @@ export function App() {
             silentIfUnchanged: true,
           });
         }
-        await refreshPeopleIndex();
+        await Promise.all([refreshPeopleIndex(), refreshTasksIndex()]);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         showToast(`Could not toggle task: ${msg}`, 'error', 4000);
       }
     },
-    [normalizePathKey, handleSaveFile, markPathRecentlySaved, syncTabFromDisk, refreshPeopleIndex, showToast]
+    [normalizePathKey, handleSaveFile, markPathRecentlySaved, syncTabFromDisk, refreshPeopleIndex, refreshTasksIndex, showToast]
   );
 
   // Flush or confirm unsaved changes across a set of tabs before destructive actions
@@ -1558,15 +1619,33 @@ export function App() {
         newPath,
         Boolean(result?.isDir)
       );
-      if (remappedPeopleFolder && workspaceInfo?.workspace) {
+      const remappedExcludedFolders = remapExcludedFoldersForMove(
+        tasksExcludedFoldersRef.current,
+        oldPath,
+        newPath,
+        Boolean(result?.isDir)
+      );
+      if ((remappedPeopleFolder || remappedExcludedFolders) && workspaceInfo?.workspace) {
         const wsKey = normalizeWorkspaceKey(workspaceInfo.workspace);
         setEditorSettings((prev) => {
           const nextSettings: EditorSettings = {
             ...prev,
-            peopleFoldersByWorkspace: {
-              ...(prev.peopleFoldersByWorkspace || {}),
-              [wsKey]: remappedPeopleFolder,
-            },
+            ...(remappedPeopleFolder
+              ? {
+                  peopleFoldersByWorkspace: {
+                    ...(prev.peopleFoldersByWorkspace || {}),
+                    [wsKey]: remappedPeopleFolder,
+                  },
+                }
+              : {}),
+            ...(remappedExcludedFolders
+              ? {
+                  tasksExcludedFoldersByWorkspace: {
+                    ...(prev.tasksExcludedFoldersByWorkspace || {}),
+                    [wsKey]: remappedExcludedFolders,
+                  },
+                }
+              : {}),
           };
           saveSettings(nextSettings);
           return nextSettings;
@@ -1828,6 +1907,9 @@ export function App() {
       } else if (e.altKey && !e.shiftKey && key === 'p') {
         e.preventDefault();
         setActiveSidebar((prev) => (prev === 'people' ? null : 'people'));
+      } else if (e.altKey && !e.shiftKey && key === 't') {
+        e.preventDefault();
+        setActiveSidebar((prev) => (prev === 'tasks' ? null : 'tasks'));
       } else if (!e.altKey && e.shiftKey && key === 'r') {
         e.preventDefault();
         handleReloadActiveTab();
@@ -2099,6 +2181,41 @@ export function App() {
               />
             )}
           </button>
+
+          {(() => {
+            const taskSummary = computeTaskSummary(
+              tasksIndex?.tasks ?? [],
+              getLocalTodayDateString()
+            );
+            const hasOverdue = taskSummary.overdue > 0;
+            const hasOpen = taskSummary.open > 0;
+            return (
+              <button
+                onClick={() => setActiveSidebar(activeSidebar === 'tasks' ? null : 'tasks')}
+                title={
+                  hasOverdue
+                    ? `Tasks (Ctrl+Alt+T) — ${taskSummary.open} open, ${taskSummary.overdue} overdue`
+                    : hasOpen
+                    ? `Tasks (Ctrl+Alt+T) — ${taskSummary.open} open`
+                    : 'Tasks (Ctrl+Alt+T)'
+                }
+                className={`p-2 rounded-lg transition-colors relative ${
+                  activeSidebar === 'tasks'
+                    ? 'bg-workspace-surface text-amber-400'
+                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-workspace-surface'
+                }`}
+              >
+                <CheckSquare className="w-5 h-5" />
+                {hasOpen && (
+                  <span
+                    className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${
+                      hasOverdue ? 'bg-rose-500' : 'bg-amber-500'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })()}
         </nav>
 
         {/* Dynamic Resizable Left Sidebar Panel */}
@@ -2202,6 +2319,27 @@ export function App() {
                   onOpenFile={handleOpenFile}
                   onInsertPersonMention={handleInsertPersonMention}
                   onToggleTask={handleTogglePersonTask}
+                  onClose={() => setActiveSidebar(null)}
+                />
+              )}
+
+              {activeSidebar === 'tasks' && (
+                <TasksSidebar
+                  hasWorkspace={hasWorkspace}
+                  onSetupWorkspace={() => void openWelcomeSetup()}
+                  tasksIndex={tasksIndex}
+                  excludedFolders={tasksExcludedFolders}
+                  loading={isTasksLoading}
+                  activeNotePath={
+                    activeTab && !activeTab.id.startsWith('untitled-') && !isDiagramFile(activeTab.path)
+                      ? activeTab.path
+                      : null
+                  }
+                  onRefresh={() => void refreshTasksIndex()}
+                  onOpenTasksSettings={() => openSettingsAt('tasks')}
+                  onOpenFile={handleOpenFile}
+                  onToggleTask={handleTogglePersonTask}
+                  onOpenPersonInSidebar={handleInspectPerson}
                   onClose={() => setActiveSidebar(null)}
                 />
               )}

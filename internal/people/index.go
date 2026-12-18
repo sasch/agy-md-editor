@@ -224,6 +224,76 @@ func makePairKey(p1, p2 string) pairKey {
 	return pairKey{a: p2, b: p1}
 }
 
+// ResolveLinkToWorkspacePath resolves a Markdown link destination relative to a note path
+// into a cleaned workspace-relative POSIX path.
+func ResolveLinkToWorkspacePath(noteRelPath, rawDest string) (string, bool) {
+	return resolveLinkToWorkspacePath(noteRelPath, rawDest)
+}
+
+// ExtractInlineLinkDestinations returns all non-image Markdown link destinations on a single line,
+// skipping escaped characters and inline code spans.
+func ExtractInlineLinkDestinations(line string) []string {
+	return extractInlineLinkDestinations(line)
+}
+
+// PersonRef holds the canonical workspace-relative path and display name for a discovered person profile.
+type PersonRef struct {
+	Path string
+	Name string
+}
+
+// DiscoverPeopleMap scans only the configured People folder and returns a lowercase-path keyed map
+// of person profile references for fast mention resolution without re-scanning the entire workspace.
+func DiscoverPeopleMap(ws *workspace.Workspace, peopleFolder string) map[string]PersonRef {
+	result := make(map[string]PersonRef)
+	if ws == nil {
+		return result
+	}
+	folder := NormalizePeopleFolder(peopleFolder)
+	peopleAbs, err := ws.ResolvePath(folder)
+	if err != nil {
+		return result
+	}
+	fi, statErr := os.Stat(peopleAbs)
+	if statErr != nil || !fi.IsDir() {
+		return result
+	}
+	_ = filepath.WalkDir(peopleAbs, func(absPath string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		name := d.Name()
+		if absPath != peopleAbs && strings.HasPrefix(name, ".") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		relOS, relErr := filepath.Rel(ws.Root, absPath)
+		if relErr != nil {
+			return nil
+		}
+		relPath := filepath.ToSlash(relOS)
+		if !isMarkdownFile(relPath) {
+			return nil
+		}
+		rawBytes, readErr := os.ReadFile(absPath)
+		if readErr != nil {
+			return nil
+		}
+		meta := parsePersonMetadata(string(rawBytes), relPath)
+		result[strings.ToLower(relPath)] = PersonRef{
+			Path: relPath,
+			Name: meta.Name,
+		}
+		return nil
+	})
+	return result
+}
+
 // BuildIndex scans the workspace's People folder and all Markdown notes to compute
 // the people directory, per-person backlinks/tasks, and the co-mention relationship graph.
 func BuildIndex(ws *workspace.Workspace, peopleFolder string) (*PeopleIndex, map[string]*PersonDetail, error) {

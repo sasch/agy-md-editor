@@ -21,6 +21,7 @@ import {
   AlertCircle,
   Users,
   Search,
+  CheckSquare,
 } from 'lucide-react';
 import {
   selectWorkspaceDialog,
@@ -50,8 +51,12 @@ import {
   DEFAULT_CALENDAR_FILENAME_PATTERN,
   DEFAULT_CALENDAR_NOTE_TEMPLATE,
 } from '../../utils/calendarTemplates';
+import {
+  normalizeExcludedFolders,
+  resolveWorkspaceExcludedFolders,
+} from '../../utils/tasksUtils';
 
-export type SettingsTab = 'general' | 'editor' | 'git' | 'calendar' | 'people';
+export type SettingsTab = 'general' | 'editor' | 'git' | 'calendar' | 'people' | 'tasks';
 
 export interface EditorSettings {
   autoSave: boolean;
@@ -74,6 +79,8 @@ export interface EditorSettings {
   peopleFolder: string;
   peopleFoldersByWorkspace: Record<string, string>;
   personClickBehavior: PersonClickBehavior;
+  tasksExcludedFolders: string[];
+  tasksExcludedFoldersByWorkspace: Record<string, string[]>;
 }
 
 const DEFAULT_SETTINGS: EditorSettings = {
@@ -97,6 +104,8 @@ const DEFAULT_SETTINGS: EditorSettings = {
   peopleFolder: DEFAULT_PEOPLE_FOLDER,
   peopleFoldersByWorkspace: {},
   personClickBehavior: 'sidebar',
+  tasksExcludedFolders: [],
+  tasksExcludedFoldersByWorkspace: {},
 };
 
 const CALENDAR_COLOR_SWATCHES = [
@@ -126,6 +135,15 @@ export function loadSettings(): EditorSettings {
         peopleFoldersByWorkspace:
           parsed && typeof parsed.peopleFoldersByWorkspace === 'object' && parsed.peopleFoldersByWorkspace !== null
             ? parsed.peopleFoldersByWorkspace
+            : {},
+        tasksExcludedFolders: Array.isArray(parsed?.tasksExcludedFolders)
+          ? normalizeExcludedFolders(parsed.tasksExcludedFolders)
+          : [],
+        tasksExcludedFoldersByWorkspace:
+          parsed &&
+          typeof parsed.tasksExcludedFoldersByWorkspace === 'object' &&
+          parsed.tasksExcludedFoldersByWorkspace !== null
+            ? parsed.tasksExcludedFoldersByWorkspace
             : {},
       };
     }
@@ -178,6 +196,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [peopleFolderFilter, setPeopleFolderFilter] = useState('');
   const [peopleBrowseError, setPeopleBrowseError] = useState<string | null>(null);
 
+  // Tasks excluded folders picker state
+  const [workspaceExcludeInput, setWorkspaceExcludeInput] = useState('');
+  const [defaultExcludeInput, setDefaultExcludeInput] = useState('');
+  const [isTasksPickerOpen, setIsTasksPickerOpen] = useState(false);
+  const [tasksFolderFilter, setTasksFolderFilter] = useState('');
+
   // Calendar source editor form state
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -199,6 +223,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setIsPeoplePickerOpen(false);
       setPeopleFolderFilter('');
       setPeopleBrowseError(null);
+      setWorkspaceExcludeInput('');
+      setDefaultExcludeInput('');
+      setIsTasksPickerOpen(false);
+      setTasksFolderFilter('');
     }
   }, [isOpen, initialTab]);
 
@@ -233,6 +261,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     () => inspectPeopleFolderInTree(workspaceTree, resolvedWorkspacePeople.folder),
     [workspaceTree, resolvedWorkspacePeople.folder]
   );
+
+  const resolvedWorkspaceExcluded = useMemo(
+    () =>
+      resolveWorkspaceExcludedFolders(
+        settings.tasksExcludedFolders,
+        settings.tasksExcludedFoldersByWorkspace,
+        workspacePath
+      ),
+    [settings.tasksExcludedFolders, settings.tasksExcludedFoldersByWorkspace, workspacePath]
+  );
+
+  const filteredTasksWorkspaceFolders = useMemo(() => {
+    const q = tasksFolderFilter.trim().toLowerCase();
+    if (!q) return workspaceFolders;
+    return workspaceFolders.filter((f) => f.path.toLowerCase().includes(q));
+  }, [workspaceFolders, tasksFolderFilter]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -276,6 +320,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const nextMap = { ...(settings.peopleFoldersByWorkspace || {}) };
     delete nextMap[workspaceKey];
     handleChange('peopleFoldersByWorkspace', nextMap);
+  };
+
+  const handleSetWorkspaceExcludedFolders = (nextList: string[]) => {
+    if (!workspaceKey) return;
+    const normalized = normalizeExcludedFolders(nextList);
+    const nextMap = { ...(settings.tasksExcludedFoldersByWorkspace || {}) };
+    nextMap[workspaceKey] = normalized;
+    handleChange('tasksExcludedFoldersByWorkspace', nextMap);
+  };
+
+  const handleAddWorkspaceExcludedFolder = (rawPath: string) => {
+    const cleaned = normalizeExcludedFolders([rawPath]);
+    if (cleaned.length === 0) return;
+    const base = resolvedWorkspaceExcluded.folders;
+    handleSetWorkspaceExcludedFolders([...base, ...cleaned]);
+    setWorkspaceExcludeInput('');
+  };
+
+  const handleRemoveWorkspaceExcludedFolder = (target: string) => {
+    const lower = target.toLowerCase();
+    const next = resolvedWorkspaceExcluded.folders.filter((f) => f.toLowerCase() !== lower);
+    handleSetWorkspaceExcludedFolders(next);
+  };
+
+  const handleResetWorkspaceExcludedFolders = () => {
+    if (!workspaceKey) return;
+    const nextMap = { ...(settings.tasksExcludedFoldersByWorkspace || {}) };
+    delete nextMap[workspaceKey];
+    handleChange('tasksExcludedFoldersByWorkspace', nextMap);
+  };
+
+  const handleAddDefaultExcludedFolder = (rawPath: string) => {
+    const cleaned = normalizeExcludedFolders([rawPath]);
+    if (cleaned.length === 0) return;
+    handleChange('tasksExcludedFolders', normalizeExcludedFolders([...(settings.tasksExcludedFolders || []), ...cleaned]));
+    setDefaultExcludeInput('');
+  };
+
+  const handleRemoveDefaultExcludedFolder = (target: string) => {
+    const lower = target.toLowerCase();
+    handleChange(
+      'tasksExcludedFolders',
+      (settings.tasksExcludedFolders || []).filter((f) => f.toLowerCase() !== lower)
+    );
   };
 
   const handleBrowseWorkspacePeopleFolder = async () => {
@@ -525,6 +613,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               <Users className="w-3.5 h-3.5" />
               <span>People</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('tasks')}
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                activeTab === 'tasks'
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50'
+              }`}
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span>Tasks</span>
             </button>
           </div>
 
@@ -1367,6 +1467,261 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Open Person Note directly (Ctrl+Click opens People Sidebar)
                     </option>
                   </select>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'tasks' && (
+              <div className="space-y-4">
+                {/* Per-Workspace Excluded Folders */}
+                {workspaceKey ? (
+                  <div className="space-y-2.5 pb-4 border-b border-zinc-800/60">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-zinc-100">
+                            Excluded Folders for &ldquo;{workspaceDisplayName}&rdquo;
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                              resolvedWorkspaceExcluded.isOverridden
+                                ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                            }`}
+                          >
+                            {resolvedWorkspaceExcluded.isOverridden ? 'Workspace override' : 'Using default'}
+                          </span>
+                        </div>
+                        <div className="text-zinc-400 text-[11px] mt-0.5">
+                          Tasks inside these folders (such as Templates or Archive) are skipped by the Tasks sidebar.
+                        </div>
+                      </div>
+                      {resolvedWorkspaceExcluded.isOverridden && (
+                        <button
+                          type="button"
+                          onClick={handleResetWorkspaceExcludedFolders}
+                          title="Revert to global default excluded folders"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors shrink-0"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Reset</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={workspaceExcludeInput}
+                        onChange={(e) => setWorkspaceExcludeInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddWorkspaceExcludedFolder(workspaceExcludeInput);
+                          }
+                        }}
+                        placeholder="e.g. Templates or Archive/2025"
+                        className="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleAddWorkspaceExcludedFolder(workspaceExcludeInput)}
+                        disabled={!workspaceExcludeInput.trim()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-medium transition-colors disabled:opacity-40 shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Exclude</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsTasksPickerOpen((v) => !v);
+                          setTasksFolderFilter('');
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors shrink-0 ${
+                          isTasksPickerOpen
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                            : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700'
+                        }`}
+                      >
+                        <Folder className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Folders</span>
+                        <ChevronDown
+                          className={`w-3 h-3 transition-transform ${
+                            isTasksPickerOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {isTasksPickerOpen && (
+                      <div className="rounded-lg border border-zinc-700 bg-zinc-950 overflow-hidden">
+                        <div className="p-2 border-b border-zinc-800 relative">
+                          <input
+                            type="text"
+                            value={tasksFolderFilter}
+                            onChange={(e) => setTasksFolderFilter(e.target.value)}
+                            placeholder="Filter workspace folders..."
+                            autoFocus
+                            className="w-full bg-zinc-900 border border-zinc-700 rounded pl-7 pr-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-amber-500"
+                          />
+                          <Search className="w-3 h-3 text-zinc-500 absolute left-4 top-3.5" />
+                        </div>
+                        <div className="max-h-40 overflow-y-auto p-1 space-y-0.5">
+                          {filteredTasksWorkspaceFolders.length === 0 ? (
+                            <div className="px-2.5 py-3 text-center text-[11px] text-zinc-500">
+                              {workspaceFolders.length === 0
+                                ? 'No subfolders exist in this workspace yet.'
+                                : 'No matching folders.'}
+                            </div>
+                          ) : (
+                            filteredTasksWorkspaceFolders.map((entry) => {
+                              const alreadyExcluded = resolvedWorkspaceExcluded.folders.some(
+                                (f) => f.toLowerCase() === entry.path.toLowerCase()
+                              );
+                              return (
+                                <button
+                                  key={entry.path}
+                                  type="button"
+                                  onClick={() => {
+                                    if (alreadyExcluded) {
+                                      handleRemoveWorkspaceExcludedFolder(entry.path);
+                                    } else {
+                                      handleAddWorkspaceExcludedFolder(entry.path);
+                                    }
+                                  }}
+                                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded text-left text-xs transition-colors ${
+                                    alreadyExcluded
+                                      ? 'bg-amber-500/20 text-amber-200 font-medium'
+                                      : 'text-zinc-300 hover:bg-zinc-800'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <Folder className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                                    <span className="font-mono text-[11px] truncate">
+                                      {entry.path}
+                                    </span>
+                                  </span>
+                                  <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                                    {alreadyExcluded ? 'Excluded ✓' : `${entry.mdCount} .md`}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {resolvedWorkspaceExcluded.folders.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {resolvedWorkspaceExcluded.folders.map((folder) => (
+                          <span
+                            key={folder}
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-mono"
+                          >
+                            <Folder className="w-3 h-3 text-amber-400" />
+                            <span>{folder}/</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveWorkspaceExcludedFolder(folder)}
+                              title={`Stop excluding ${folder}`}
+                              className="text-zinc-400 hover:text-rose-300 transition-colors"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-zinc-500">
+                        No folders excluded — all Markdown notes in this workspace are indexed.
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800 text-[11px] text-zinc-400">
+                    Open a workspace to configure workspace-specific excluded folders.
+                  </div>
+                )}
+
+                {/* Global Default Excluded Folders */}
+                <div className="space-y-2 pb-4 border-b border-zinc-800/60">
+                  <div>
+                    <div className="font-medium text-zinc-100">Default Excluded Folders</div>
+                    <div className="text-zinc-400 text-[11px]">
+                      Fallback excluded folder paths applied to any workspace without a custom override.
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={defaultExcludeInput}
+                      onChange={(e) => setDefaultExcludeInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddDefaultExcludedFolder(defaultExcludeInput);
+                        }
+                      }}
+                      placeholder="e.g. Templates"
+                      className="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleAddDefaultExcludedFolder(defaultExcludeInput)}
+                      disabled={!defaultExcludeInput.trim()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-xs font-medium transition-colors disabled:opacity-40 shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                  {(settings.tasksExcludedFolders || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {(settings.tasksExcludedFolders || []).map((folder) => (
+                        <span
+                          key={`default-${folder}`}
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-zinc-800/80 border border-zinc-700 text-zinc-300 text-[11px] font-mono"
+                        >
+                          <span>{folder}/</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDefaultExcludedFolder(folder)}
+                            className="text-zinc-400 hover:text-rose-300 transition-colors"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Inline Syntax Reference */}
+                <div className="rounded-lg bg-zinc-950/70 border border-zinc-800 p-3 space-y-1.5">
+                  <div className="font-medium text-zinc-200 text-[11px]">Supported Inline Task Syntax</div>
+                  <div className="grid grid-cols-1 gap-1 text-[11px] text-zinc-400">
+                    <div>
+                      <span className="text-zinc-300 font-medium">Due dates:</span>{' '}
+                      <code className="text-amber-300">📅 2026-12-20</code>,{' '}
+                      <code className="text-amber-300">due:2026-12-20</code>, or{' '}
+                      <code className="text-amber-300">@due(2026-12-20)</code>
+                    </div>
+                    <div>
+                      <span className="text-zinc-300 font-medium">Priorities:</span>{' '}
+                      <code className="text-rose-300">🔺 / p0 / !highest</code>,{' '}
+                      <code className="text-orange-300">⏫ / p1 / !high</code>,{' '}
+                      <code className="text-amber-300">🔼 / p2 / !med</code>,{' '}
+                      <code className="text-sky-300">🔽 / p3 / !low</code>
+                    </div>
+                    <div>
+                      <span className="text-zinc-300 font-medium">Tags &amp; People:</span>{' '}
+                      <code className="text-indigo-300">#tag</code>,{' '}
+                      <code className="text-indigo-300">#project/sub</code>, and{' '}
+                      <code className="text-indigo-300">@Person</code> links
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

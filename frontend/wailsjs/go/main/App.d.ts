@@ -7,6 +7,7 @@ import {main} from '../models';
 import {calendar} from '../models';
 import {config} from '../models';
 import {git} from '../models';
+import {tasks} from '../models';
 import {workspace} from '../models';
 import {search} from '../models';
 
@@ -45,6 +46,8 @@ export function GetPersonDetail(arg1:string,arg2:string):Promise<people.PersonDe
 export function GetRecentWorkspaces():Promise<Array<string>>;
 
 export function GetStartupState():Promise<main.StartupState>;
+
+export function GetTasksIndex(arg1:string,arg2:Array<string>):Promise<tasks.TasksIndex>;
 
 export function GetTree():Promise<workspace.FileNode>;
 
@@ -101,6 +104,8 @@ export function SyncCalendars(arg1:string,arg2:string):Promise<calendar.SyncResu
 export function TestCalendarSource(arg1:config.CalendarSource):Promise<number>;
 
 export function TogglePersonTask(arg1:string,arg2:number):Promise<boolean>;
+
+export function ToggleTask(arg1:string,arg2:number):Promise<boolean>;
 
 export function UpdatePersonMetadata(arg1:string,arg2:people.PersonInput):Promise<people.Person>;
 

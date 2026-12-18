@@ -23,6 +23,7 @@ import (
 	"github.com/sasch/agy-md-editor/internal/git"
 	"github.com/sasch/agy-md-editor/internal/people"
 	"github.com/sasch/agy-md-editor/internal/search"
+	"github.com/sasch/agy-md-editor/internal/tasks"
 	"github.com/sasch/agy-md-editor/internal/updater"
 	"github.com/sasch/agy-md-editor/internal/watcher"
 	"github.com/sasch/agy-md-editor/internal/workspace"
@@ -1307,6 +1308,25 @@ func (a *App) UpdatePersonMetadata(personPath string, input people.PersonInput) 
 
 // TogglePersonTask flips a Markdown task checkbox on the specified 1-based line of a note.
 func (a *App) TogglePersonTask(notePath string, lineNumber int) (bool, error) {
+	a.mu.RLock()
+	ws := a.ws
+	a.mu.RUnlock()
+
+	return people.ToggleTaskLine(ws, notePath, lineNumber)
+}
+
+// GetTasksIndex scans workspace Markdown notes (excluding configured folders) and returns
+// all Markdown tasks with parsed metadata, sub-task hierarchy, and summary counts.
+func (a *App) GetTasksIndex(peopleFolder string, excludedFolders []string) (*tasks.TasksIndex, error) {
+	a.mu.RLock()
+	ws := a.ws
+	a.mu.RUnlock()
+
+	return tasks.BuildIndex(ws, peopleFolder, excludedFolders)
+}
+
+// ToggleTask flips a Markdown task checkbox on the specified 1-based line of any workspace note.
+func (a *App) ToggleTask(notePath string, lineNumber int) (bool, error) {
 	a.mu.RLock()
 	ws := a.ws
 	a.mu.RUnlock()

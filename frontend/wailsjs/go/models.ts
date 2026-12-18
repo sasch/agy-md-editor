@@ -638,6 +638,134 @@ export namespace search {
 
 }
 
+export namespace tasks {
+	
+	export class TaskPersonRef {
+	    path: string;
+	    name: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskPersonRef(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.name = source["name"];
+	    }
+	}
+	export class TaskItem {
+	    id: string;
+	    notePath: string;
+	    noteTitle: string;
+	    folder: string;
+	    lineNumber: number;
+	    rawLine: string;
+	    text: string;
+	    section: string;
+	    done: boolean;
+	    dueDate: string;
+	    priority: string;
+	    tags: string[];
+	    people: TaskPersonRef[];
+	    indentLevel: number;
+	    parentLine: number;
+	    parentText: string;
+	    noteModTime: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.notePath = source["notePath"];
+	        this.noteTitle = source["noteTitle"];
+	        this.folder = source["folder"];
+	        this.lineNumber = source["lineNumber"];
+	        this.rawLine = source["rawLine"];
+	        this.text = source["text"];
+	        this.section = source["section"];
+	        this.done = source["done"];
+	        this.dueDate = source["dueDate"];
+	        this.priority = source["priority"];
+	        this.tags = source["tags"];
+	        this.people = this.convertValues(source["people"], TaskPersonRef);
+	        this.indentLevel = source["indentLevel"];
+	        this.parentLine = source["parentLine"];
+	        this.parentText = source["parentText"];
+	        this.noteModTime = source["noteModTime"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class TasksIndex {
+	    tasks: TaskItem[];
+	    totalCount: number;
+	    openCount: number;
+	    doneCount: number;
+	    overdueCount: number;
+	    dueTodayCount: number;
+	    folders: string[];
+	    tags: string[];
+	    excludedFolders: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new TasksIndex(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tasks = this.convertValues(source["tasks"], TaskItem);
+	        this.totalCount = source["totalCount"];
+	        this.openCount = source["openCount"];
+	        this.doneCount = source["doneCount"];
+	        this.overdueCount = source["overdueCount"];
+	        this.dueTodayCount = source["dueTodayCount"];
+	        this.folders = source["folders"];
+	        this.tags = source["tags"];
+	        this.excludedFolders = source["excludedFolders"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace updater {
 	
 	export class UpdateInfo {
