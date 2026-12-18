@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.14.0)
+# AGY Markdown Editor (v0.14.1)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -59,7 +59,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🪟 Window State & Dynamic Window Title**:
   - Defaults to `950 × 1280` on first launch (clamped automatically on smaller displays) and remembers your last window size, screen position, and maximized state across restarts.
   - Guided first-start Workspace Setup popup (open existing folder, create new folder with starter `Welcome.md`, or clone a Git repo) so fresh launches never open the executable folder.
-  - Live window title displaying: `AGY Markdown Editor v0.14.0 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.14.1 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **📅 iCal Calendar & Meeting Notes (`Ctrl+Alt+K`)**:
@@ -68,7 +68,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - Parses recurring events (`RRULE`, `EXDATE`, `RECURRENCE-ID`), Windows/IANA timezones, and strips HTML and Teams/Zoom/Meet boilerplate footers while extracting join links.
   - One-click **New Note / Open Note** using a customizable target folder, filename pattern, and YAML frontmatter Markdown template in **Settings → Calendar**, plus **Insert into Active Note**, **Copy as Markdown**, and **Join Meeting**.
 - **👥 People Database, `@` Mentions & Relationship Graph (`Ctrl+Alt+P`)**:
-  - Stores people as plain Git-friendly Markdown files with YAML frontmatter (`name`, `role`, `org`, `email`, `aliases`, `tags`) in a configurable workspace folder (default `People/`, **Settings → People**), with automatic link rewriting when person files are renamed or moved.
+  - Stores people as plain Git-friendly Markdown files with YAML frontmatter (`name`, `role`, `org`, `email`, `aliases`, `tags`) in a per-workspace configurable folder (default `People/`, with an in-app folder picker, native Browse dialog, and live count preview under **Settings → People**), automatically updating links and the folder setting when renamed or moved.
   - Dedicated left **People Sidebar** to browse, filter, and sort people (including an **Open Tasks** filter), inspect per-person backlinks grouped by note & section with click-to-jump, and toggle `- [ ]` action items mentioning them directly from the sidebar.
   - Interactive **People Relationship Graph** mapping co-mentions across notes and profile-to-profile links with drag/pan/zoom, Org/Tag/Person coloring, shared-notes filtering, and clickable edges revealing the exact notes connecting any two people.
 - **🌿 Built-in Git Source Control & Graph**:
