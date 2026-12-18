@@ -23,6 +23,7 @@ import {
   HelpCircle,
   Clock,
   XCircle,
+  ExternalLink,
 } from 'lucide-react';
 import {
   CalendarEvent,
@@ -955,16 +956,31 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                                 <span>Copy</span>
                               </button>
 
-                              {ev.meetingLink && (
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenMeetingLink(ev.meetingLink)}
-                                  title={ev.meetingLink}
-                                  className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-[11px] font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition-colors"
-                                >
-                                  <Video className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Join Meeting</span>
-                                </button>
+                              {(ev.meetingLink || ev.eventLink) && (
+                                <div className="w-full flex items-center gap-1.5">
+                                  {ev.meetingLink && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenMeetingLink(ev.meetingLink)}
+                                      title={ev.meetingLink}
+                                      className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-[11px] font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition-colors"
+                                    >
+                                      <Video className="w-3.5 h-3.5 shrink-0" />
+                                      <span>Join Meeting</span>
+                                    </button>
+                                  )}
+                                  {ev.eventLink && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenMeetingLink(ev.eventLink!)}
+                                      title={`Open event in calendar (${ev.eventLink})`}
+                                      className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-[11px] font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/80 transition-colors"
+                                    >
+                                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                      <span>Open Event</span>
+                                    </button>
+                                  )}
+                                </div>
                               )}
                             </div>
                           </div>

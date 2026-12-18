@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -583,6 +584,64 @@ func resolveResponseStatus(ev *rawEvent, ownerEmails map[string]bool) string {
 	return ""
 }
 
+func extractGoogleCalendarID(src Source) string {
+	if strings.ToLower(strings.TrimSpace(src.Kind)) == "file" || strings.TrimSpace(src.Location) == "" {
+		return ""
+	}
+	u, err := url.Parse(strings.TrimSpace(src.Location))
+	if err != nil || !strings.Contains(strings.ToLower(u.Host), "calendar.google.com") {
+		return ""
+	}
+	rawPath := u.RawPath
+	if rawPath == "" {
+		rawPath = u.Path
+	}
+	parts := strings.Split(strings.Trim(rawPath, "/"), "/")
+	for i := 0; i+1 < len(parts); i++ {
+		if strings.EqualFold(parts[i], "ical") {
+			if decoded, err := url.PathUnescape(parts[i+1]); err == nil && strings.TrimSpace(decoded) != "" {
+				return strings.TrimSpace(decoded)
+			}
+			break
+		}
+	}
+	return ""
+}
+
+// resolveEventLink returns a direct web URL to open the calendar event in a browser:
+// 1. Explicit http/https URL property from the VEVENT (RFC 5545 standard).
+// 2. For Google Calendar feeds with native @google.com UIDs, constructs the direct event?eid=... link.
+// 3. For Google Calendar feeds with external UIDs (e.g. Exchange invites), falls back to Google Calendar day view.
+func resolveEventLink(ev *rawEvent, uid string, occStart time.Time, isRecurring bool, src Source, displayLoc *time.Location) string {
+	if rawURL := strings.TrimSpace(ev.URL); rawURL != "" {
+		if u, err := url.Parse(rawURL); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+			return u.String()
+		}
+	}
+
+	calID := extractGoogleCalendarID(src)
+	if calID == "" {
+		return ""
+	}
+
+	if strings.HasSuffix(strings.ToLower(uid), "@google.com") {
+		baseID := uid[:len(uid)-len("@google.com")]
+		eventID := baseID
+		if isRecurring && ev.RecurrenceID == nil && !strings.Contains(baseID, "_20") {
+			if ev.AllDay {
+				eventID = baseID + "_" + occStart.In(displayLoc).Format("20060102")
+			} else {
+				eventID = baseID + "_" + occStart.UTC().Format("20060102T150405Z")
+			}
+		}
+		eid := base64.RawStdEncoding.EncodeToString([]byte(eventID + " " + calID))
+		return "https://calendar.google.com/calendar/event?eid=" + url.QueryEscape(eid)
+	}
+
+	localStart := occStart.In(displayLoc)
+	return fmt.Sprintf("https://calendar.google.com/calendar/r/day/%d/%d/%d", localStart.Year(), int(localStart.Month()), localStart.Day())
+}
+
 func buildCalendarEvent(
 	ev *rawEvent,
 	uid string,
@@ -620,6 +679,8 @@ func buildCalendarEvent(
 		ev.Description,
 		ev.AltDescription,
 	)
+
+	eventLink := resolveEventLink(ev, uid, occStart, isRecurring, src, displayLoc)
 
 	rawDesc := ev.Description
 	if strings.TrimSpace(rawDesc) == "" && strings.TrimSpace(ev.AltDescription) != "" {
@@ -662,6 +723,7 @@ func buildCalendarEvent(
 		Attendees:      attendees,
 		Description:    cleanDesc,
 		MeetingLink:    meetingLink,
+		EventLink:      eventLink,
 		Status:         ev.Status,
 		ResponseStatus: resolveResponseStatus(ev, ownerEmails),
 		IsRecurring:    isRecurring,

@@ -469,3 +469,58 @@ func TestParseICSOwnerRSVPAutoDetectAndOverride(t *testing.T) {
 		t.Fatalf("expected override email to detect declined, got %q", events2[3].ResponseStatus)
 	}
 }
+
+func TestParseICSEventLinks(t *testing.T) {
+	utc := time.UTC
+	ics := strings.Join([]string{
+		"BEGIN:VCALENDAR",
+		"VERSION:2.0",
+		"BEGIN:VEVENT",
+		"UID:abc123xyz@google.com",
+		"DTSTART:20261218T090000Z",
+		"DTEND:20261218T100000Z",
+		"SUMMARY:Native Google Meeting",
+		"END:VEVENT",
+		"BEGIN:VEVENT",
+		"UID:040000008200E00074C5B7101A82E008",
+		"DTSTART:20261218T110000Z",
+		"DTEND:20261218T120000Z",
+		"SUMMARY:External Exchange Invite",
+		"END:VEVENT",
+		"BEGIN:VEVENT",
+		"UID:explicit-url-1",
+		"DTSTART:20261218T130000Z",
+		"DTEND:20261218T140000Z",
+		"SUMMARY:Event With Explicit URL",
+		"URL:https://events.example.com/item/42",
+		"END:VEVENT",
+		"END:VCALENDAR",
+	}, "\n")
+
+	gSrc := Source{
+		ID:       "google",
+		Name:     "Work",
+		Kind:     "url",
+		Location: "https://calendar.google.com/calendar/ical/alice%40example.com/private-secret/basic.ics",
+		Enabled:  true,
+	}
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, utc)
+	end := time.Date(2026, 12, 31, 23, 59, 59, 0, utc)
+
+	events, err := ParseICS(ics, gSrc, start, end, utc)
+	if err != nil {
+		t.Fatalf("ParseICS: %v", err)
+	}
+	if len(events) != 3 {
+		t.Fatalf("expected 3 events, got %d", len(events))
+	}
+	if !strings.HasPrefix(events[0].EventLink, "https://calendar.google.com/calendar/event?eid=") {
+		t.Fatalf("expected Google eid event link, got %q", events[0].EventLink)
+	}
+	if events[1].EventLink != "https://calendar.google.com/calendar/r/day/2026/12/18" {
+		t.Fatalf("expected Google day fallback link for external UID, got %q", events[1].EventLink)
+	}
+	if events[2].EventLink != "https://events.example.com/item/42" {
+		t.Fatalf("expected explicit URL preserved, got %q", events[2].EventLink)
+	}
+}
