@@ -249,6 +249,14 @@ export function App() {
     });
   }, []);
 
+  const toggleCalendarDatedNotes = useCallback(() => {
+    setEditorSettings((prev) => {
+      const next = { ...prev, calendarShowDatedNotes: !prev.calendarShowDatedNotes };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
   const [restoredWorkspace, setRestoredWorkspace] = useState<string | null>(null);
   const [recentFiles, setRecentFiles] = useState<RecentFileEntry[]>([]);
   const [closedTabs, setClosedTabs] = useState<string[]>([]);
@@ -1839,19 +1847,19 @@ export function App() {
     [loadWorkspace, handleOpenFile]
   );
 
-  // Dynamic Window Title with Version v0.15.1
+  // Dynamic Window Title with Version v0.16.0
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = workspaceInfo?.workspace
       ? workspaceInfo.workspace.split(/[/\\]/).pop() || workspaceInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.15.1';
+    let title = 'AGY Markdown Editor v0.16.0';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.15.1 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.16.0 — ${activeName} (${wsName})`;
     } else if (activeName) {
-      title = `AGY Markdown Editor v0.15.1 — ${activeName}`;
+      title = `AGY Markdown Editor v0.16.0 — ${activeName}`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.15.1 — ${wsName}`;
+      title = `AGY Markdown Editor v0.16.0 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, workspaceInfo?.workspace]);
@@ -1967,7 +1975,7 @@ export function App() {
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shrink-0" />
             <span className="hidden md:inline">AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.15.1
+              v0.16.0
             </span>
           </div>
 
@@ -2277,12 +2285,17 @@ export function App() {
                   weekStartsOn={editorSettings.calendarWeekStartsOn}
                   timeFormat={editorSettings.calendarTimeFormat}
                   showDeclinedEvents={editorSettings.calendarShowDeclined}
+                  showDatedNotes={editorSettings.calendarShowDatedNotes}
+                  noteDateFormat={editorSettings.calendarNoteDateFormat}
                   noteFolder={editorSettings.calendarNoteFolder}
                   filenamePattern={editorSettings.calendarFilenamePattern}
                   workspaceTree={tree}
+                  activeFilePath={activeTab?.path}
                   hasActiveMarkdownTab={Boolean(activeTab && !isDiagramFile(activeTab.path))}
                   onRefresh={() => void runCalendarSync(true)}
                   onToggleSource={(id) => void handleToggleCalendarSource(id)}
+                  onToggleDatedNotes={toggleCalendarDatedNotes}
+                  onOpenFile={handleOpenFile}
                   onOpenCalendarSettings={() => openSettingsAt('calendar')}
                   onCreateOrOpenNote={(ev) => void handleCreateOrOpenCalendarNote(ev)}
                   onInsertEventIntoNote={handleInsertCalendarEvent}
