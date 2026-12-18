@@ -1,0 +1,118 @@
+name: Preview Pre-release
+
+on:
+  push:
+    branches:
+      - 'feat/**'
+      - 'fix/**'
+  workflow_dispatch:
+
+concurrency:
+  group: preview-release
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-preview:
+    name: Build & Publish Preview Pre-release
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Collect Build Metadata
+        id: meta
+        shell: bash
+        run: |
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          BUILD_TIME="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          COMMIT_MSG="$(git log -1 --pretty='%s')"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Rolling Preview Build"
+            echo ""
+            echo "Automated test build for trying out in-progress features before a stable release."
+            echo "This is marked as a **Pre-release** so stable installs are never prompted to update to it."
+            echo ""
+            echo "- **Branch:** \`${GITHUB_REF_NAME}\`"
+            echo "- **Commit:** \`${SHORT_SHA}\` — ${COMMIT_MSG}"
+            echo "- **Built:** ${BUILD_TIME}"
+            echo ""
+            if git rev-parse --verify origin/main >/dev/null 2>&1; then
+              echo "### Commits since \`main\`"
+              echo ""
+              git log --no-merges --pretty='- `%h` %s' origin/main..HEAD || true
+            fi
+          } > preview-notes.md
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev gcc-mingw-w64-x86-64
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@latest
+
+      - name: Install Frontend Dependencies
+        run: |
+          cd frontend
+          npm ci || npm install
+
+      - name: Run Frontend Tests
+        run: |
+          cd frontend
+          npm test
+
+      - name: Build Linux Binary
+        run: |
+          wails build -tags webkit2_41
+
+      - name: Run Go Tests
+        run: |
+          go test -race ./...
+
+      - name: Build Windows Binary
+        run: |
+          wails build -platform windows/amd64
+
+      - name: Generate SHA-256 Checksums
+        run: |
+          cd build/bin
+          sha256sum agy-md-editor agy-md-editor.exe > checksums.txt
+
+      - name: Move Rolling Preview Tag
+        run: |
+          git tag -f preview "$GITHUB_SHA"
+          git push -f origin refs/tags/preview
+
+      - name: Publish Rolling Preview Pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: preview
+          name: "Preview Build (${{ github.ref_name }} @ ${{ steps.meta.outputs.short_sha }})"
+          body_path: preview-notes.md
+          prerelease: true
+          make_latest: false
+          files: |
+            build/bin/agy-md-editor
+            build/bin/agy-md-editor.exe
+            build/bin/checksums.txt
