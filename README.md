@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.13.4)
+# AGY Markdown Editor (v0.14.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -39,7 +39,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - **CodeMirror 6 Source Mode**: Clean syntax-highlighted raw markdown editor with native fold gutter, `@` linking, and `Ctrl+V` image paste.
   - **In-File Find & Replace + Search Overview Ruler**: Floating VS Code-style bar (`Ctrl+F` / `Ctrl+H`) in both WYSIWYG and Raw modes with live match highlighting, case-sensitive toggle, and a right-edge vertical overview ruler showing clickable proportional tick marks for every match in the note.
   - **Right-Side Outline Sidebar (`Ctrl+Alt+O`)**: Collapsible, mouse-resizable Obsidian-style heading outline working live in both WYSIWYG and Raw modes with quick keyword filtering, active-heading scroll tracking, and click-to-jump (auto-unfolding collapsed chapters). Left sidebars (Explorer, Search, Git) are also mouse-resizable with persisted widths and double-click to reset.
-  - **Note Linking & Autocomplete**: Type `@` or press <kbd>Ctrl+K</kbd> to search workspace notes and instantly insert relative markdown links. Hover any external URL or internal note link to preview the full URL/path in a dark floating tooltip; external URLs open in your OS default browser.
+  - **Note & People Linking (`@` / `Ctrl+K`)**: Type `@` in WYSIWYG or Raw mode to open a cursor-anchored autocomplete popover listing **People** first (including one-step **Create person**) and **Workspace Notes** below, inserting standard relative Markdown links (`[@Name](People/Name.md)` styled as indigo pills with profile hover cards). Press <kbd>Ctrl+K</kbd> anytime for the full Note/Web Link modal; external URLs open in your OS default browser.
   - **Frontmatter Visual Card**: Clean YAML frontmatter card rendered only when frontmatter is present (collapsed by default when opening notes), with "+ Properties" button to add on demand.
 - **📐 Mermaid & Excalidraw Diagrams (Standalone & Inline)**:
   - Open, view, and edit standalone **Mermaid** (`.mmd`, `.mermaid`) diagrams with Preview / Split / Code modes, scroll-wheel zoom, drag-to-pan, Dark/Light canvas toggle, and Copy SVG / Export SVG & PNG.
@@ -59,7 +59,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🪟 Window State & Dynamic Window Title**:
   - Defaults to `950 × 1280` on first launch (clamped automatically on smaller displays) and remembers your last window size, screen position, and maximized state across restarts.
   - Guided first-start Workspace Setup popup (open existing folder, create new folder with starter `Welcome.md`, or clone a Git repo) so fresh launches never open the executable folder.
-  - Live window title displaying: `AGY Markdown Editor v0.13.4 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.14.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **📅 iCal Calendar & Meeting Notes (`Ctrl+Alt+K`)**:
@@ -67,6 +67,10 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - Subscribe to multiple remote `.ics` / `webcal://` feeds (Google, Outlook, Nextcloud, Apple iCloud) and local `.ics` files stored globally in local app config (never inside workspace Git repos), with disk caching for instant startup and offline viewing plus configurable background auto-sync.
   - Parses recurring events (`RRULE`, `EXDATE`, `RECURRENCE-ID`), Windows/IANA timezones, and strips HTML and Teams/Zoom/Meet boilerplate footers while extracting join links.
   - One-click **New Note / Open Note** using a customizable target folder, filename pattern, and YAML frontmatter Markdown template in **Settings → Calendar**, plus **Insert into Active Note**, **Copy as Markdown**, and **Join Meeting**.
+- **👥 People Database, `@` Mentions & Relationship Graph (`Ctrl+Alt+P`)**:
+  - Stores people as plain Git-friendly Markdown files with YAML frontmatter (`name`, `role`, `org`, `email`, `aliases`, `tags`) in a configurable workspace folder (default `People/`, **Settings → People**), with automatic link rewriting when person files are renamed or moved.
+  - Dedicated left **People Sidebar** to browse, filter, and sort people (including an **Open Tasks** filter), inspect per-person backlinks grouped by note & section with click-to-jump, and toggle `- [ ]` action items mentioning them directly from the sidebar.
+  - Interactive **People Relationship Graph** mapping co-mentions across notes and profile-to-profile links with drag/pan/zoom, Org/Tag/Person coloring, shared-notes filtering, and clickable edges revealing the exact notes connecting any two people.
 - **🌿 Built-in Git Source Control & Graph**:
   - Clone and pull public GitHub repositories directly in the open workspace folder (or a `<repo-name>/` subfolder when non-empty) — works out-of-the-box via a built-in pure-Go fallback even without `git` installed or in `PATH`.
   - View, copy, open on GitHub, or edit the active `origin` remote URL directly in the sidebar.
@@ -90,7 +94,8 @@ Press <kbd>F1</kbd> (or open **Help → Keyboard Shortcuts**) inside the app for
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> | Quick Open (Fuzzy Finder) |
 | <kbd>Ctrl</kbd> + <kbd>F</kbd> / <kbd>Ctrl</kbd> + <kbd>H</kbd> | Find / Find & Replace in Active File |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> | Full-Text Workspace Search |
-| <kbd>Ctrl</kbd> + <kbd>K</kbd> or `@` | Insert / Search Note Link |
+| `@` | Inline People Mention & Workspace Note Autocomplete |
+| <kbd>Ctrl</kbd> + <kbd>K</kbd> | Insert Note or Web Link Modal |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>7</kbd> / <kbd>8</kbd> / <kbd>9</kbd> | Switch between Numbered, Bullet, and Checklist (WYSIWYG & Raw) |
 | <kbd>Ctrl</kbd> + <kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> / <kbd>E</kbd> | Bold / Italic / Underline / Inline Code (WYSIWYG) |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd> / <kbd>B</kbd> / <kbd>E</kbd> | Strikethrough / Blockquote / Code Block (WYSIWYG) |
@@ -100,6 +105,7 @@ Press <kbd>F1</kbd> (or open **Help → Keyboard Shortcuts**) inside the app for
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> | Copy Relative Path to Clipboard |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>O</kbd> | Toggle Outline Sidebar |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>K</kbd> | Toggle iCal Calendar Sidebar |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> | Toggle People & Mentions Sidebar |
 | <kbd>Ctrl</kbd> + <kbd>,</kbd> | Open Settings |
 | <kbd>F1</kbd> | Open Searchable Keyboard Shortcuts Reference |
 | <kbd>F2</kbd> | Inline Rename Focused File or Folder (Explorer) |

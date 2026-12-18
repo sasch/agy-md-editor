@@ -47,16 +47,16 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({ isOpen
 
         {/* Changelog Timeline */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6 text-xs text-zinc-300">
-          {/* v0.14.0 (Upcoming / Feature Branch) */}
-          <div className="relative pl-6 border-l-2 border-indigo-500/60 space-y-2">
-            <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-indigo-600 flex items-center justify-center ring-4 ring-zinc-900">
+          {/* v0.14.0 */}
+          <div className="relative pl-6 border-l-2 border-purple-500/50 space-y-2">
+            <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-purple-600 flex items-center justify-center ring-4 ring-zinc-900">
               <Sparkles className="w-2.5 h-2.5 text-white" />
             </div>
 
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-bold text-white">v0.14.0</h3>
-              <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[10px] font-mono font-medium">
-                New Feature
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-mono font-medium">
+                Current Release
               </span>
             </div>
             <p className="text-zinc-400 text-[11px]">December 2026</p>
