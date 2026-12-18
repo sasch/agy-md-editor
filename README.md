@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.14.1)
+# AGY Markdown Editor (v0.15.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -59,7 +59,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🪟 Window State & Dynamic Window Title**:
   - Defaults to `950 × 1280` on first launch (clamped automatically on smaller displays) and remembers your last window size, screen position, and maximized state across restarts.
   - Guided first-start Workspace Setup popup (open existing folder, create new folder with starter `Welcome.md`, or clone a Git repo) so fresh launches never open the executable folder.
-  - Live window title displaying: `AGY Markdown Editor v0.14.1 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.15.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **📅 iCal Calendar & Meeting Notes (`Ctrl+Alt+K`)**:
@@ -71,6 +71,10 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - Stores people as plain Git-friendly Markdown files with YAML frontmatter (`name`, `role`, `org`, `email`, `aliases`, `tags`) in a per-workspace configurable folder (default `People/`, with an in-app folder picker, native Browse dialog, and live count preview under **Settings → People**), automatically updating links and the folder setting when renamed or moved.
   - Dedicated left **People Sidebar** to browse, filter, and sort people (including an **Open Tasks** filter), inspect per-person backlinks grouped by note & section with click-to-jump, and toggle `- [ ]` action items mentioning them directly from the sidebar.
   - Interactive **People Relationship Graph** mapping co-mentions across notes and profile-to-profile links with drag/pan/zoom, Org/Tag/Person coloring, shared-notes filtering, and clickable edges revealing the exact notes connecting any two people.
+- **✅ Tasks Summary Sidebar (`Ctrl+Alt+T`)**:
+  - Aggregates all standard Markdown checkboxes (`- [ ]` / `- [x]`) and nested sub-tasks across your workspace with clickable **Open / Overdue / Today / Done** summary counters, live search, in-place checkbox toggling, and click-to-jump to source lines.
+  - Parses both Obsidian Tasks emoji and plain-text metadata (`📅 YYYY-MM-DD`, `due:YYYY-MM-DD`, `@due(...)`, `🔺/⏫/🔼/🔽`, `p0–p3`, `!high/!med/!low`, `#tags`, and `@people` links).
+  - Switchable grouping (**Note**, **Due Date**, **Priority**, **Person**, **Folder**, **Flat List**), sorting (**Modified**, **Due Date**, **Priority**, **Note A–Z**, **Text A–Z** with Asc/Desc toggle), collapsible filters, and per-workspace **Excluded Folders** under **Settings → Tasks**.
 - **🌿 Built-in Git Source Control & Graph**:
   - Clone and pull public GitHub repositories directly in the open workspace folder (or a `<repo-name>/` subfolder when non-empty) — works out-of-the-box via a built-in pure-Go fallback even without `git` installed or in `PATH`.
   - View, copy, open on GitHub, or edit the active `origin` remote URL directly in the sidebar.
@@ -106,6 +110,7 @@ Press <kbd>F1</kbd> (or open **Help → Keyboard Shortcuts**) inside the app for
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>O</kbd> | Toggle Outline Sidebar |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>K</kbd> | Toggle iCal Calendar Sidebar |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> | Toggle People & Mentions Sidebar |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | Toggle Tasks Summary Sidebar |
 | <kbd>Ctrl</kbd> + <kbd>,</kbd> | Open Settings |
 | <kbd>F1</kbd> | Open Searchable Keyboard Shortcuts Reference |
 | <kbd>F2</kbd> | Inline Rename Focused File or Folder (Explorer) |

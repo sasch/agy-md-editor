@@ -47,17 +47,48 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({ isOpen
 
         {/* Changelog Timeline */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6 text-xs text-zinc-300">
-          {/* v0.14.1 */}
+          {/* v0.15.0 */}
           <div className="relative pl-6 border-l-2 border-purple-500/50 space-y-2">
             <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-purple-600 flex items-center justify-center ring-4 ring-zinc-900">
               <Sparkles className="w-2.5 h-2.5 text-white" />
             </div>
 
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white">v0.14.1</h3>
+              <h3 className="text-sm font-bold text-white">v0.15.0</h3>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-mono font-medium">
                 Current Release
               </span>
+            </div>
+            <p className="text-zinc-400 text-[11px]">December 2026</p>
+
+            <ul className="space-y-1.5 pt-1 text-zinc-300">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <span><strong>Workspace-Wide Tasks Summary Sidebar (<code>Ctrl+Alt+T</code>):</strong> Aggregates every Markdown checkbox (<code>- [ ]</code> / <code>- [x]</code>) across your workspace with a live clickable summary strip (<strong>Open</strong>, <strong>Overdue</strong>, <strong>Today</strong>, <strong>Done</strong>), an Activity Bar status dot (amber for open tasks, rose when overdue), click-to-jump to the exact source line, and in-place checkbox toggling synced with open editor tabs.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <span><strong>Inline Metadata &amp; Nested Sub-Tasks:</strong> Automatically parses due dates (<code>📅 YYYY-MM-DD</code>, <code>due:YYYY-MM-DD</code>, <code>@due(...)</code>), priorities (<code>🔺/⏫/🔼/🔽</code>, <code>p0</code>&ndash;<code>p3</code>, <code>!highest</code>/<code>!high</code>/<code>!med</code>/<code>!low</code>), <code>#tags</code>, and <code>@people</code> links while ignoring inline code and URLs. Sub-tasks render indented under their parent when grouped by Note and show a parent-task breadcrumb in flat or alternate groupings.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <span><strong>Grouping, Sorting, Filtering &amp; Search:</strong> Group by <strong>Note</strong>, <strong>Due Date</strong>, <strong>Priority</strong>, <strong>Person</strong>, <strong>Folder</strong>, or <strong>Flat List</strong>; sort by <strong>Modified</strong>, <strong>Due Date</strong>, <strong>Priority</strong>, <strong>Note A&ndash;Z</strong>, or <strong>Text A&ndash;Z</strong> (with Asc/Desc toggle and persisted preferences); and combine full-text search with Status, Current Note, Due, Priority, Person, Tag, and Folder filters plus interactive clickable <code>#tag</code>, priority, and <code>@person</code> pills.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <span><strong>Per-Workspace Excluded Folders (Settings &rarr; Tasks):</strong> Exclude folders such as <code>Templates</code> or <code>Archive</code> per workspace (with global defaults, an in-app folder picker, and automatic remapping when folders are renamed or moved).</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* v0.14.1 */}
+          <div className="relative pl-6 border-l-2 border-zinc-700 space-y-2">
+            <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-zinc-700 flex items-center justify-center ring-4 ring-zinc-900">
+              <CheckCircle2 className="w-2.5 h-2.5 text-zinc-300" />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-white">v0.14.1</h3>
             </div>
             <p className="text-zinc-400 text-[11px]">December 2026</p>
 
