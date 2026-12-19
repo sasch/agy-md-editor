@@ -136,3 +136,108 @@ func TestNormalizeExcludedFolders(t *testing.T) {
 		t.Fatalf("unexpected normalized excluded folders: %+v", got)
 	}
 }
+
+func TestUpdateTaskDueDate(t *testing.T) {
+	initial := "# Sprint\r\n" +
+		"- [ ] Plain task without date #ops\r\n" +
+		"  - [ ] Existing emoji task 📅 2026-12-10 ⏫\r\n" +
+		"- [ ] Existing plain task due:2026-12-11 #dev\r\n" +
+		"- [ ] Existing at-paren @due(2026-12-12) note\r\n" +
+		"- [ ] Existing dataview [due:: 2026-12-13] end\r\n" +
+		"- [ ] Keep code `due:2020-01-01` and edit due:2026-12-14\r\n" +
+		"- [ ] Only code `📅 2020-01-01` here\r\n" +
+		"Not a task line\r\n"
+
+	ws := setupTestWorkspace(t, map[string]string{
+		"Sprint.md": initial,
+	})
+
+	// 1. Add due date in default emoji format
+	if got, err := UpdateTaskDueDate(ws, "Sprint.md", 2, "2026-12-20", ""); err != nil || got != "2026-12-20" {
+		t.Fatalf("add default format failed: got=%q err=%v", got, err)
+	}
+
+	// 2. Edit existing emoji due date (preserves indentation, emoji, priority)
+	if _, err := UpdateTaskDueDate(ws, "Sprint.md", 3, "2026-12-21", DueFormatPlain); err != nil {
+		t.Fatalf("edit emoji failed: %v", err)
+	}
+
+	// 3. Edit existing plain due: (preserves due: format even when preferred is emoji)
+	if _, err := UpdateTaskDueDate(ws, "Sprint.md", 4, "2026-12-22", DueFormatEmoji); err != nil {
+		t.Fatalf("edit plain failed: %v", err)
+	}
+
+	// 4. Edit existing @due(...) (preserves @due(...) format)
+	if _, err := UpdateTaskDueDate(ws, "Sprint.md", 5, "2026-12-23", DueFormatEmoji); err != nil {
+		t.Fatalf("edit at_paren failed: %v", err)
+	}
+
+	// 5. Clear existing dataview due date
+	if got, err := UpdateTaskDueDate(ws, "Sprint.md", 6, "", DueFormatEmoji); err != nil || got != "" {
+		t.Fatalf("clear dataview failed: got=%q err=%v", got, err)
+	}
+
+	// 6. Protected inline code span is untouched while real due: is updated
+	if _, err := UpdateTaskDueDate(ws, "Sprint.md", 7, "2026-12-24", DueFormatEmoji); err != nil {
+		t.Fatalf("edit with protected span failed: %v", err)
+	}
+
+	// 7. Add due date in dataview format when only protected code span exists
+	if _, err := UpdateTaskDueDate(ws, "Sprint.md", 8, "2026-12-25", DueFormatDataview); err != nil {
+		t.Fatalf("add dataview failed: %v", err)
+	}
+
+	// 8. Reject non-task line and invalid date
+	if _, err := UpdateTaskDueDate(ws, "Sprint.md", 9, "2026-12-26", DueFormatEmoji); err == nil {
+		t.Fatalf("expected error on non-task line")
+	}
+	if _, err := UpdateTaskDueDate(ws, "Sprint.md", 2, "2026-99-99", DueFormatEmoji); err == nil {
+		t.Fatalf("expected error on invalid date")
+	}
+
+	updated, err := ws.ReadFile("Sprint.md")
+	if err != nil {
+		t.Fatalf("ReadFile failed: %v", err)
+	}
+
+	expected := "# Sprint\r\n" +
+		"- [ ] Plain task without date #ops 📅 2026-12-20\r\n" +
+		"  - [ ] Existing emoji task 📅 2026-12-21 ⏫\r\n" +
+		"- [ ] Existing plain task due:2026-12-22 #dev\r\n" +
+		"- [ ] Existing at-paren @due(2026-12-23) note\r\n" +
+		"- [ ] Existing dataview end\r\n" +
+		"- [ ] Keep code `due:2020-01-01` and edit due:2026-12-24\r\n" +
+		"- [ ] Only code `📅 2020-01-01` here [due:: 2026-12-25]\r\n" +
+		"Not a task line\r\n"
+
+	if updated != expected {
+		t.Fatalf("unexpected file content.\nGot:\n%q\nWant:\n%q", updated, expected)
+	}
+
+	// 9. Clear emoji due date cleanly
+	if _, err := UpdateTaskDueDate(ws, "Sprint.md", 2, "", ""); err != nil {
+		t.Fatalf("clear emoji failed: %v", err)
+	}
+	// 10. Clear plain due date while keeping inline code span intact
+	if _, err := UpdateTaskDueDate(ws, "Sprint.md", 7, "", ""); err != nil {
+		t.Fatalf("clear plain with protected span failed: %v", err)
+	}
+
+	afterClear, err := ws.ReadFile("Sprint.md")
+	if err != nil {
+		t.Fatalf("ReadFile after clear failed: %v", err)
+	}
+	expectedAfterClear := "# Sprint\r\n" +
+		"- [ ] Plain task without date #ops\r\n" +
+		"  - [ ] Existing emoji task 📅 2026-12-21 ⏫\r\n" +
+		"- [ ] Existing plain task due:2026-12-22 #dev\r\n" +
+		"- [ ] Existing at-paren @due(2026-12-23) note\r\n" +
+		"- [ ] Existing dataview end\r\n" +
+		"- [ ] Keep code `due:2020-01-01` and edit\r\n" +
+		"- [ ] Only code `📅 2020-01-01` here [due:: 2026-12-25]\r\n" +
+		"Not a task line\r\n"
+
+	if afterClear != expectedAfterClear {
+		t.Fatalf("unexpected content after clear.\nGot:\n%q\nWant:\n%q", afterClear, expectedAfterClear)
+	}
+}

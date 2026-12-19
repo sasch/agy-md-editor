@@ -43,3 +43,4 @@ export type TaskPriorityFilter = 'all' | 'highest' | 'high' | 'medium' | 'low' |
 export type TaskGroupBy = 'note' | 'due' | 'priority' | 'person' | 'folder' | 'none';
 export type TaskSortBy = 'modified' | 'due' | 'priority' | 'note' | 'text';
 export type TaskSortDir = 'asc' | 'desc';
+export type TaskDueDateFormat = 'emoji' | 'plain' | 'at_paren' | 'dataview';

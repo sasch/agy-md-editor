@@ -6,10 +6,13 @@ import {
   computeTaskSummary,
   filterTasks,
   formatDueDateLabel,
+  getOverdueOpenTasks,
   groupTasks,
   normalizeExcludedFolders,
+  normalizeTaskDueDateFormat,
   remapExcludedFoldersForMove,
   resolveWorkspaceExcludedFolders,
+  sortCalendarDayTasks,
   sortTasks,
 } from './tasksUtils';
 
@@ -145,5 +148,42 @@ describe('tasksUtils', () => {
     // Grouped by due date orders Overdue -> Later -> No Due Date
     const byDue = groupTasks(tasks, 'due', 'due', 'asc', today);
     expect(byDue.map((g) => g.label)).toEqual(['Overdue', 'Later', 'No Due Date']);
+  });
+
+  it('sorts calendar day tasks with open priority first and completed last, and extracts overdue open tasks', () => {
+    const today = '2026-12-19';
+    const dayTasks: TaskItem[] = [
+      makeTask({ id: 'done-high', done: true, priority: 'highest', dueDate: today }),
+      makeTask({ id: 'open-low', done: false, priority: 'low', dueDate: today }),
+      makeTask({ id: 'open-high', done: false, priority: 'high', dueDate: today }),
+      makeTask({ id: 'open-none', done: false, priority: '', dueDate: today }),
+    ];
+
+    expect(sortCalendarDayTasks(dayTasks).map((t) => t.id)).toEqual([
+      'open-high',
+      'open-low',
+      'open-none',
+      'done-high',
+    ]);
+
+    const mixed: TaskItem[] = [
+      makeTask({ id: 'overdue-done', done: true, dueDate: '2026-12-10' }),
+      makeTask({ id: 'overdue-newer', done: false, dueDate: '2026-12-18', priority: 'low' }),
+      makeTask({ id: 'overdue-older-low', done: false, dueDate: '2026-12-12', priority: 'low' }),
+      makeTask({ id: 'overdue-older-high', done: false, dueDate: '2026-12-12', priority: 'highest' }),
+      makeTask({ id: 'due-today', done: false, dueDate: today }),
+      makeTask({ id: 'no-date', done: false, dueDate: '' }),
+    ];
+
+    expect(getOverdueOpenTasks(mixed, today).map((t) => t.id)).toEqual([
+      'overdue-older-high',
+      'overdue-older-low',
+      'overdue-newer',
+    ]);
+
+    expect(normalizeTaskDueDateFormat('plain')).toBe('plain');
+    expect(normalizeTaskDueDateFormat('at_paren')).toBe('at_paren');
+    expect(normalizeTaskDueDateFormat('dataview')).toBe('dataview');
+    expect(normalizeTaskDueDateFormat('unknown')).toBe('emoji');
   });
 });

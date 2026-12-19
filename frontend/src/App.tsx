@@ -32,6 +32,7 @@ import {
   updatePersonMetadata,
   fetchTasksIndex,
   toggleTask,
+  updateTaskDueDate,
 } from './utils/api';
 import { CalendarEvent, CalendarSource, FeedStatus } from './types/calendar';
 import { PeopleIndex, Person, PersonInput } from './types/people';
@@ -260,6 +261,14 @@ export function App() {
   const toggleCalendarDatedNotes = useCallback(() => {
     setEditorSettings((prev) => {
       const next = { ...prev, calendarShowDatedNotes: !prev.calendarShowDatedNotes };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  const toggleCalendarTasks = useCallback(() => {
+    setEditorSettings((prev) => {
+      const next = { ...prev, calendarShowTasks: !prev.calendarShowTasks };
       saveSettings(next);
       return next;
     });
@@ -1337,6 +1346,45 @@ export function App() {
     [normalizePathKey, handleSaveFile, markPathRecentlySaved, syncTabFromDisk, refreshPeopleIndex, refreshTasksIndex, showToast]
   );
 
+  const handleUpdateTaskDueDate = useCallback(
+    async (notePath: string, lineNumber: number, dueDate: string) => {
+      try {
+        const normTarget = normalizePathKey(notePath);
+        const openTab = tabsRef.current.find(
+          (t) => !t.id.startsWith('untitled-') && normalizePathKey(t.path) === normTarget
+        );
+        if (openTab && openTab.isDirty) {
+          await handleSaveFile(openTab.id, openTab.content, true);
+        }
+
+        markPathRecentlySaved(notePath);
+        await updateTaskDueDate(notePath, lineNumber, dueDate, editorSettings.tasksDueDateFormat);
+
+        if (openTab) {
+          await syncTabFromDisk(openTab.path, {
+            force: true,
+            skipConfirm: true,
+            silentIfUnchanged: true,
+          });
+        }
+        await Promise.all([refreshPeopleIndex(), refreshTasksIndex()]);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Could not update task due date: ${msg}`, 'error', 4000);
+      }
+    },
+    [
+      normalizePathKey,
+      handleSaveFile,
+      markPathRecentlySaved,
+      editorSettings.tasksDueDateFormat,
+      syncTabFromDisk,
+      refreshPeopleIndex,
+      refreshTasksIndex,
+      showToast,
+    ]
+  );
+
   // Flush or confirm unsaved changes across a set of tabs before destructive actions
   const confirmOrSaveDirtyTabs = useCallback(
     async (targetTabs: TabItem[], actionLabel: string): Promise<boolean> => {
@@ -1894,19 +1942,19 @@ export function App() {
     [loadWorkspace, handleOpenFile]
   );
 
-  // Dynamic Window Title with Version v0.17.0
+  // Dynamic Window Title with Version v0.18.0
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = workspaceInfo?.workspace
       ? workspaceInfo.workspace.split(/[/\\]/).filter(Boolean).pop() || workspaceInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.17.0';
+    let title = 'AGY Markdown Editor v0.18.0';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.17.0 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.18.0 — ${activeName} (${wsName})`;
     } else if (activeName) {
-      title = `AGY Markdown Editor v0.17.0 — ${activeName}`;
+      title = `AGY Markdown Editor v0.18.0 — ${activeName}`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.17.0 — ${wsName}`;
+      title = `AGY Markdown Editor v0.18.0 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, workspaceInfo?.workspace]);
@@ -2022,7 +2070,7 @@ export function App() {
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shrink-0" />
             <span className="hidden md:inline">AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.17.0
+              v0.18.0
             </span>
           </div>
 
@@ -2334,6 +2382,8 @@ export function App() {
                   timeFormat={editorSettings.calendarTimeFormat}
                   showDeclinedEvents={editorSettings.calendarShowDeclined}
                   showDatedNotes={editorSettings.calendarShowDatedNotes}
+                  showTasks={editorSettings.calendarShowTasks}
+                  tasks={tasksIndex?.tasks ?? []}
                   noteDateFormat={editorSettings.calendarNoteDateFormat}
                   noteFolder={editorSettings.calendarNoteFolder}
                   filenamePattern={editorSettings.calendarFilenamePattern}
@@ -2343,6 +2393,9 @@ export function App() {
                   onRefresh={() => void runCalendarSync(true)}
                   onToggleSource={(id) => void handleToggleCalendarSource(id)}
                   onToggleDatedNotes={toggleCalendarDatedNotes}
+                  onToggleShowTasks={toggleCalendarTasks}
+                  onToggleTask={handleTogglePersonTask}
+                  onUpdateTaskDueDate={handleUpdateTaskDueDate}
                   onOpenFile={handleOpenFile}
                   onOpenCalendarSettings={() => openSettingsAt('calendar')}
                   onCreateOrOpenNote={(ev) => void handleCreateOrOpenCalendarNote(ev)}
@@ -2396,10 +2449,12 @@ export function App() {
                       ? activeTab.path
                       : null
                   }
+                  weekStartsOn={editorSettings.calendarWeekStartsOn}
                   onRefresh={() => void refreshTasksIndex()}
                   onOpenTasksSettings={() => openSettingsAt('tasks')}
                   onOpenFile={handleOpenFile}
                   onToggleTask={handleTogglePersonTask}
+                  onUpdateTaskDueDate={handleUpdateTaskDueDate}
                   onOpenPersonInSidebar={handleInspectPerson}
                   onClose={() => setActiveSidebar(null)}
                 />

@@ -10,6 +10,7 @@ import { FileNode } from '../types/workspace';
 export const DEFAULT_CALENDAR_FILENAME_PATTERN = '{{date}} - {{title}}.md';
 export const DEFAULT_CALENDAR_NOTE_DATE_FORMAT = 'YYYY-MM-DD';
 export const DATED_NOTES_COLOR = '#a855f7'; // purple accent distinct from default blue iCal feeds
+export const CALENDAR_TASKS_COLOR = '#f59e0b'; // amber accent matching the Tasks sidebar
 
 export const CALENDAR_NOTE_DATE_PRESETS: Array<{ id: string; label: string }> = [
   { id: 'YYYY-MM-DD', label: 'YYYY-MM-DD (2026-12-18)' },

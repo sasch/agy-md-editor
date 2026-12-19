@@ -55,9 +55,13 @@ import {
   formatSampleDatePattern,
 } from '../../utils/calendarTemplates';
 import {
+  DEFAULT_TASK_DUE_DATE_FORMAT,
+  TASK_DUE_DATE_FORMAT_OPTIONS,
   normalizeExcludedFolders,
+  normalizeTaskDueDateFormat,
   resolveWorkspaceExcludedFolders,
 } from '../../utils/tasksUtils';
+import { TaskDueDateFormat } from '../../types/tasks';
 import {
   DEFAULT_NEW_NOTE_FILENAME_PATTERN,
   DEFAULT_NEW_NOTE_TEMPLATE,
@@ -93,6 +97,7 @@ export interface EditorSettings {
   calendarTimeFormat: CalendarTimeFormat;
   calendarShowDeclined: boolean;
   calendarShowDatedNotes: boolean;
+  calendarShowTasks: boolean;
   calendarNoteDateFormat: string;
   calendarNoteFolder: string;
   calendarFilenamePattern: string;
@@ -102,6 +107,7 @@ export interface EditorSettings {
   personClickBehavior: PersonClickBehavior;
   tasksExcludedFolders: string[];
   tasksExcludedFoldersByWorkspace: Record<string, string[]>;
+  tasksDueDateFormat: TaskDueDateFormat;
 }
 
 const DEFAULT_SETTINGS: EditorSettings = {
@@ -126,6 +132,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   calendarTimeFormat: '24h',
   calendarShowDeclined: false,
   calendarShowDatedNotes: true,
+  calendarShowTasks: true,
   calendarNoteDateFormat: DEFAULT_CALENDAR_NOTE_DATE_FORMAT,
   calendarNoteFolder: '',
   calendarFilenamePattern: DEFAULT_CALENDAR_FILENAME_PATTERN,
@@ -135,6 +142,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   personClickBehavior: 'sidebar',
   tasksExcludedFolders: [],
   tasksExcludedFoldersByWorkspace: {},
+  tasksDueDateFormat: DEFAULT_TASK_DUE_DATE_FORMAT,
 };
 
 const CALENDAR_COLOR_SWATCHES = [
@@ -179,6 +187,7 @@ export function loadSettings(): EditorSettings {
           parsed.tasksExcludedFoldersByWorkspace !== null
             ? parsed.tasksExcludedFoldersByWorkspace
             : {},
+        tasksDueDateFormat: normalizeTaskDueDateFormat(parsed?.tasksDueDateFormat),
       };
     }
     const legacyAutoSave = localStorage.getItem('agy_autosave');
@@ -1537,6 +1546,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
+                {/* Workspace Tasks in Calendar Section */}
+                <div className="space-y-3 pb-4 border-b border-zinc-800/60">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-medium text-zinc-100">Show Tasks in Calendar</div>
+                      <div className="text-zinc-400 text-[11px]">
+                        Display workspace Markdown tasks with due dates (and overdue tasks on Today) inside the Calendar sidebar
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.calendarShowTasks}
+                      onChange={(e) => handleChange('calendarShowTasks', e.target.checked)}
+                      className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-amber-500 focus:ring-0 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
                 {/* Dated Workspace Notes Section */}
                 <div className="space-y-3 pb-4 border-b border-zinc-800/60">
                   <div className="flex items-center justify-between">
@@ -2150,6 +2177,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </div>
 
+                {/* Default Due Date Format */}
+                <div className="space-y-2 pb-4 border-b border-zinc-800/60">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-medium text-zinc-100">Default Due Date Format</div>
+                      <div className="text-zinc-400 text-[11px]">
+                        Syntax appended when adding a due date to an undated task. Editing an existing due date always preserves its current syntax.
+                      </div>
+                    </div>
+                    <div className="relative shrink-0">
+                      <select
+                        value={settings.tasksDueDateFormat}
+                        onChange={(e) =>
+                          handleChange(
+                            'tasksDueDateFormat',
+                            normalizeTaskDueDateFormat(e.target.value)
+                          )
+                        }
+                        className="appearance-none bg-zinc-800 border border-zinc-700 rounded-lg pl-3 pr-8 py-1.5 text-zinc-100 focus:outline-none focus:border-amber-500 text-xs cursor-pointer"
+                      >
+                        {TASK_DUE_DATE_FORMAT_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id} className="bg-zinc-900">
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="w-3.5 h-3.5 text-zinc-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+                  </div>
+                </div>
+
                 {/* Inline Syntax Reference */}
                 <div className="rounded-lg bg-zinc-950/70 border border-zinc-800 p-3 space-y-1.5">
                   <div className="font-medium text-zinc-200 text-[11px]">Supported Inline Task Syntax</div>
@@ -2157,8 +2215,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div>
                       <span className="text-zinc-300 font-medium">Due dates:</span>{' '}
                       <code className="text-amber-300">📅 2026-12-20</code>,{' '}
-                      <code className="text-amber-300">due:2026-12-20</code>, or{' '}
-                      <code className="text-amber-300">@due(2026-12-20)</code>
+                      <code className="text-amber-300">due:2026-12-20</code>,{' '}
+                      <code className="text-amber-300">@due(2026-12-20)</code>, or{' '}
+                      <code className="text-amber-300">[due:: 2026-12-20]</code>
                     </div>
                     <div>
                       <span className="text-zinc-300 font-medium">Priorities:</span>{' '}

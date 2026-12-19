@@ -198,6 +198,10 @@ export function UpdatePersonMetadata(arg1, arg2) {
   return window['go']['main']['App']['UpdatePersonMetadata'](arg1, arg2);
 }
 
+export function UpdateTaskDueDate(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['UpdateTaskDueDate'](arg1, arg2, arg3, arg4);
+}
+
 export function UploadImage(arg1, arg2) {
   return window['go']['main']['App']['UploadImage'](arg1, arg2);
 }

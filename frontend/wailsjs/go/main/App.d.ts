@@ -109,4 +109,6 @@ export function ToggleTask(arg1:string,arg2:number):Promise<boolean>;
 
 export function UpdatePersonMetadata(arg1:string,arg2:people.PersonInput):Promise<people.Person>;
 
+export function UpdateTaskDueDate(arg1:string,arg2:number,arg3:string,arg4:string):Promise<string>;
+
 export function UploadImage(arg1:string,arg2:string):Promise<string>;
