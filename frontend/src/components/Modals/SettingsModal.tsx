@@ -1005,9 +1005,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       )}
 
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-start justify-between gap-3">
                           <div>
-                            <div className="font-medium text-zinc-100">Filename Pattern</div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-medium text-zinc-100">Filename Pattern</span>
+                              {settings.newNoteFilenamePattern !== DEFAULT_NEW_NOTE_FILENAME_PATTERN && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                  Customized
+                                </span>
+                              )}
+                            </div>
                             <div className="text-zinc-400 text-[11px]">
                               Press Enter without a title in Explorer to create a date-only note
                             </div>
@@ -1017,11 +1024,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onClick={() =>
                               handleChange('newNoteFilenamePattern', DEFAULT_NEW_NOTE_FILENAME_PATTERN)
                             }
-                            className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+                            disabled={settings.newNoteFilenamePattern === DEFAULT_NEW_NOTE_FILENAME_PATTERN}
+                            className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                              settings.newNoteFilenamePattern === DEFAULT_NEW_NOTE_FILENAME_PATTERN
+                                ? 'bg-zinc-900 border-zinc-800 text-zinc-500 cursor-default'
+                                : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-200 hover:text-white cursor-pointer'
+                            }`}
                             title="Restore default filename pattern"
                           >
                             <RotateCcw className="w-3 h-3" />
-                            <span>Reset</span>
+                            <span>Reset to Default</span>
                           </button>
                         </div>
 
@@ -1100,9 +1112,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   {settings.newNoteUseTemplate && (
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-start justify-between gap-3">
                         <div>
-                          <div className="font-medium text-zinc-100">New Note Markdown Template</div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-zinc-100">New Note Markdown Template</span>
+                            {settings.newNoteTemplate !== DEFAULT_NEW_NOTE_TEMPLATE && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                Customized
+                              </span>
+                            )}
+                          </div>
                           <div className="text-zinc-400 text-[11px]">
                             Empty {'{{title}}'} strips its separator cleanly (so {'{{date}} - {{title}}'} becomes today&apos;s date)
                           </div>
@@ -1110,11 +1129,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleChange('newNoteTemplate', DEFAULT_NEW_NOTE_TEMPLATE)}
-                          className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+                          disabled={settings.newNoteTemplate === DEFAULT_NEW_NOTE_TEMPLATE}
+                          className={`shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                            settings.newNoteTemplate === DEFAULT_NEW_NOTE_TEMPLATE
+                              ? 'bg-zinc-900 border-zinc-800 text-zinc-500 cursor-default'
+                              : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-200 hover:text-white cursor-pointer'
+                          }`}
                           title="Restore default note template"
                         >
                           <RotateCcw className="w-3 h-3" />
-                          <span>Reset</span>
+                          <span>Reset to Default</span>
                         </button>
                       </div>
 
