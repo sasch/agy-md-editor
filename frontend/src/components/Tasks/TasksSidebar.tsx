@@ -14,6 +14,7 @@ import {
   FileText,
   Folder,
   Calendar,
+  CalendarPlus,
   Flag,
   User,
   Hash,
@@ -32,6 +33,8 @@ import {
   TaskStatusFilter,
   TasksIndex,
 } from '../../types/tasks';
+import { CalendarWeekStart } from '../../types/calendar';
+import { DueDatePickerPopover } from './DueDatePickerPopover';
 import {
   DEFAULT_TASK_FILTERS,
   PRIORITY_META,
@@ -97,10 +100,12 @@ interface TasksSidebarProps {
   excludedFolders: string[];
   loading: boolean;
   activeNotePath: string | null;
+  weekStartsOn?: CalendarWeekStart;
   onRefresh: () => void;
   onOpenTasksSettings: () => void;
   onOpenFile: (path: string, line?: number) => void;
   onToggleTask: (notePath: string, lineNumber: number) => Promise<void>;
+  onUpdateTaskDueDate?: (notePath: string, lineNumber: number, dueDate: string) => Promise<void>;
   onOpenPersonInSidebar: (personPath: string) => void;
   onClose: () => void;
 }
@@ -112,10 +117,12 @@ export const TasksSidebar: React.FC<TasksSidebarProps> = ({
   excludedFolders,
   loading,
   activeNotePath,
+  weekStartsOn = 'monday',
   onRefresh,
   onOpenTasksSettings,
   onOpenFile,
   onToggleTask,
+  onUpdateTaskDueDate,
   onOpenPersonInSidebar,
   onClose,
 }) => {
@@ -131,6 +138,11 @@ export const TasksSidebar: React.FC<TasksSidebarProps> = ({
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
+  const [updatingDueKey, setUpdatingDueKey] = useState<string | null>(null);
+  const [duePickerTarget, setDuePickerTarget] = useState<{
+    task: TaskItem;
+    anchorEl: HTMLElement;
+  } | null>(null);
   const [todayStr, setTodayStr] = useState<string>(() => getLocalTodayDateString());
 
   // Refresh local date boundary periodically so Today/Overdue stay accurate past midnight
@@ -236,6 +248,28 @@ export const TasksSidebar: React.FC<TasksSidebarProps> = ({
       await onToggleTask(task.notePath, task.lineNumber);
     } finally {
       setTogglingKey(null);
+    }
+  };
+
+  const handleOpenDuePicker = (task: TaskItem, e: React.MouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+    if (!onUpdateTaskDueDate) return;
+    const anchorEl = e.currentTarget;
+    setDuePickerTarget((prev) =>
+      prev && prev.task.id === task.id ? null : { task, anchorEl }
+    );
+  };
+
+  const handleSelectDueDate = async (nextDueDate: string) => {
+    if (!duePickerTarget || !onUpdateTaskDueDate) return;
+    const { task } = duePickerTarget;
+    if (nextDueDate === task.dueDate) return;
+    if (updatingDueKey === task.id) return;
+    setUpdatingDueKey(task.id);
+    try {
+      await onUpdateTaskDueDate(task.notePath, task.lineNumber, nextDueDate);
+    } finally {
+      setUpdatingDueKey(null);
     }
   };
 
@@ -948,8 +982,8 @@ export const TasksSidebar: React.FC<TasksSidebarProps> = ({
                               style={indentPx > 0 ? { paddingLeft: `${indentPx + 8}px` } : undefined}
                               className={
                                 showGroupHeader
-                                  ? 'px-2 py-1.5 hover:bg-workspace-surface/60 transition-colors relative'
-                                  : 'p-2 rounded-lg bg-workspace-surface/50 border border-workspace-border hover:border-zinc-700 transition-colors'
+                                  ? 'group px-2 py-1.5 hover:bg-workspace-surface/60 transition-colors relative'
+                                  : 'group p-2 rounded-lg bg-workspace-surface/50 border border-workspace-border hover:border-zinc-700 transition-colors'
                               }
                             >
                               {indentPx > 0 && (
@@ -986,15 +1020,32 @@ export const TasksSidebar: React.FC<TasksSidebarProps> = ({
                                 </button>
 
                                 <div className="min-w-0 flex-1">
-                                  <div
-                                    onClick={() => onOpenFile(task.notePath, task.lineNumber)}
-                                    className={`text-xs leading-snug break-words cursor-pointer ${
-                                      task.done
-                                        ? 'line-through text-zinc-500'
-                                        : 'text-zinc-200 hover:text-white'
-                                    }`}
-                                  >
-                                    {task.text}
+                                  <div className="flex items-start gap-1">
+                                    <div
+                                      onClick={() => onOpenFile(task.notePath, task.lineNumber)}
+                                      className={`flex-1 min-w-0 text-xs leading-snug break-words cursor-pointer ${
+                                        task.done
+                                          ? 'line-through text-zinc-500'
+                                          : 'text-zinc-200 hover:text-white'
+                                      }`}
+                                    >
+                                      {task.text}
+                                    </div>
+                                    {onUpdateTaskDueDate && !task.dueDate && (
+                                      <button
+                                        type="button"
+                                        disabled={updatingDueKey === task.id}
+                                        onClick={(e) => handleOpenDuePicker(task, e)}
+                                        title="Add due date"
+                                        className={`p-0.5 rounded text-zinc-500 hover:text-amber-300 hover:bg-zinc-800/80 transition-all shrink-0 disabled:opacity-40 ${
+                                          duePickerTarget?.task.id === task.id
+                                            ? 'opacity-100 text-amber-300 bg-zinc-800/80'
+                                            : 'opacity-50 group-hover:opacity-100'
+                                        }`}
+                                      >
+                                        <CalendarPlus className="w-3 h-3" />
+                                      </button>
+                                    )}
                                   </div>
 
                                   {/* Metadata Badges Row */}
@@ -1022,21 +1073,28 @@ export const TasksSidebar: React.FC<TasksSidebarProps> = ({
                                       )}
 
                                       {task.dueDate && (
-                                        <span
-                                          title={`Due ${task.dueDate}`}
-                                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded border text-[9px] font-medium ${
+                                        <button
+                                          type="button"
+                                          disabled={!onUpdateTaskDueDate || updatingDueKey === task.id}
+                                          onClick={(e) => handleOpenDuePicker(task, e)}
+                                          title={
+                                            onUpdateTaskDueDate
+                                              ? `Due ${task.dueDate} — click to edit or clear`
+                                              : `Due ${task.dueDate}`
+                                          }
+                                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded border text-[9px] font-medium transition-colors disabled:cursor-default ${
                                             isOverdue
-                                              ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                              ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border-rose-500/40'
                                               : isDueToday
-                                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                              ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border-amber-500/40'
                                               : task.done
-                                              ? 'bg-zinc-800/70 text-zinc-500 border-zinc-700/60'
-                                              : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                                              ? 'bg-zinc-800/70 hover:bg-zinc-700/80 text-zinc-500 border-zinc-700/60'
+                                              : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border-sky-500/30'
                                           }`}
                                         >
                                           <Calendar className="w-2.5 h-2.5" />
                                           <span>{formatDueDateLabel(task.dueDate, todayStr)}</span>
-                                        </span>
+                                        </button>
                                       )}
 
                                       {task.people.map((person) => (
@@ -1127,6 +1185,15 @@ export const TasksSidebar: React.FC<TasksSidebarProps> = ({
           </div>
         </div>
       )}
+
+      <DueDatePickerPopover
+        anchorEl={duePickerTarget?.anchorEl ?? null}
+        currentDueDate={duePickerTarget?.task.dueDate ?? ''}
+        todayStr={todayStr}
+        weekStartsOn={weekStartsOn}
+        onSelectDate={(nextDate) => void handleSelectDueDate(nextDate)}
+        onClose={() => setDuePickerTarget(null)}
+      />
     </div>
   );
 };

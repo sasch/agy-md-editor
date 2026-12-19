@@ -1,4 +1,5 @@
 import {
+  TaskDueDateFormat,
   TaskDueFilter,
   TaskGroupBy,
   TaskItem,
@@ -9,6 +10,31 @@ import {
   TaskStatusFilter,
 } from '../types/tasks';
 import { normalizeWorkspaceKey } from './peopleUtils';
+
+export const DEFAULT_TASK_DUE_DATE_FORMAT: TaskDueDateFormat = 'emoji';
+
+export const TASK_DUE_DATE_FORMAT_OPTIONS: Array<{
+  id: TaskDueDateFormat;
+  label: string;
+  example: string;
+}> = [
+  { id: 'emoji', label: 'Emoji (📅 YYYY-MM-DD)', example: '📅 2026-12-20' },
+  { id: 'plain', label: 'Plain text (due:YYYY-MM-DD)', example: 'due:2026-12-20' },
+  { id: 'at_paren', label: 'At-mention (@due(YYYY-MM-DD))', example: '@due(2026-12-20)' },
+  { id: 'dataview', label: 'Dataview ([due:: YYYY-MM-DD])', example: '[due:: 2026-12-20]' },
+];
+
+export function normalizeTaskDueDateFormat(raw?: string | null): TaskDueDateFormat {
+  switch (raw) {
+    case 'plain':
+    case 'at_paren':
+    case 'dataview':
+    case 'emoji':
+      return raw;
+    default:
+      return DEFAULT_TASK_DUE_DATE_FORMAT;
+  }
+}
 
 export interface PriorityMeta {
   key: TaskPriority;
@@ -589,4 +615,32 @@ export function getDefaultSortDir(sortBy: TaskSortBy): TaskSortDir {
     case 'text':
       return 'asc';
   }
+}
+
+/**
+ * Sorts tasks for display on a single Calendar day: open tasks first (highest priority first),
+ * followed by completed tasks muted below them.
+ */
+export function sortCalendarDayTasks(tasks: TaskItem[]): TaskItem[] {
+  return [...tasks].sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    const pDiff = PRIORITY_META[b.priority].rank - PRIORITY_META[a.priority].rank;
+    if (pDiff !== 0) return pDiff;
+    return a.notePath.localeCompare(b.notePath) || a.lineNumber - b.lineNumber;
+  });
+}
+
+/**
+ * Returns open tasks whose due date is strictly before todayStr, ordered oldest-due first,
+ * then by priority descending.
+ */
+export function getOverdueOpenTasks(tasks: TaskItem[], todayStr: string): TaskItem[] {
+  return tasks
+    .filter((t) => !t.done && Boolean(t.dueDate) && t.dueDate < todayStr)
+    .sort((a, b) => {
+      if (a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+      const pDiff = PRIORITY_META[b.priority].rank - PRIORITY_META[a.priority].rank;
+      if (pDiff !== 0) return pDiff;
+      return a.notePath.localeCompare(b.notePath) || a.lineNumber - b.lineNumber;
+    });
 }

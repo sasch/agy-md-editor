@@ -1334,3 +1334,12 @@ func (a *App) ToggleTask(notePath string, lineNumber int) (bool, error) {
 	return people.ToggleTaskLine(ws, notePath, lineNumber)
 }
 
+// UpdateTaskDueDate sets, edits, or clears a task's due date on the specified 1-based line.
+func (a *App) UpdateTaskDueDate(notePath string, lineNumber int, dueDate string, preferredFormat string) (string, error) {
+	a.mu.RLock()
+	ws := a.ws
+	a.mu.RUnlock()
+
+	return tasks.UpdateTaskDueDate(ws, notePath, lineNumber, dueDate, preferredFormat)
+}
+

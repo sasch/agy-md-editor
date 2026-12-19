@@ -410,3 +410,12 @@ export async function toggleTask(
 ): Promise<boolean> {
   return App.ToggleTask(notePath, lineNumber);
 }
+
+export async function updateTaskDueDate(
+  notePath: string,
+  lineNumber: number,
+  dueDate: string,
+  preferredFormat: string
+): Promise<string> {
+  return App.UpdateTaskDueDate(notePath, lineNumber, dueDate, preferredFormat);
+}

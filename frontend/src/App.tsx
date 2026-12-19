@@ -32,6 +32,7 @@ import {
   updatePersonMetadata,
   fetchTasksIndex,
   toggleTask,
+  updateTaskDueDate,
 } from './utils/api';
 import { CalendarEvent, CalendarSource, FeedStatus } from './types/calendar';
 import { PeopleIndex, Person, PersonInput } from './types/people';
@@ -260,6 +261,14 @@ export function App() {
   const toggleCalendarDatedNotes = useCallback(() => {
     setEditorSettings((prev) => {
       const next = { ...prev, calendarShowDatedNotes: !prev.calendarShowDatedNotes };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  const toggleCalendarTasks = useCallback(() => {
+    setEditorSettings((prev) => {
+      const next = { ...prev, calendarShowTasks: !prev.calendarShowTasks };
       saveSettings(next);
       return next;
     });
@@ -1337,6 +1346,45 @@ export function App() {
     [normalizePathKey, handleSaveFile, markPathRecentlySaved, syncTabFromDisk, refreshPeopleIndex, refreshTasksIndex, showToast]
   );
 
+  const handleUpdateTaskDueDate = useCallback(
+    async (notePath: string, lineNumber: number, dueDate: string) => {
+      try {
+        const normTarget = normalizePathKey(notePath);
+        const openTab = tabsRef.current.find(
+          (t) => !t.id.startsWith('untitled-') && normalizePathKey(t.path) === normTarget
+        );
+        if (openTab && openTab.isDirty) {
+          await handleSaveFile(openTab.id, openTab.content, true);
+        }
+
+        markPathRecentlySaved(notePath);
+        await updateTaskDueDate(notePath, lineNumber, dueDate, editorSettings.tasksDueDateFormat);
+
+        if (openTab) {
+          await syncTabFromDisk(openTab.path, {
+            force: true,
+            skipConfirm: true,
+            silentIfUnchanged: true,
+          });
+        }
+        await Promise.all([refreshPeopleIndex(), refreshTasksIndex()]);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Could not update task due date: ${msg}`, 'error', 4000);
+      }
+    },
+    [
+      normalizePathKey,
+      handleSaveFile,
+      markPathRecentlySaved,
+      editorSettings.tasksDueDateFormat,
+      syncTabFromDisk,
+      refreshPeopleIndex,
+      refreshTasksIndex,
+      showToast,
+    ]
+  );
+
   // Flush or confirm unsaved changes across a set of tabs before destructive actions
   const confirmOrSaveDirtyTabs = useCallback(
     async (targetTabs: TabItem[], actionLabel: string): Promise<boolean> => {
@@ -2334,6 +2382,8 @@ export function App() {
                   timeFormat={editorSettings.calendarTimeFormat}
                   showDeclinedEvents={editorSettings.calendarShowDeclined}
                   showDatedNotes={editorSettings.calendarShowDatedNotes}
+                  showTasks={editorSettings.calendarShowTasks}
+                  tasks={tasksIndex?.tasks ?? []}
                   noteDateFormat={editorSettings.calendarNoteDateFormat}
                   noteFolder={editorSettings.calendarNoteFolder}
                   filenamePattern={editorSettings.calendarFilenamePattern}
@@ -2343,6 +2393,9 @@ export function App() {
                   onRefresh={() => void runCalendarSync(true)}
                   onToggleSource={(id) => void handleToggleCalendarSource(id)}
                   onToggleDatedNotes={toggleCalendarDatedNotes}
+                  onToggleShowTasks={toggleCalendarTasks}
+                  onToggleTask={handleTogglePersonTask}
+                  onUpdateTaskDueDate={handleUpdateTaskDueDate}
                   onOpenFile={handleOpenFile}
                   onOpenCalendarSettings={() => openSettingsAt('calendar')}
                   onCreateOrOpenNote={(ev) => void handleCreateOrOpenCalendarNote(ev)}
@@ -2396,10 +2449,12 @@ export function App() {
                       ? activeTab.path
                       : null
                   }
+                  weekStartsOn={editorSettings.calendarWeekStartsOn}
                   onRefresh={() => void refreshTasksIndex()}
                   onOpenTasksSettings={() => openSettingsAt('tasks')}
                   onOpenFile={handleOpenFile}
                   onToggleTask={handleTogglePersonTask}
+                  onUpdateTaskDueDate={handleUpdateTaskDueDate}
                   onOpenPersonInSidebar={handleInspectPerson}
                   onClose={() => setActiveSidebar(null)}
                 />

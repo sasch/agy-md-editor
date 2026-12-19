@@ -25,6 +25,11 @@ import {
   Clock,
   XCircle,
   ExternalLink,
+  CheckSquare,
+  Square,
+  Calendar,
+  Flag,
+  AlertCircle,
 } from 'lucide-react';
 import {
   CalendarEvent,
@@ -34,8 +39,10 @@ import {
   DatedCalendarNote,
   FeedStatus,
 } from '../../types/calendar';
+import { TaskItem } from '../../types/tasks';
 import { FileNode } from '../../types/workspace';
 import {
+  CALENDAR_TASKS_COLOR,
   DATED_NOTES_COLOR,
   DEFAULT_CALENDAR_NOTE_DATE_FORMAT,
   addDaysToDateKey,
@@ -53,6 +60,13 @@ import {
   parseDateKey,
   sortAttendeesByParticipation,
 } from '../../utils/calendarTemplates';
+import {
+  PRIORITY_META,
+  formatDueDateLabel,
+  getOverdueOpenTasks,
+  sortCalendarDayTasks,
+} from '../../utils/tasksUtils';
+import { DueDatePickerPopover } from '../Tasks/DueDatePickerPopover';
 
 interface CalendarSidebarProps {
   sources: CalendarSource[];
@@ -64,6 +78,8 @@ interface CalendarSidebarProps {
   timeFormat: CalendarTimeFormat;
   showDeclinedEvents?: boolean;
   showDatedNotes?: boolean;
+  showTasks?: boolean;
+  tasks?: TaskItem[];
   noteDateFormat?: string;
   noteFolder: string;
   filenamePattern: string;
@@ -73,7 +89,10 @@ interface CalendarSidebarProps {
   onRefresh: () => void;
   onToggleSource: (sourceId: string) => void;
   onToggleDatedNotes?: () => void;
-  onOpenFile?: (path: string) => void;
+  onToggleShowTasks?: () => void;
+  onToggleTask?: (notePath: string, lineNumber: number) => Promise<void>;
+  onUpdateTaskDueDate?: (notePath: string, lineNumber: number, dueDate: string) => Promise<void>;
+  onOpenFile?: (path: string, line?: number) => void;
   onOpenCalendarSettings: () => void;
   onCreateOrOpenNote: (event: CalendarEvent) => void;
   onInsertEventIntoNote: (event: CalendarEvent) => void;
@@ -138,6 +157,8 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   timeFormat,
   showDeclinedEvents = false,
   showDatedNotes = true,
+  showTasks = true,
+  tasks = [],
   noteDateFormat = DEFAULT_CALENDAR_NOTE_DATE_FORMAT,
   noteFolder,
   filenamePattern,
@@ -147,6 +168,9 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   onRefresh,
   onToggleSource,
   onToggleDatedNotes,
+  onToggleShowTasks,
+  onToggleTask,
+  onUpdateTaskDueDate,
   onOpenFile,
   onOpenCalendarSettings,
   onCreateOrOpenNote,
@@ -172,6 +196,12 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
   const [copiedEventId, setCopiedEventId] = useState<string | null>(null);
+  const [togglingTaskKey, setTogglingTaskKey] = useState<string | null>(null);
+  const [updatingDueKey, setUpdatingDueKey] = useState<string | null>(null);
+  const [duePickerTarget, setDuePickerTarget] = useState<{
+    task: TaskItem;
+    anchorEl: HTMLElement;
+  } | null>(null);
   const [scrollNonce, setScrollNonce] = useState(0);
   const eventListRef = useRef<HTMLDivElement | null>(null);
   const eventNodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -216,6 +246,34 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
     return map;
   }, [datedNotes]);
 
+  const datedTasks = useMemo(
+    () => (showTasks && workspaceTree ? tasks.filter((t) => Boolean(t.dueDate)) : []),
+    [showTasks, workspaceTree, tasks]
+  );
+
+  const tasksByDate = useMemo(() => {
+    const map = new Map<string, TaskItem[]>();
+    for (const task of datedTasks) {
+      const list = map.get(task.dueDate) || [];
+      list.push(task);
+      map.set(task.dueDate, list);
+    }
+    for (const [dateKey, list] of map.entries()) {
+      map.set(dateKey, sortCalendarDayTasks(list));
+    }
+    return map;
+  }, [datedTasks]);
+
+  const overdueOpenTasks = useMemo(
+    () => (showTasks && workspaceTree ? getOverdueOpenTasks(datedTasks, todayKey) : []),
+    [showTasks, workspaceTree, datedTasks, todayKey]
+  );
+
+  const openDatedTaskCount = useMemo(
+    () => datedTasks.filter((t) => !t.done).length,
+    [datedTasks]
+  );
+
   const monthCells = useMemo(
     () => buildMonthGrid(viewYear, viewMonth, weekStartsOn),
     [viewYear, viewMonth, weekStartsOn]
@@ -223,7 +281,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
 
   const weekdayLabels = useMemo(() => getWeekdayLabels(weekStartsOn), [weekStartsOn]);
 
-  // Map dateKey -> unique calendar colors for mini-calendar dots (including dated workspace notes)
+  // Map dateKey -> unique calendar colors for mini-calendar dots (events, open tasks, dated notes)
   const dotsByDate = useMemo(() => {
     const map = new Map<string, string[]>();
     if (monthCells.length === 0) return map;
@@ -242,7 +300,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
         guard++;
         const colors = map.get(cursor) || [];
         const color = ev.calendarColor || '#3b82f6';
-        if (!colors.includes(color) && colors.length < 3) {
+        if (!colors.includes(color) && colors.length < 4) {
           colors.push(color);
           map.set(cursor, colors);
         }
@@ -250,24 +308,42 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
       }
     }
 
+    if (showTasks && workspaceTree) {
+      for (const [dateKey, dayTasks] of tasksByDate.entries()) {
+        if (dateKey < gridStart || dateKey > gridEnd) continue;
+        if (!dayTasks.some((t) => !t.done)) continue;
+        const colors = map.get(dateKey) || [];
+        if (!colors.includes(CALENDAR_TASKS_COLOR) && colors.length < 4) {
+          colors.push(CALENDAR_TASKS_COLOR);
+          map.set(dateKey, colors);
+        }
+      }
+    }
+
     if (showDatedNotes) {
       for (const dateKey of datedNotesByDate.keys()) {
         if (dateKey < gridStart || dateKey > gridEnd) continue;
         const colors = map.get(dateKey) || [];
-        if (!colors.includes(DATED_NOTES_COLOR) && colors.length < 3) {
+        if (!colors.includes(DATED_NOTES_COLOR) && colors.length < 4) {
           colors.push(DATED_NOTES_COLOR);
           map.set(dateKey, colors);
         }
       }
     }
     return map;
-  }, [monthCells, visibleEvents, showDatedNotes, datedNotesByDate]);
+  }, [monthCells, visibleEvents, showTasks, workspaceTree, tasksByDate, showDatedNotes, datedNotesByDate]);
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
 
-  // Compute grouped events and dated notes for current mode or search
+  // Compute grouped events, tasks, and dated notes for current mode or search
   const groupedAgenda = useMemo(() => {
-    const groups: Array<{ dateKey: string; items: CalendarEvent[]; notes: DatedCalendarNote[] }> = [];
+    const groups: Array<{
+      dateKey: string;
+      overdueTasks: TaskItem[];
+      items: CalendarEvent[];
+      tasks: TaskItem[];
+      notes: DatedCalendarNote[];
+    }> = [];
 
     if (trimmedQuery) {
       const eventMatches = visibleEvents.filter((ev) => {
@@ -283,48 +359,91 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
           .toLowerCase();
         return hay.includes(trimmedQuery);
       });
+      const taskMatches = datedTasks.filter((task) => {
+        const hay = [
+          task.text,
+          task.noteTitle,
+          task.notePath,
+          task.section,
+          task.dueDate,
+          ...(task.tags || []).map((t) => `#${t}`),
+          ...(task.people || []).map((p) => `@${p.name}`),
+        ]
+          .join(' ')
+          .toLowerCase();
+        return hay.includes(trimmedQuery);
+      });
       const noteMatches = datedNotes.filter((note) => {
         const hay = [note.title, note.name, note.folder, note.dateKey].join(' ').toLowerCase();
         return hay.includes(trimmedQuery);
       });
 
-      const byDate = new Map<string, { items: CalendarEvent[]; notes: DatedCalendarNote[] }>();
+      const byDate = new Map<
+        string,
+        { items: CalendarEvent[]; tasks: TaskItem[]; notes: DatedCalendarNote[] }
+      >();
       for (const ev of eventMatches) {
-        const bucket = byDate.get(ev.startDate) || { items: [], notes: [] };
+        const bucket = byDate.get(ev.startDate) || { items: [], tasks: [], notes: [] };
         bucket.items.push(ev);
         byDate.set(ev.startDate, bucket);
       }
+      for (const task of taskMatches) {
+        const bucket = byDate.get(task.dueDate) || { items: [], tasks: [], notes: [] };
+        bucket.tasks.push(task);
+        byDate.set(task.dueDate, bucket);
+      }
       for (const note of noteMatches) {
-        const bucket = byDate.get(note.dateKey) || { items: [], notes: [] };
+        const bucket = byDate.get(note.dateKey) || { items: [], tasks: [], notes: [] };
         bucket.notes.push(note);
         byDate.set(note.dateKey, bucket);
       }
       for (const [dateKey, bucket] of Array.from(byDate.entries()).sort((a, b) =>
         a[0].localeCompare(b[0])
       )) {
-        groups.push({ dateKey, items: bucket.items, notes: bucket.notes });
+        groups.push({
+          dateKey,
+          overdueTasks: [],
+          items: bucket.items,
+          tasks: sortCalendarDayTasks(bucket.tasks),
+          notes: bucket.notes,
+        });
       }
       return groups;
     }
 
     if (agendaMode === 'day') {
+      const overdueTasks = selectedDate === todayKey ? overdueOpenTasks : [];
       const items = visibleEvents.filter((ev) => eventOccursOnDate(ev, selectedDate));
+      const dayTasks = tasksByDate.get(selectedDate) || [];
       const notes = datedNotesByDate.get(selectedDate) || [];
-      groups.push({ dateKey: selectedDate, items, notes });
+      groups.push({ dateKey: selectedDate, overdueTasks, items, tasks: dayTasks, notes });
       return groups;
     }
 
     // Upcoming 7 days starting from selectedDate
     for (let offset = 0; offset < 7; offset++) {
       const dayKey = addDaysToDateKey(selectedDate, offset);
+      const overdueTasks = dayKey === todayKey ? overdueOpenTasks : [];
       const items = visibleEvents.filter((ev) => eventOccursOnDate(ev, dayKey));
+      const dayTasks = tasksByDate.get(dayKey) || [];
       const notes = datedNotesByDate.get(dayKey) || [];
-      if (items.length > 0 || notes.length > 0) {
-        groups.push({ dateKey: dayKey, items, notes });
+      if (overdueTasks.length > 0 || items.length > 0 || dayTasks.length > 0 || notes.length > 0) {
+        groups.push({ dateKey: dayKey, overdueTasks, items, tasks: dayTasks, notes });
       }
     }
     return groups;
-  }, [visibleEvents, datedNotes, datedNotesByDate, trimmedQuery, agendaMode, selectedDate]);
+  }, [
+    visibleEvents,
+    datedTasks,
+    tasksByDate,
+    overdueOpenTasks,
+    datedNotes,
+    datedNotesByDate,
+    trimmedQuery,
+    agendaMode,
+    selectedDate,
+    todayKey,
+  ]);
 
   const todayEvents = useMemo(
     () => visibleEvents.filter((ev) => eventOccursOnDate(ev, todayKey)),
@@ -428,6 +547,139 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
     }, 1500);
   };
 
+  const handleToggleTaskClick = async (task: TaskItem) => {
+    if (!onToggleTask || togglingTaskKey === task.id) return;
+    setTogglingTaskKey(task.id);
+    try {
+      await onToggleTask(task.notePath, task.lineNumber);
+    } finally {
+      setTogglingTaskKey(null);
+    }
+  };
+
+  const handleOpenDuePicker = (task: TaskItem, e: React.MouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+    if (!onUpdateTaskDueDate) return;
+    const anchorEl = e.currentTarget;
+    setDuePickerTarget((prev) =>
+      prev && prev.task.id === task.id ? null : { task, anchorEl }
+    );
+  };
+
+  const handleSelectDueDate = async (nextDueDate: string) => {
+    if (!duePickerTarget || !onUpdateTaskDueDate) return;
+    const { task } = duePickerTarget;
+    if (nextDueDate === task.dueDate) return;
+    if (updatingDueKey === task.id) return;
+    setUpdatingDueKey(task.id);
+    try {
+      await onUpdateTaskDueDate(task.notePath, task.lineNumber, nextDueDate);
+    } finally {
+      setUpdatingDueKey(null);
+    }
+  };
+
+  const renderTaskCard = (task: TaskItem, keyPrefix: string, forceOverdue = false) => {
+    const busyToggle = togglingTaskKey === task.id;
+    const busyDue = updatingDueKey === task.id;
+    const isOverdue = !task.done && (forceOverdue || (Boolean(task.dueDate) && task.dueDate < todayKey));
+    const isDueToday = !task.done && task.dueDate === todayKey;
+
+    return (
+      <div
+        key={`${keyPrefix}:${task.id}`}
+        className={`rounded-lg border px-2 py-1.5 flex items-start gap-2 transition-colors ${
+          task.done
+            ? 'bg-zinc-900/30 border-zinc-800/60 opacity-65 hover:opacity-95'
+            : isOverdue
+            ? 'bg-rose-950/20 border-rose-500/30 hover:border-rose-400/50'
+            : 'bg-zinc-900/50 border-zinc-800/80 hover:border-amber-500/35 hover:bg-zinc-900/80'
+        }`}
+      >
+        <span
+          className="w-1 self-stretch rounded-full shrink-0 mt-0.5"
+          style={{
+            backgroundColor: task.done
+              ? '#52525b'
+              : isOverdue
+              ? '#f43f5e'
+              : CALENDAR_TASKS_COLOR,
+          }}
+        />
+        <button
+          type="button"
+          disabled={!onToggleTask || busyToggle}
+          onClick={() => void handleToggleTaskClick(task)}
+          title={task.done ? 'Mark as open' : 'Mark as done'}
+          className="mt-0.5 text-zinc-400 hover:text-amber-300 shrink-0 disabled:opacity-50"
+        >
+          {task.done ? (
+            <CheckSquare className="w-3.5 h-3.5 text-emerald-400" />
+          ) : (
+            <Square
+              className={`w-3.5 h-3.5 ${isOverdue ? 'text-rose-400' : 'text-amber-400'}`}
+            />
+          )}
+        </button>
+        <div className="min-w-0 flex-1">
+          <div
+            onClick={() => onOpenFile?.(task.notePath, task.lineNumber)}
+            className={`text-xs leading-snug break-words cursor-pointer ${
+              task.done
+                ? 'line-through text-zinc-500'
+                : 'text-zinc-100 hover:text-white'
+            }`}
+          >
+            {task.text}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            {task.priority && (
+              <span
+                className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded border text-[9px] font-medium ${PRIORITY_META[task.priority].badgeClass}`}
+              >
+                <Flag className="w-2.5 h-2.5" />
+                <span>{PRIORITY_META[task.priority].label}</span>
+              </span>
+            )}
+            {task.dueDate && (
+              <button
+                type="button"
+                disabled={!onUpdateTaskDueDate || busyDue}
+                onClick={(e) => handleOpenDuePicker(task, e)}
+                title={
+                  onUpdateTaskDueDate
+                    ? `Due ${task.dueDate} — click to reschedule or clear`
+                    : `Due ${task.dueDate}`
+                }
+                className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded border text-[9px] font-medium transition-colors disabled:cursor-default ${
+                  isOverdue
+                    ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border-rose-500/40'
+                    : isDueToday
+                    ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border-amber-500/40'
+                    : task.done
+                    ? 'bg-zinc-800/70 hover:bg-zinc-700/80 text-zinc-500 border-zinc-700/60'
+                    : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border-sky-500/30'
+                }`}
+              >
+                <Calendar className="w-2.5 h-2.5" />
+                <span>{formatDueDateLabel(task.dueDate, todayKey)}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onOpenFile?.(task.notePath, task.lineNumber)}
+              title={`${task.notePath}:${task.lineNumber}`}
+              className="inline-flex items-center gap-1 text-[10px] text-zinc-500 hover:text-zinc-300 truncate max-w-full"
+            >
+              <FileText className="w-2.5 h-2.5 shrink-0 text-sky-400/80" />
+              <span className="truncate">{task.noteTitle}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const failedStatuses = useMemo(
     () => statuses.filter((s) => s.error && enabledIds.has(s.calendarId)),
     [statuses, enabledIds]
@@ -475,14 +727,16 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
         </div>
       </div>
 
-      {/* Empty State when no calendars configured and no dated notes workspace view */}
-      {sources.length === 0 && (!showDatedNotes || !workspaceTree) ? (
+      {/* Empty State when no calendars configured and neither dated notes nor tasks are active */}
+      {sources.length === 0 &&
+      (!showDatedNotes || !workspaceTree) &&
+      (!showTasks || !workspaceTree) ? (
         <div className="flex-1 flex flex-col items-center justify-center p-5 text-center">
           <CalendarDays className="w-10 h-10 text-zinc-600 stroke-[1.3] mb-3" />
           <div className="text-sm font-medium text-zinc-200 mb-1">No Calendars Connected</div>
           <p className="text-[11px] text-zinc-400 leading-relaxed mb-4">
             Add remote iCal (.ics / webcal://) feeds from Google, Outlook, Nextcloud, or Apple iCloud,
-            or enable Dated Notes in Calendar settings to browse date-prefixed workspace notes.
+            or enable Tasks or Dated Notes in Calendar settings to browse workspace schedules.
           </p>
           <button
             type="button"
@@ -529,6 +783,31 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                 </button>
               );
             })}
+
+            {workspaceTree && onToggleShowTasks && (
+              <button
+                type="button"
+                onClick={onToggleShowTasks}
+                title={
+                  showTasks
+                    ? 'Hide workspace tasks with due dates'
+                    : 'Show workspace tasks with due dates'
+                }
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] border transition-colors ${
+                  showTasks
+                    ? 'bg-amber-500/15 text-amber-200 border-amber-500/40 hover:bg-amber-500/25'
+                    : 'bg-zinc-900/40 text-zinc-500 border-zinc-800/80 hover:text-zinc-300'
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: showTasks ? CALENDAR_TASKS_COLOR : '#52525b',
+                  }}
+                />
+                <span>Tasks</span>
+              </button>
+            )}
 
             {workspaceTree && onToggleDatedNotes && (
               <button
@@ -679,7 +958,15 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={showDatedNotes ? 'Search events & notes...' : 'Search events...'}
+                placeholder={
+                  showTasks && showDatedNotes
+                    ? 'Search events, tasks & notes...'
+                    : showTasks
+                    ? 'Search events & tasks...'
+                    : showDatedNotes
+                    ? 'Search events & notes...'
+                    : 'Search events...'
+                }
                 className="w-full bg-zinc-900/80 border border-zinc-800 rounded-md pl-7 pr-6 py-1 text-[11px] text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-blue-500"
               />
               {searchQuery && (
@@ -715,18 +1002,20 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
             </div>
           )}
 
-          {/* Scrollable Event & Dated Notes List */}
+          {/* Scrollable Event, Task & Dated Notes List */}
           <div ref={eventListRef} className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3">
             {groupedAgenda.length === 0 ||
             (groupedAgenda.length === 1 &&
+              groupedAgenda[0].overdueTasks.length === 0 &&
               groupedAgenda[0].items.length === 0 &&
+              groupedAgenda[0].tasks.length === 0 &&
               groupedAgenda[0].notes.length === 0) ? (
               <div className="py-8 text-center text-[11px] text-zinc-500">
                 {trimmedQuery
                   ? `No matches for "${searchQuery.trim()}"`
                   : agendaMode === 'day'
                   ? `Nothing scheduled on ${formatReadableDayHeader(selectedDate, todayKey)}`
-                  : 'No events or dated notes in the next 7 days'}
+                  : 'No events, tasks, or dated notes in the next 7 days'}
               </div>
             ) : (
               groupedAgenda.map((group) => (
@@ -734,6 +1023,17 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 px-0.5">
                     {formatReadableDayHeader(group.dateKey, todayKey)}
                   </div>
+
+                  {/* Overdue Open Tasks Block (surfaced at top of Today's agenda) */}
+                  {group.overdueTasks.length > 0 && (
+                    <div className="space-y-1 pb-1">
+                      <div className="flex items-center gap-1 text-[10px] font-semibold text-rose-300/90 px-0.5">
+                        <AlertCircle className="w-2.5 h-2.5 shrink-0" />
+                        <span>Overdue ({group.overdueTasks.length})</span>
+                      </div>
+                      {group.overdueTasks.map((task) => renderTaskCard(task, 'overdue', true))}
+                    </div>
+                  )}
 
                   {group.items.map((ev) => {
                     const isExpanded = expandedEventId === ev.id;
@@ -1081,10 +1381,41 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                     );
                   })}
 
-                  {/* Dated Workspace Notes Block (below meetings) */}
+                  {/* Tasks Due On This Day (below meetings, above dated notes) */}
+                  {group.tasks.length > 0 && (
+                    <div
+                      className={
+                        group.items.length > 0 || group.overdueTasks.length > 0
+                          ? 'pt-1 space-y-1'
+                          : 'space-y-1'
+                      }
+                    >
+                      {(group.items.length > 0 ||
+                        group.overdueTasks.length > 0 ||
+                        group.notes.length > 0) && (
+                        <div className="flex items-center gap-1 text-[10px] font-medium text-amber-300/85 px-0.5 pt-0.5">
+                          <CheckSquare className="w-2.5 h-2.5 shrink-0" />
+                          <span>Tasks ({group.tasks.length})</span>
+                        </div>
+                      )}
+                      {group.tasks.map((task) => renderTaskCard(task, `day-${group.dateKey}`))}
+                    </div>
+                  )}
+
+                  {/* Dated Workspace Notes Block (below meetings and tasks) */}
                   {group.notes.length > 0 && (
-                    <div className={group.items.length > 0 ? 'pt-1 space-y-1' : 'space-y-1'}>
-                      {group.items.length > 0 && (
+                    <div
+                      className={
+                        group.items.length > 0 ||
+                        group.tasks.length > 0 ||
+                        group.overdueTasks.length > 0
+                          ? 'pt-1 space-y-1'
+                          : 'space-y-1'
+                      }
+                    >
+                      {(group.items.length > 0 ||
+                        group.tasks.length > 0 ||
+                        group.overdueTasks.length > 0) && (
                         <div className="flex items-center gap-1 text-[10px] font-medium text-purple-300/80 px-0.5 pt-0.5">
                           <FileText className="w-2.5 h-2.5 shrink-0" />
                           <span>Notes ({group.notes.length})</span>
@@ -1136,7 +1467,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
           <div className="px-3 py-1.5 border-t border-workspace-border flex items-center justify-between text-[10px] text-zinc-500 shrink-0">
             <span>
               {sources.length === 0
-                ? 'Local dated notes'
+                ? 'Workspace schedule'
                 : isSyncing
                 ? 'Syncing calendars...'
                 : lastSyncedAt
@@ -1144,15 +1475,26 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                 : 'Not synced yet'}
             </span>
             <span>
-              {sources.length > 0 && showDatedNotes
-                ? `${visibleEvents.length} events · ${datedNotes.length} notes`
-                : sources.length > 0
-                ? `${visibleEvents.length} events`
-                : `${datedNotes.length} notes`}
+              {[
+                sources.length > 0 ? `${visibleEvents.length} events` : null,
+                showTasks && workspaceTree ? `${openDatedTaskCount} tasks` : null,
+                showDatedNotes && workspaceTree ? `${datedNotes.length} notes` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </span>
           </div>
         </>
       )}
+
+      <DueDatePickerPopover
+        anchorEl={duePickerTarget?.anchorEl ?? null}
+        currentDueDate={duePickerTarget?.task.dueDate ?? ''}
+        todayStr={todayKey}
+        weekStartsOn={weekStartsOn}
+        onSelectDate={(nextDate) => void handleSelectDueDate(nextDate)}
+        onClose={() => setDuePickerTarget(null)}
+      />
     </div>
   );
 };
