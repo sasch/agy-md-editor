@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.16.0)
+# AGY Markdown Editor (v0.17.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -27,7 +27,8 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - Multi-tab document management with unsaved indicator (`•`), session persistence across restarts, and middle-click to close.
   - All folders expanded by default, with toolbar controls to **Expand All**, **Collapse All**, and **Sort Files** (Name A–Z / Z–A, Modified Newest / Oldest, always keeping folders A–Z at the top), plus an always-visible live filename filter bar.
   - **Recent Files & Reopen Closed Tab (`Ctrl+Shift+T`)**: Per-workspace Most Recently Used (MRU) list with favorite pinning in a collapsible Explorer **Recent** section, **File → Open Recent** submenu, and **Quick Open (`Ctrl+Shift+P`)**, automatically synced on rename/move/delete.
-  - Inline creation (**New File** / **New Folder** via folder right-click or header buttons; defaults extensionless names to `.md` while preserving `.txt` or any custom extension), `F2` inline rename, drag-and-drop moving, and a fuzzy **Move to...** folder picker with automatic bidirectional Markdown link rewriting.
+  - Inline creation (**New File** / **New Folder** via folder right-click or header buttons; pre-fills today's generated date prefix for Markdown notes with cursor at the end, strips dangling separators for date-only notes with collision auto-increment, and preserves `.txt` or any custom extension), `F2` inline rename, drag-and-drop moving, and a fuzzy **Move to...** folder picker with automatic bidirectional Markdown link rewriting.
+  - **Dated New Notes & Configurable Template (`Settings → Notes`)**: Both Explorer **New File** and <kbd>Ctrl+N</kbd> / Tab **+** generate date-prefixed notes (syncing with the Calendar Dated Notes format by default) and apply a customizable Markdown template (`{{date}}`, `{{title}}`, `{{time}}`, `{{weekday}}`, `{{year}}`, `{{month}}`, `{{day}}`) with live previews and one-click **Reset to Default**.
 - **🖼️ Clipboard Image Pasting**:
   - Paste screenshots or copied images directly into documents with <kbd>Ctrl+V</kbd>.
   - Automatically saves images to workspace `assets/image-YYYYMMDD-HHmmss.png` and renders inline live.
@@ -61,7 +62,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🪟 Window State & Dynamic Window Title**:
   - Defaults to `950 × 1280` on first launch (clamped automatically on smaller displays) and remembers your last window size, screen position, and maximized state across restarts.
   - Guided first-start Workspace Setup popup (open existing folder, create new folder with starter `Welcome.md`, or clone a Git repo) so fresh launches never open the executable folder.
-  - Live window title displaying: `AGY Markdown Editor v0.16.0 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.17.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **📅 iCal Calendar & Meeting Notes (`Ctrl+Alt+K`)**:
