@@ -147,6 +147,23 @@ Pre-compiled standalone binaries for **Linux** (x86_64) and **Windows** (x86_64)
 1. Download `agy-md-editor.exe` from the latest release.
 2. Double-click to run. (Requires Microsoft Edge WebView2, included by default on Windows 10 and 11).
 
+#### Blocked on first launch (Windows / Corporate PCs)
+When you download an `.exe` file through a browser, Windows attaches a hidden "Mark of the Web" tag to flag it as an internet download. Because `agy-md-editor.exe` is not digitally code-signed yet, Windows SmartScreen or corporate security policies may block it from starting and make it look like administrator rights are required.
+
+You do not need admin rights. Clear the download tag once:
+
+1. Right-click `agy-md-editor.exe` and open **Properties**.
+2. At the bottom of the **General** tab, check **Unblock** next to the security notice.
+3. Click **Apply** and **OK**, then launch the app normally.
+
+Or run the equivalent command in PowerShell from the folder containing the file:
+
+```powershell
+Unblock-File .\agy-md-editor.exe
+```
+
+This step is only needed when you download the `.exe` manually through a browser. Updates installed via the built-in updater do not receive the browser download tag.
+
 ---
 
 ## 🛠️ Building from Source
