@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { FileNode, TabItem, TabViewState, GitStatus, WorkspaceInfo, StartupState } from './types/workspace';
 import {
   fetchWorkspaceTree,
@@ -59,6 +59,14 @@ import {
   renderEventSnippet,
   renderEventTemplate,
 } from './utils/calendarTemplates';
+import {
+  NewNoteConfig,
+  buildNewTabNoteMetadata,
+  extractTitleFromNoteFilename,
+  isStandardMarkdownFilename,
+  renderNewNoteTemplate,
+  resolveNewNoteDateFormat,
+} from './utils/noteTemplates';
 import { CalendarSidebar } from './components/Calendar/CalendarSidebar';
 import { TabBar } from './components/Tabs/TabBar';
 import { FileTree } from './components/Sidebar/FileTree';
@@ -979,20 +987,51 @@ export function App() {
     }
   };
 
+  const untitledSeqRef = useRef(0);
+
+  const newNoteConfig = useMemo<NewNoteConfig>(
+    () => ({
+      useDatedFilename: editorSettings.newNoteUseDatedFilename,
+      dateFormatMode: editorSettings.newNoteDateFormatMode,
+      customDateFormat: editorSettings.newNoteDateFormat,
+      calendarDateFormat: editorSettings.calendarNoteDateFormat,
+      filenamePattern: editorSettings.newNoteFilenamePattern,
+      useTemplate: editorSettings.newNoteUseTemplate,
+      template: editorSettings.newNoteTemplate,
+    }),
+    [
+      editorSettings.newNoteUseDatedFilename,
+      editorSettings.newNoteDateFormatMode,
+      editorSettings.newNoteDateFormat,
+      editorSettings.calendarNoteDateFormat,
+      editorSettings.newNoteFilenamePattern,
+      editorSettings.newNoteUseTemplate,
+      editorSettings.newNoteTemplate,
+    ]
+  );
+
   // Create new untitled note tab
-  const handleNewTab = () => {
-    const id = `untitled-${Date.now()}.md`;
+  const handleNewTab = useCallback(() => {
+    untitledSeqRef.current += 1;
+    const id = `untitled-${Date.now()}-${untitledSeqRef.current}.md`;
+    const now = new Date();
+    const existingTabNames = tabsRef.current.map((t) => t.name);
+    const { name, title } = buildNewTabNoteMetadata(newNoteConfig, existingTabNames, now);
+    const dateFormat = resolveNewNoteDateFormat(newNoteConfig);
+    const content = newNoteConfig.useTemplate
+      ? renderNewNoteTemplate(newNoteConfig.template, { title, dateFormat, now })
+      : '';
     const newTab: TabItem = {
       id,
       path: id,
-      name: 'Untitled.md',
-      content: '# Untitled Note\n\nStart typing here...\n',
+      name,
+      content,
       originalContent: '',
       isDirty: true,
     };
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(id);
-  };
+  }, [newNoteConfig]);
 
   // Create new untitled Mermaid diagram tab
   const handleNewMermaidTab = () => {
@@ -1512,6 +1551,14 @@ export function App() {
           await saveFile(fullPath, createStarterObsidianExcalidrawMd());
         } else if (isExcalidrawFile(fullPath)) {
           await saveFile(fullPath, createStarterExcalidrawJson());
+        } else if (newNoteConfig.useTemplate && isStandardMarkdownFilename(fullPath)) {
+          const dateFormat = resolveNewNoteDateFormat(newNoteConfig);
+          const title = extractTitleFromNoteFilename(name, dateFormat);
+          const content = renderNewNoteTemplate(newNoteConfig.template, {
+            title,
+            dateFormat,
+          });
+          await saveFile(fullPath, content);
         }
       }
       await loadWorkspace();
@@ -1964,7 +2011,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTabId, tabs, activeTab, autoSave, toggleOutline, openSettingsAt, syncTabFromDisk, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
+  }, [activeTabId, tabs, activeTab, autoSave, toggleOutline, openSettingsAt, syncTabFromDisk, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleNewTab, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
 
   return (
     <div className="flex flex-col h-full bg-workspace-bg text-workspace-text select-none">
@@ -2239,6 +2286,7 @@ export function App() {
                   workspaceRoot={workspaceInfo?.workspace}
                   activeFilePath={activeTab?.path}
                   recentFiles={recentFiles}
+                  newNoteConfig={newNoteConfig}
                   onOpenFile={handleOpenFile}
                   onTogglePinRecent={handleTogglePinRecent}
                   onRemoveRecent={handleRemoveRecent}

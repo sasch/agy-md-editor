@@ -58,8 +58,17 @@ import {
   normalizeExcludedFolders,
   resolveWorkspaceExcludedFolders,
 } from '../../utils/tasksUtils';
+import {
+  DEFAULT_NEW_NOTE_FILENAME_PATTERN,
+  DEFAULT_NEW_NOTE_TEMPLATE,
+  NEW_NOTE_FILENAME_PLACEHOLDERS,
+  NEW_NOTE_TEMPLATE_PLACEHOLDERS,
+  NewNoteDateFormatMode,
+  buildNoteFilenameFromPattern,
+  resolveNewNoteDateFormat,
+} from '../../utils/noteTemplates';
 
-export type SettingsTab = 'general' | 'editor' | 'git' | 'calendar' | 'people' | 'tasks';
+export type SettingsTab = 'general' | 'editor' | 'notes' | 'git' | 'calendar' | 'people' | 'tasks';
 
 export interface EditorSettings {
   autoSave: boolean;
@@ -72,6 +81,12 @@ export interface EditorSettings {
   spellcheckMode: SpellcheckMode;
   smartTypography: boolean;
   checkUpdatesOnStartup: boolean;
+  newNoteUseDatedFilename: boolean;
+  newNoteDateFormatMode: NewNoteDateFormatMode;
+  newNoteDateFormat: string;
+  newNoteFilenamePattern: string;
+  newNoteUseTemplate: boolean;
+  newNoteTemplate: string;
   calendarSyncIntervalMin: number;
   calendarWeekStartsOn: CalendarWeekStart;
   calendarTimeFormat: CalendarTimeFormat;
@@ -99,6 +114,12 @@ const DEFAULT_SETTINGS: EditorSettings = {
   spellcheckMode: 'both',
   smartTypography: true,
   checkUpdatesOnStartup: true,
+  newNoteUseDatedFilename: true,
+  newNoteDateFormatMode: 'calendar',
+  newNoteDateFormat: DEFAULT_CALENDAR_NOTE_DATE_FORMAT,
+  newNoteFilenamePattern: DEFAULT_NEW_NOTE_FILENAME_PATTERN,
+  newNoteUseTemplate: true,
+  newNoteTemplate: DEFAULT_NEW_NOTE_TEMPLATE,
   calendarSyncIntervalMin: 15,
   calendarWeekStartsOn: 'monday',
   calendarTimeFormat: '24h',
@@ -223,6 +244,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const initial = loadSettings().calendarNoteDateFormat || DEFAULT_CALENDAR_NOTE_DATE_FORMAT;
     return !CALENDAR_NOTE_DATE_PRESETS.some((p) => p.id === initial);
   });
+  const [isCustomNewNoteDateFormat, setIsCustomNewNoteDateFormat] = useState<boolean>(() => {
+    const initial = loadSettings();
+    return (
+      initial.newNoteDateFormatMode === 'custom' &&
+      !CALENDAR_NOTE_DATE_PRESETS.some(
+        (p) => p.id === (initial.newNoteDateFormat || DEFAULT_CALENDAR_NOTE_DATE_FORMAT)
+      )
+    );
+  });
 
   useEffect(() => {
     if (isOpen) {
@@ -233,6 +263,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         !CALENDAR_NOTE_DATE_PRESETS.some(
           (p) => p.id === (loaded.calendarNoteDateFormat || DEFAULT_CALENDAR_NOTE_DATE_FORMAT)
         )
+      );
+      setIsCustomNewNoteDateFormat(
+        loaded.newNoteDateFormatMode === 'custom' &&
+          !CALENDAR_NOTE_DATE_PRESETS.some(
+            (p) => p.id === (loaded.newNoteDateFormat || DEFAULT_CALENDAR_NOTE_DATE_FORMAT)
+          )
       );
       setSavedNotice(false);
       setIsFormOpen(false);
@@ -545,6 +581,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     handleChange('calendarNoteTemplate', `${settings.calendarNoteTemplate}${token}`);
   };
 
+  const handleAppendNewNoteTemplateToken = (token: string) => {
+    handleChange('newNoteTemplate', `${settings.newNoteTemplate}${token}`);
+  };
+
+  const handleAppendNewNoteFilenameToken = (token: string) => {
+    handleChange('newNoteFilenamePattern', `${settings.newNoteFilenamePattern}${token}`);
+  };
+
+  const handleUpdateNewNoteDateSelection = (val: string) => {
+    if (val === '__calendar__') {
+      setIsCustomNewNoteDateFormat(false);
+      const updated: EditorSettings = {
+        ...settings,
+        newNoteDateFormatMode: 'calendar',
+      };
+      setSettings(updated);
+      saveSettings(updated);
+      onSettingsChanged(updated);
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 1500);
+      return;
+    }
+    if (val === '__custom__') {
+      setIsCustomNewNoteDateFormat(true);
+      const updated: EditorSettings = {
+        ...settings,
+        newNoteDateFormatMode: 'custom',
+      };
+      setSettings(updated);
+      saveSettings(updated);
+      onSettingsChanged(updated);
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 1500);
+      return;
+    }
+    setIsCustomNewNoteDateFormat(false);
+    const updated: EditorSettings = {
+      ...settings,
+      newNoteDateFormatMode: 'custom',
+      newNoteDateFormat: val,
+    };
+    setSettings(updated);
+    saveSettings(updated);
+    onSettingsChanged(updated);
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 1500);
+  };
+
   return (
     <div
       onClick={onClose}
@@ -594,6 +678,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               <Type className="w-3.5 h-3.5" />
               <span>Editor</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('notes')}
+              className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                activeTab === 'notes'
+                  ? 'bg-emerald-600/20 text-emerald-400 border border-emerald-500/30'
+                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Notes</span>
             </button>
 
             <button
@@ -824,6 +920,221 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </button>
                     ))}
                   </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'notes' && (
+              <div className="space-y-4">
+                {/* Dated New Note Filenames */}
+                <div className="space-y-3 pb-4 border-b border-zinc-800/60">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-medium text-zinc-100">Prefix New Notes with Date</div>
+                      <div className="text-zinc-400 text-[11px]">
+                        Pre-fill today&apos;s generated date in Explorer &ldquo;New File&rdquo; and Ctrl+N tabs
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.newNoteUseDatedFilename}
+                      onChange={(e) => handleChange('newNoteUseDatedFilename', e.target.checked)}
+                      className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-emerald-600 focus:ring-0 cursor-pointer"
+                    />
+                  </div>
+
+                  {settings.newNoteUseDatedFilename && (
+                    <div className="space-y-3 pt-1">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="font-medium text-zinc-100">Date Format</div>
+                          <div className="text-zinc-400 text-[11px]">
+                            Syncs with Calendar Dated Notes by default so new notes appear in the Calendar sidebar
+                          </div>
+                        </div>
+                        <div className="relative shrink-0">
+                          <select
+                            value={
+                              settings.newNoteDateFormatMode === 'calendar'
+                                ? '__calendar__'
+                                : isCustomNewNoteDateFormat
+                                  ? '__custom__'
+                                  : settings.newNoteDateFormat || DEFAULT_CALENDAR_NOTE_DATE_FORMAT
+                            }
+                            onChange={(e) => handleUpdateNewNoteDateSelection(e.target.value)}
+                            className="appearance-none bg-zinc-800 border border-zinc-700 rounded-lg pl-3 pr-8 py-1.5 text-zinc-100 focus:outline-none focus:border-emerald-500 text-xs cursor-pointer"
+                          >
+                            <option value="__calendar__" className="bg-zinc-900">
+                              Sync with Calendar ({settings.calendarNoteDateFormat || DEFAULT_CALENDAR_NOTE_DATE_FORMAT})
+                            </option>
+                            {CALENDAR_NOTE_DATE_PRESETS.map((preset) => (
+                              <option key={preset.id} value={preset.id} className="bg-zinc-900">
+                                {preset.label}
+                              </option>
+                            ))}
+                            <option value="__custom__" className="bg-zinc-900">
+                              Custom pattern...
+                            </option>
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-zinc-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                      </div>
+
+                      {settings.newNoteDateFormatMode === 'custom' && isCustomNewNoteDateFormat && (
+                        <div className="space-y-1">
+                          <input
+                            type="text"
+                            value={settings.newNoteDateFormat}
+                            onChange={(e) => handleChange('newNoteDateFormat', e.target.value)}
+                            placeholder="e.g. YYYY-MM-DD or DD.MM.YYYY"
+                            className="w-full bg-zinc-800 border border-zinc-700 rounded px-2.5 py-1.5 text-zinc-100 text-xs font-mono focus:outline-none focus:border-emerald-500"
+                          />
+                          {!formatSampleDatePattern(settings.newNoteDateFormat || '') && (
+                            <div className="text-[11px] text-amber-300 flex items-center gap-1.5">
+                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>Pattern must include YYYY, MM, and DD tokens. Falling back to YYYY-MM-DD.</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="font-medium text-zinc-100">Filename Pattern</div>
+                            <div className="text-zinc-400 text-[11px]">
+                              Press Enter without a title in Explorer to create a date-only note
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleChange('newNoteFilenamePattern', DEFAULT_NEW_NOTE_FILENAME_PATTERN)
+                            }
+                            className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+                            title="Restore default filename pattern"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Reset</span>
+                          </button>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={settings.newNoteFilenamePattern}
+                          onChange={(e) => handleChange('newNoteFilenamePattern', e.target.value)}
+                          placeholder={DEFAULT_NEW_NOTE_FILENAME_PATTERN}
+                          className="w-full bg-zinc-800 border border-zinc-700 rounded px-2.5 py-1.5 text-zinc-200 text-xs font-mono focus:outline-none focus:border-emerald-500"
+                        />
+
+                        <div className="flex flex-wrap gap-1">
+                          {NEW_NOTE_FILENAME_PLACEHOLDERS.map((item) => (
+                            <button
+                              key={item.token}
+                              type="button"
+                              onClick={() => handleAppendNewNoteFilenameToken(item.token)}
+                              title={`${item.description} (click to append)`}
+                              className="px-1.5 py-0.5 rounded bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700/70 text-[10px] font-mono text-emerald-300 transition-colors"
+                            >
+                              {item.token}
+                            </button>
+                          ))}
+                        </div>
+
+                        {(() => {
+                          const effectiveDateFmt = resolveNewNoteDateFormat({
+                            dateFormatMode: settings.newNoteDateFormatMode,
+                            customDateFormat: settings.newNoteDateFormat,
+                            calendarDateFormat: settings.calendarNoteDateFormat,
+                          });
+                          const previewWithTitle = buildNoteFilenameFromPattern(
+                            settings.newNoteFilenamePattern,
+                            effectiveDateFmt,
+                            'Project Notes'
+                          );
+                          const previewDateOnly = buildNoteFilenameFromPattern(
+                            settings.newNoteFilenamePattern,
+                            effectiveDateFmt,
+                            ''
+                          );
+                          return (
+                            <div className="text-[11px] text-zinc-400 space-y-0.5 pt-0.5">
+                              <div>
+                                With title:{' '}
+                                <code className="text-zinc-200 font-mono">{previewWithTitle}</code>
+                              </div>
+                              <div>
+                                Date only:{' '}
+                                <code className="text-zinc-200 font-mono">{previewDateOnly}</code>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Default New Note Template */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-medium text-zinc-100">Apply Default Template to New Notes</div>
+                      <div className="text-zinc-400 text-[11px]">
+                        Populate new Markdown notes created via Explorer or Ctrl+N with a starter template
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.newNoteUseTemplate}
+                      onChange={(e) => handleChange('newNoteUseTemplate', e.target.checked)}
+                      className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-emerald-600 focus:ring-0 cursor-pointer"
+                    />
+                  </div>
+
+                  {settings.newNoteUseTemplate && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="font-medium text-zinc-100">New Note Markdown Template</div>
+                          <div className="text-zinc-400 text-[11px]">
+                            Placeholders are replaced automatically when creating a new Markdown note
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleChange('newNoteTemplate', DEFAULT_NEW_NOTE_TEMPLATE)}
+                          className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
+                          title="Restore default note template"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Reset</span>
+                        </button>
+                      </div>
+
+                      <textarea
+                        value={settings.newNoteTemplate}
+                        onChange={(e) => handleChange('newNoteTemplate', e.target.value)}
+                        rows={9}
+                        spellCheck={false}
+                        className="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-2.5 text-[11px] font-mono text-zinc-200 focus:outline-none focus:border-emerald-500 leading-relaxed"
+                      />
+
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {NEW_NOTE_TEMPLATE_PLACEHOLDERS.map((item) => (
+                          <button
+                            key={item.token}
+                            type="button"
+                            onClick={() => handleAppendNewNoteTemplateToken(item.token)}
+                            title={`${item.description} (click to append)`}
+                            className="px-1.5 py-0.5 rounded bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700/70 text-[10px] font-mono text-emerald-300 transition-colors"
+                          >
+                            {item.token}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

@@ -31,6 +31,12 @@ import {
 } from 'lucide-react';
 import { isExcalidrawFile, isMermaidFile } from '../../utils/diagramFiles';
 import { RecentFileEntry, formatCompactRelativeTime } from '../../utils/recentFiles';
+import {
+  ExplorerNotePrefill,
+  NewNoteConfig,
+  buildExplorerNewNotePrefill,
+  resolveExplorerNewFileName,
+} from '../../utils/noteTemplates';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 import { MoveItemModal, MoveTargetItem } from './MoveItemModal';
 
@@ -51,6 +57,7 @@ interface FileTreeProps {
   workspaceRoot?: string;
   activeFilePath?: string;
   recentFiles?: RecentFileEntry[];
+  newNoteConfig?: NewNoteConfig;
   onOpenFile: (path: string) => void;
   onTogglePinRecent?: (path: string) => void;
   onRemoveRecent?: (path: string) => void;
@@ -71,6 +78,7 @@ interface CreatingState {
   parentPath: string;
   isDir: boolean;
   defaultExt?: '.md' | '.mmd' | '.excalidraw';
+  prefill?: ExplorerNotePrefill;
 }
 
 interface DragState {
@@ -92,21 +100,6 @@ function isValidDropTarget(source: DragState | null, targetDir: string): boolean
     }
   }
   return true;
-}
-
-function normalizeNewItemName(
-  rawName: string,
-  isDir: boolean,
-  defaultExt: '.md' | '.mmd' | '.excalidraw' = '.md'
-): string | null {
-  const trimmed = rawName.trim();
-  if (!trimmed || trimmed === '.' || trimmed === '..' || trimmed.includes('/') || trimmed.includes('\\')) {
-    return null;
-  }
-  if (!isDir && !trimmed.includes('.')) {
-    return `${trimmed}${defaultExt}`;
-  }
-  return trimmed;
 }
 
 function compareNodes(a: FileNode, b: FileNode, sortMode: ExplorerSortMode): number {
@@ -205,6 +198,8 @@ interface InlineInputRowProps {
   isDir: boolean;
   initialValue?: string;
   selectBaseName?: boolean;
+  cursorPosition?: number;
+  cancelIfUnchangedOnBlur?: boolean;
   placeholder: string;
   onSubmit: (value: string) => void;
   onCancel: () => void;
@@ -215,6 +210,8 @@ const InlineInputRow: React.FC<InlineInputRowProps> = ({
   isDir,
   initialValue = '',
   selectBaseName = false,
+  cursorPosition,
+  cancelIfUnchangedOnBlur = false,
   placeholder,
   onSubmit,
   onCancel,
@@ -227,7 +224,10 @@ const InlineInputRow: React.FC<InlineInputRowProps> = ({
     const el = inputRef.current;
     if (!el) return;
     el.focus();
-    if (initialValue) {
+    if (typeof cursorPosition === 'number') {
+      const pos = Math.max(0, Math.min(cursorPosition, initialValue.length));
+      el.setSelectionRange(pos, pos);
+    } else if (initialValue) {
       if (selectBaseName && !isDir) {
         const dotIdx = initialValue.lastIndexOf('.');
         if (dotIdx > 0) {
@@ -239,7 +239,7 @@ const InlineInputRow: React.FC<InlineInputRowProps> = ({
         el.select();
       }
     }
-  }, [initialValue, selectBaseName, isDir]);
+  }, [initialValue, selectBaseName, cursorPosition, isDir]);
 
   const finishSubmit = () => {
     if (doneRef.current) return;
@@ -256,6 +256,14 @@ const InlineInputRow: React.FC<InlineInputRowProps> = ({
     if (doneRef.current) return;
     doneRef.current = true;
     onCancel();
+  };
+
+  const handleBlur = () => {
+    if (cancelIfUnchangedOnBlur && value === initialValue) {
+      finishCancel();
+      return;
+    }
+    finishSubmit();
   };
 
   const paddingLeft = isDir ? level * 12 + 8 : level * 12 + 20;
@@ -287,7 +295,7 @@ const InlineInputRow: React.FC<InlineInputRowProps> = ({
             finishCancel();
           }
         }}
-        onBlur={finishSubmit}
+        onBlur={handleBlur}
         className="flex-1 min-w-0 bg-zinc-900 text-workspace-text text-xs px-1.5 py-0.5 rounded border border-blue-500 focus:outline-none placeholder:text-zinc-500"
       />
     </div>
@@ -446,6 +454,11 @@ const TreeNode: React.FC<TreeNodeProps> = ({
               <InlineInputRow
                 level={level + 1}
                 isDir={creating.isDir}
+                initialValue={creating.prefill?.initialValue}
+                cursorPosition={
+                  creating.prefill?.isDatedPrefill ? creating.prefill.cursorPosition : undefined
+                }
+                cancelIfUnchangedOnBlur={Boolean(creating.prefill?.isDatedPrefill)}
                 placeholder={getNewFilePlaceholder(creating)}
                 onSubmit={(rawName) => onSubmitCreate(node.path, rawName, creating.isDir)}
                 onCancel={onCancelCreate}
@@ -538,6 +551,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
   workspaceRoot,
   activeFilePath,
   recentFiles = [],
+  newNoteConfig,
   onOpenFile,
   onTogglePinRecent,
   onRemoveRecent,
@@ -782,13 +796,26 @@ export const FileTree: React.FC<FileTreeProps> = ({
     if (parentPath) {
       expandFolderPath(parentPath);
     }
-    setCreating({ parentPath, isDir, defaultExt });
+    const prefill =
+      !isDir && defaultExt === '.md' && newNoteConfig
+        ? buildExplorerNewNotePrefill(newNoteConfig)
+        : undefined;
+    setCreating({ parentPath, isDir, defaultExt, prefill });
   };
 
   const handleSubmitCreate = async (parentPath: string, rawName: string, isDir: boolean) => {
     const ext = creating?.defaultExt ?? '.md';
+    const prefill = creating?.prefill;
     setCreating(null);
-    const normalized = normalizeNewItemName(rawName, isDir, ext);
+    const normalized = resolveExplorerNewFileName({
+      rawInput: rawName,
+      isDir,
+      defaultExt: ext,
+      prefill,
+      config: newNoteConfig,
+      parentPath,
+      treeRoot: root,
+    });
     if (!normalized) return;
     await onCreateFile(parentPath, normalized, isDir);
   };
@@ -1371,6 +1398,11 @@ export const FileTree: React.FC<FileTreeProps> = ({
           <InlineInputRow
             level={0}
             isDir={creating.isDir}
+            initialValue={creating.prefill?.initialValue}
+            cursorPosition={
+              creating.prefill?.isDatedPrefill ? creating.prefill.cursorPosition : undefined
+            }
+            cancelIfUnchangedOnBlur={Boolean(creating.prefill?.isDatedPrefill)}
             placeholder={getNewFilePlaceholder(creating)}
             onSubmit={(rawName) => handleSubmitCreate('', rawName, creating.isDir)}
             onCancel={() => setCreating(null)}
