@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.17.0)
+# AGY Markdown Editor (v0.18.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -62,7 +62,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🪟 Window State & Dynamic Window Title**:
   - Defaults to `950 × 1280` on first launch (clamped automatically on smaller displays) and remembers your last window size, screen position, and maximized state across restarts.
   - Guided first-start Workspace Setup popup (open existing folder, create new folder with starter `Welcome.md`, or clone a Git repo) so fresh launches never open the executable folder.
-  - Live window title displaying: `AGY Markdown Editor v0.17.0 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.18.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **📅 iCal Calendar & Meeting Notes (`Ctrl+Alt+K`)**:
@@ -70,14 +70,14 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - Subscribe to multiple remote `.ics` / `webcal://` feeds (Google, Outlook, Nextcloud, Apple iCloud) and local `.ics` files stored globally in local app config (never inside workspace Git repos), with disk caching for instant startup and offline viewing plus configurable background auto-sync.
   - Parses recurring events (`RRULE`, `EXDATE`, `RECURRENCE-ID`), Windows/IANA timezones, and strips HTML and Teams/Zoom/Meet boilerplate footers while extracting join links.
   - One-click **New Note / Open Note** using a customizable target folder, filename pattern, and YAML frontmatter Markdown template in **Settings → Calendar**, plus **Insert into Active Note**, **Copy as Markdown**, **Open Event**, and **Join Meeting**.
-  - **Dated Workspace Notes in Calendar**: Automatically surfaces date-prefixed Markdown notes across your workspace (configurable on/off toggle and date format presets/custom `YYYY`/`MM`/`DD` pattern under **Settings → Calendar**, plus a quick **Notes** pill in the sidebar) with mini-calendar dots and 1-click open.
+  - **Dated Workspace Notes & Tasks in Calendar**: Automatically surfaces date-prefixed Markdown notes (purple **Notes** pill) and workspace tasks with due dates (amber **Tasks** pill, open-task mini-calendar dots, **Overdue** block on Today, checkbox toggling, jump-to-line, and inline due-date rescheduling/clearing) inside the Calendar sidebar — even without iCal feeds configured.
 - **👥 People Database, `@` Mentions & Relationship Graph (`Ctrl+Alt+P`)**:
   - Stores people as plain Git-friendly Markdown files with YAML frontmatter (`name`, `role`, `org`, `email`, `aliases`, `tags`) in a per-workspace configurable folder (default `People/`, with an in-app folder picker, native Browse dialog, and live count preview under **Settings → People**), automatically updating links and the folder setting when renamed or moved.
   - Dedicated left **People Sidebar** to browse, filter, and sort people (including an **Open Tasks** filter), inspect per-person backlinks grouped by note & section with click-to-jump, and toggle `- [ ]` action items mentioning them directly from the sidebar.
   - Interactive **People Relationship Graph** mapping co-mentions across notes and profile-to-profile links with drag/pan/zoom, Org/Tag/Person coloring, shared-notes filtering, and clickable edges revealing the exact notes connecting any two people.
 - **✅ Tasks Summary Sidebar (`Ctrl+Alt+T`)**:
   - Aggregates all standard Markdown checkboxes (`- [ ]` / `- [x]`) and nested sub-tasks across your workspace with clickable **Open / Overdue / Today / Done** summary counters, live search, in-place checkbox toggling, and click-to-jump to source lines.
-  - Parses both Obsidian Tasks emoji and plain-text metadata (`📅 YYYY-MM-DD`, `due:YYYY-MM-DD`, `@due(...)`, `🔺/⏫/🔼/🔽`, `p0–p3`, `!high/!med/!low`, `#tags`, and `@people` links).
+  - Parses both Obsidian Tasks emoji and plain-text metadata (`📅 YYYY-MM-DD`, `due:YYYY-MM-DD`, `@due(...)`, `[due:: YYYY-MM-DD]`, `🔺/⏫/🔼/🔽`, `p0–p3`, `!high/!med/!low`, `#tags`, and `@people` links), with an inline due-date picker popover (Today / Tomorrow / Next Week presets, mini-month grid, and Clear) and configurable **Default Due Date Format** under **Settings → Tasks**.
   - Switchable grouping (**Note**, **Due Date**, **Priority**, **Person**, **Folder**, **Flat List**), sorting (**Modified**, **Due Date**, **Priority**, **Note A–Z**, **Text A–Z** with Asc/Desc toggle), collapsible filters, and per-workspace **Excluded Folders** under **Settings → Tasks**.
 - **🌿 Built-in Git Source Control & Graph**:
   - Clone and pull public GitHub repositories directly in the open workspace folder (or a `<repo-name>/` subfolder when non-empty) — works out-of-the-box via a built-in pure-Go fallback even without `git` installed or in `PATH`.
