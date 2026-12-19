@@ -13,12 +13,21 @@ export type NewNoteDateFormatMode = 'calendar' | 'custom';
 
 export const DEFAULT_NEW_NOTE_FILENAME_PATTERN = '{{date}} - {{title}}.md';
 
-export const DEFAULT_NEW_NOTE_TEMPLATE = `---
+export const PREVIOUS_DEFAULT_NEW_NOTE_TEMPLATE = `---
 title: "{{title}}"
 date: {{date}}
 ---
 
 # {{title}}
+
+`;
+
+export const DEFAULT_NEW_NOTE_TEMPLATE = `---
+title: "{{date}} - {{title}}"
+date: {{date}}
+---
+
+# {{date}} - {{title}}
 
 `;
 
@@ -311,6 +320,8 @@ export function resolveExplorerNewFileName(options: {
 
 /**
  * Builds the generated filename and default template title for a new Ctrl+N / Tab "+" unsaved tab.
+ * Uses a date-only filename (e.g. "2026-12-19.md", auto-incrementing on collision) and empty title
+ * so the rendered template starts cleanly with today's date instead of "Untitled".
  */
 export function buildNewTabNoteMetadata(
   config: Pick<
@@ -321,14 +332,12 @@ export function buildNewTabNoteMetadata(
   now: Date = new Date()
 ): { name: string; title: string } {
   if (!config.useDatedFilename) {
-    return { name: 'Untitled.md', title: 'Untitled' };
+    return { name: 'Untitled.md', title: '' };
   }
 
   const dateFormat = resolveNewNoteDateFormat(config);
   const pattern = (config.filenamePattern || DEFAULT_NEW_NOTE_FILENAME_PATTERN).trim();
-  const hasTitleToken = pattern.includes('{{title}}');
-  const rawTitle = hasTitleToken ? 'Untitled' : formatDateWithPattern(now, dateFormat);
-  const baseName = buildNoteFilenameFromPattern(pattern, dateFormat, hasTitleToken ? 'Untitled' : '', now);
+  const baseName = buildNoteFilenameFromPattern(pattern, dateFormat, '', now);
 
   const lowerNames = new Set(existingTabNames.map((n) => n.toLowerCase()));
   const finalName = deduplicateGeneratedFilename(baseName, (candidate) =>
@@ -337,29 +346,33 @@ export function buildNewTabNoteMetadata(
 
   return {
     name: finalName,
-    title: rawTitle,
+    title: '',
   };
 }
 
 /**
- * Extracts a human-readable note title from a Markdown filename.
+ * Extracts the custom title portion from a Markdown filename.
  * - "2026-12-19 - Sprint Plan.md" -> "Sprint Plan"
- * - "2026-12-19.md" -> "2026-12-19"
- * - "2026-12-19 (2).md" -> "2026-12-19 (2)"
+ * - "2026-12-19.md" -> ""
+ * - "2026-12-19 (2).md" -> ""
  * - "Meeting Notes.md" -> "Meeting Notes"
  */
 export function extractTitleFromNoteFilename(fileName: string, dateFormat: string): string {
   const baseName = fileName.split(/[/\\]/).pop() || fileName;
   const stem = baseName.replace(/\.(md|markdown)$/i, '').trim();
-  if (!stem) return 'Untitled';
+  if (!stem) return '';
 
   const parsed = parseDatedNoteFilename(baseName, dateFormat);
   if (parsed) {
-    // Keep full stem for auto-incremented date-only notes like "2026-12-19 (2)"
-    if (/^\(\d+\)$/.test(parsed.title)) {
-      return stem;
+    const compiled = compileNoteDatePattern(dateFormat);
+    const match = compiled?.regex.exec(stem);
+    const matchedPrefix = match?.[1] ?? '';
+    const remainder = stem.slice(matchedPrefix.length).replace(/^[\s._\-–—:|]+/, '').trim();
+    // Date-only notes (including auto-incremented copies like "2026-12-19 (2)") have no custom title
+    if (!remainder || /^\(\d+\)$/.test(remainder)) {
+      return '';
     }
-    return parsed.title;
+    return remainder;
   }
 
   return stem;
@@ -367,6 +380,10 @@ export function extractTitleFromNoteFilename(fileName: string, dateFormat: strin
 
 /**
  * Renders the user's configured general note Markdown template for a new note.
+ * When title is empty:
+ * - On lines that also include a date token (e.g. "# {{date}} - {{title}}"), strips the
+ *   dangling separator around {{title}} so it renders cleanly as "# 2026-12-19".
+ * - On lines with {{title}} alone (e.g. custom "# {{title}}"), falls back to today's formatted date.
  */
 export function renderNewNoteTemplate(
   template: string,
@@ -378,10 +395,7 @@ export function renderNewNoteTemplate(
 ): string {
   const now = options.now ?? new Date();
   const tokens = buildDateTokenMap(now, options.dateFormat, false);
-  const values: Record<string, string> = {
-    ...tokens,
-    title: options.title.trim() || tokens.date,
-  };
+  const rawTitle = options.title.trim();
 
   const normalized = (template || DEFAULT_NEW_NOTE_TEMPLATE).replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
@@ -389,7 +403,7 @@ export function renderNewNoteTemplate(
   const rendered: string[] = [];
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    let line = lines[i];
     if (i === 0 && line.trim() === '---') {
       inFrontmatter = true;
       rendered.push(line);
@@ -400,6 +414,24 @@ export function renderNewNoteTemplate(
       rendered.push(line);
       continue;
     }
+
+    const hasDateToken = /\{\{(date|year|month|day|weekday|time)\}\}/.test(line);
+    const effectiveTitle = rawTitle === tokens.date && hasDateToken ? '' : rawTitle;
+
+    if (!effectiveTitle && line.includes('{{title}}') && hasDateToken) {
+      // Remove dangling separator attached to the empty {{title}} placeholder
+      line = line
+        .replace(/\s*[-–—_|:]+\s*\{\{title\}\}/g, '')
+        .replace(/\{\{title\}\}\s*[-–—_|:]+\s*/g, '')
+        .replace(/\s+\{\{title\}\}/g, '')
+        .replace(/\{\{title\}\}\s+/g, '')
+        .replace(/\{\{title\}\}/g, '');
+    }
+
+    const values: Record<string, string> = {
+      ...tokens,
+      title: effectiveTitle || tokens.date,
+    };
 
     const replaced = line.replace(/\{\{([a-z_]+)\}\}/g, (match, key: string) => {
       if (!(key in values)) return match;

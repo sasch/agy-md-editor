@@ -265,30 +265,30 @@ describe('noteTemplates', () => {
   });
 
   describe('buildNewTabNoteMetadata & deduplicateGeneratedFilename', () => {
-    it('generates dated tab name and auto-increments across open tabs', () => {
+    it('generates date-only tab name and auto-increments across open tabs', () => {
       expect(buildNewTabNoteMetadata(baseConfig, [], SAMPLE_DATE)).toEqual({
-        name: '2026-12-19 - Untitled.md',
-        title: 'Untitled',
+        name: '2026-12-19.md',
+        title: '',
       });
 
       expect(
         buildNewTabNoteMetadata(
           baseConfig,
-          ['2026-12-19 - Untitled.md', '2026-12-19 - Untitled (2).md'],
+          ['2026-12-19.md', '2026-12-19 (2).md'],
           SAMPLE_DATE
         )
       ).toEqual({
-        name: '2026-12-19 - Untitled (3).md',
-        title: 'Untitled',
+        name: '2026-12-19 (3).md',
+        title: '',
       });
     });
 
-    it('returns Untitled.md when dated filenames are disabled', () => {
+    it('returns Untitled.md with empty title when dated filenames are disabled', () => {
       expect(
         buildNewTabNoteMetadata({ ...baseConfig, useDatedFilename: false }, [], SAMPLE_DATE)
       ).toEqual({
         name: 'Untitled.md',
-        title: 'Untitled',
+        title: '',
       });
     });
 
@@ -301,18 +301,16 @@ describe('noteTemplates', () => {
   });
 
   describe('extractTitleFromNoteFilename', () => {
-    it('extracts title after date prefix', () => {
+    it('extracts custom title after date prefix', () => {
       expect(extractTitleFromNoteFilename('2026-12-19 - Sprint Plan.md', 'YYYY-MM-DD')).toBe(
         'Sprint Plan'
       );
       expect(extractTitleFromNoteFilename('19.12.2026_Review.md', 'DD.MM.YYYY')).toBe('Review');
     });
 
-    it('falls back to formatted date for date-only notes and keeps full stem for numbered copies', () => {
-      expect(extractTitleFromNoteFilename('2026-12-19.md', 'YYYY-MM-DD')).toBe('2026-12-19');
-      expect(extractTitleFromNoteFilename('2026-12-19 (2).md', 'YYYY-MM-DD')).toBe(
-        '2026-12-19 (2)'
-      );
+    it('returns empty string for date-only notes and numbered date-only copies', () => {
+      expect(extractTitleFromNoteFilename('2026-12-19.md', 'YYYY-MM-DD')).toBe('');
+      expect(extractTitleFromNoteFilename('2026-12-19 (2).md', 'YYYY-MM-DD')).toBe('');
     });
 
     it('uses stem for non-dated notes', () => {
@@ -321,15 +319,64 @@ describe('noteTemplates', () => {
   });
 
   describe('renderNewNoteTemplate', () => {
-    it('renders default YAML frontmatter and heading placeholders', () => {
+    it('renders default template with date only when title is empty (Ctrl+N or Explorer Enter)', () => {
+      const output = renderNewNoteTemplate(DEFAULT_NEW_NOTE_TEMPLATE, {
+        title: '',
+        dateFormat: 'YYYY-MM-DD',
+        now: SAMPLE_DATE,
+      });
+      expect(output).toBe(
+        `---\ntitle: "2026-12-19"\ndate: 2026-12-19\n---\n\n# 2026-12-19\n\n`
+      );
+    });
+
+    it('renders default template with date and title when a title is provided', () => {
       const output = renderNewNoteTemplate(DEFAULT_NEW_NOTE_TEMPLATE, {
         title: 'Sprint "Alpha" Plan',
         dateFormat: 'YYYY-MM-DD',
         now: SAMPLE_DATE,
       });
       expect(output).toBe(
-        `---\ntitle: "Sprint \\"Alpha\\" Plan"\ndate: 2026-12-19\n---\n\n# Sprint "Alpha" Plan\n\n`
+        `---\ntitle: "2026-12-19 - Sprint \\"Alpha\\" Plan"\ndate: 2026-12-19\n---\n\n# 2026-12-19 - Sprint "Alpha" Plan\n\n`
       );
+    });
+
+    it('strips separator cleanly in alternate {{title}} - {{date}} and {{date}}_{{title}} layouts', () => {
+      expect(
+        renderNewNoteTemplate('# {{title}} - {{date}}\n', {
+          title: '',
+          dateFormat: 'YYYY-MM-DD',
+          now: SAMPLE_DATE,
+        })
+      ).toBe('# 2026-12-19\n');
+
+      expect(
+        renderNewNoteTemplate('# {{date}}_{{title}}\n', {
+          title: '',
+          dateFormat: 'DD.MM.YYYY',
+          now: SAMPLE_DATE,
+        })
+      ).toBe('# 19.12.2026\n');
+    });
+
+    it('falls back to formatted date on custom templates with {{title}} alone', () => {
+      expect(
+        renderNewNoteTemplate('# {{title}}\n', {
+          title: '',
+          dateFormat: 'YYYY-MM-DD',
+          now: SAMPLE_DATE,
+        })
+      ).toBe('# 2026-12-19\n');
+    });
+
+    it('avoids duplicating the date if title equals today\'s formatted date', () => {
+      expect(
+        renderNewNoteTemplate(DEFAULT_NEW_NOTE_TEMPLATE, {
+          title: '2026-12-19',
+          dateFormat: 'YYYY-MM-DD',
+          now: SAMPLE_DATE,
+        })
+      ).toBe(`---\ntitle: "2026-12-19"\ndate: 2026-12-19\n---\n\n# 2026-12-19\n\n`);
     });
 
     it('renders all supported date and time tokens', () => {

@@ -64,6 +64,7 @@ import {
   NEW_NOTE_FILENAME_PLACEHOLDERS,
   NEW_NOTE_TEMPLATE_PLACEHOLDERS,
   NewNoteDateFormatMode,
+  PREVIOUS_DEFAULT_NEW_NOTE_TEMPLATE,
   buildNoteFilenameFromPattern,
   resolveNewNoteDateFormat,
 } from '../../utils/noteTemplates';
@@ -157,9 +158,14 @@ export function loadSettings(): EditorSettings {
     const raw = localStorage.getItem('agy_editor_settings');
     if (raw) {
       const parsed = JSON.parse(raw);
+      const migratedTemplate =
+        parsed?.newNoteTemplate === PREVIOUS_DEFAULT_NEW_NOTE_TEMPLATE
+          ? DEFAULT_NEW_NOTE_TEMPLATE
+          : parsed?.newNoteTemplate;
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,
+        ...(migratedTemplate !== undefined ? { newNoteTemplate: migratedTemplate } : {}),
         peopleFoldersByWorkspace:
           parsed && typeof parsed.peopleFoldersByWorkspace === 'object' && parsed.peopleFoldersByWorkspace !== null
             ? parsed.peopleFoldersByWorkspace
@@ -1098,7 +1104,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <div>
                           <div className="font-medium text-zinc-100">New Note Markdown Template</div>
                           <div className="text-zinc-400 text-[11px]">
-                            Placeholders are replaced automatically when creating a new Markdown note
+                            Empty {'{{title}}'} strips its separator cleanly (so {'{{date}} - {{title}}'} becomes today&apos;s date)
                           </div>
                         </div>
                         <button
