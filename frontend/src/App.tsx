@@ -974,7 +974,7 @@ export function App() {
   const EDITABLE_EXTENSIONS = new Set([
     'md', 'markdown', 'txt', 'json', 'yaml', 'yml', 'toml', 'csv', 'log',
     'ini', 'env', 'sh', 'bash', 'zsh', 'py', 'js', 'jsx', 'ts', 'tsx',
-    'css', 'scss', 'html', 'htm', 'xml', 'sql', 'go', 'rs', 'c', 'h',
+    'css', 'scss', 'xml', 'sql', 'go', 'rs', 'c', 'h',
     'cpp', 'hpp', 'java', 'rb', 'php', 'conf', 'cfg', 'base',
     'mmd', 'mermaid', 'excalidraw',
   ]);
@@ -2715,6 +2715,7 @@ export function App() {
                     filePath={activeTab.path}
                     isDirty={activeTab.isDirty}
                     workspaceTree={tree}
+                    workspacePath={workspaceInfo?.workspace || ''}
                     autoSave={autoSave}
                     autoSaveMode={editorSettings.autoSaveMode}
                     cursorLine={activeTab.cursorLine}
@@ -2737,6 +2738,7 @@ export function App() {
                     }}
                     onRawModeChange={(isRaw) => setActiveTabIsRawMode(isRaw)}
                     onOpenFile={handleOpenFile}
+                    onOpenExternal={handleOpenWithDefaultApp}
                     onContentChange={handleContentChange}
                     onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
                     people={peopleIndex?.people ?? []}

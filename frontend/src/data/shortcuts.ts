@@ -287,20 +287,20 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   {
     id: 'mention-picker',
     category: 'Search & Navigation',
-    action: 'Mention Person or Link Note',
-    description: 'Open the inline autocomplete popover at the cursor to link people (or quick-create new ones) and workspace notes',
+    action: 'Mention Person, Note, or Workspace File',
+    description: 'Open the inline autocomplete popover at the cursor to link people (or quick-create new ones), notes, and workspace files',
     keys: ['@'],
     scope: 'WYSIWYG & Raw',
-    keywords: ['mention', 'person', 'people', 'autocomplete', 'link', 'reference'],
+    keywords: ['mention', 'person', 'people', 'autocomplete', 'link', 'reference', 'file', 'html'],
   },
   {
     id: 'insert-note-link',
     category: 'Search & Navigation',
-    action: 'Insert Note or Web Link',
-    description: 'Open the full Link modal to search workspace notes or insert custom URLs with custom link text',
+    action: 'Insert Note, Local File, or Web Link',
+    description: 'Open the Link modal to search workspace notes/files, paste local paths or file:// URIs, or insert web URLs',
     keys: ['Ctrl', 'K'],
     scope: 'WYSIWYG & Raw',
-    keywords: ['wikilink', 'reference', 'link', 'url'],
+    keywords: ['wikilink', 'reference', 'link', 'url', 'local', 'file'],
   },
 
   // Lists & Blocks

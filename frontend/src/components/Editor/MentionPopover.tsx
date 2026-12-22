@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import Fuse from 'fuse.js';
-import { FileText, UserPlus, CheckSquare, SlidersHorizontal } from 'lucide-react';
+import { FileText, UserPlus, CheckSquare, SlidersHorizontal, File, Globe, Workflow, PenTool } from 'lucide-react';
 import { FileNode } from '../../types/workspace';
 import { Person } from '../../types/people';
 import {
@@ -14,10 +14,24 @@ export interface MentionFlatNote {
   path: string;
 }
 
+export interface MentionFlatFile {
+  name: string;
+  path: string;
+}
+
 export type MentionItem =
   | { kind: 'person'; person: Person }
   | { kind: 'note'; note: MentionFlatNote }
+  | { kind: 'file'; file: MentionFlatFile }
   | { kind: 'create-person'; name: string };
+
+function isRegularMarkdownNote(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    (lower.endsWith('.md') || lower.endsWith('.markdown')) &&
+    !lower.endsWith('.excalidraw.md')
+  );
+}
 
 export function collectWorkspaceNotes(
   root: FileNode | null,
@@ -28,11 +42,31 @@ export function collectWorkspaceNotes(
 
   const recurse = (node: FileNode) => {
     if (!node.isDir) {
-      const lower = node.name.toLowerCase();
-      const isMd =
-        (lower.endsWith('.md') || lower.endsWith('.markdown')) &&
-        !lower.endsWith('.excalidraw.md');
-      if (isMd && !isPersonPath(node.path, peopleFolder)) {
+      if (isRegularMarkdownNote(node.name) && !isPersonPath(node.path, peopleFolder)) {
+        list.push({ name: node.name, path: node.path });
+      }
+    }
+    if (node.children) {
+      for (const child of node.children) {
+        recurse(child);
+      }
+    }
+  };
+
+  recurse(root);
+  return list;
+}
+
+export function collectWorkspaceFiles(
+  root: FileNode | null,
+  peopleFolder: string
+): MentionFlatFile[] {
+  if (!root) return [];
+  const list: MentionFlatFile[] = [];
+
+  const recurse = (node: FileNode) => {
+    if (!node.isDir) {
+      if (!isRegularMarkdownNote(node.name) && !isPersonPath(node.path, peopleFolder)) {
         list.push({ name: node.name, path: node.path });
       }
     }
@@ -50,7 +84,8 @@ export function collectWorkspaceNotes(
 export function buildMentionItems(
   query: string,
   people: Person[],
-  notes: MentionFlatNote[]
+  notes: MentionFlatNote[],
+  files: MentionFlatFile[] = []
 ): MentionItem[] {
   const trimmed = query.trim();
   const items: MentionItem[] = [];
@@ -100,7 +135,26 @@ export function buildMentionItems(
     items.push({ kind: 'note', note });
   }
 
-  // 3. Quick-create person action when query is non-empty and not an exact name match
+  // 3. Non-Markdown workspace files (.html, .pdf, .xlsx, diagrams, etc.)
+  let matchedFiles: MentionFlatFile[];
+  if (!trimmed) {
+    matchedFiles = files.slice(0, 4);
+  } else {
+    const filesFuse = new Fuse(files, {
+      keys: ['name', 'path'],
+      threshold: 0.4,
+      ignoreLocation: true,
+    });
+    matchedFiles = filesFuse
+      .search(trimmed)
+      .map((r) => r.item)
+      .slice(0, 8);
+  }
+  for (const file of matchedFiles) {
+    items.push({ kind: 'file', file });
+  }
+
+  // 4. Quick-create person action when query is non-empty and not an exact name match
   if (trimmed.length > 0) {
     const exactExists = people.some(
       (p) => p.name.trim().toLowerCase() === trimmed.toLowerCase()
@@ -185,10 +239,12 @@ export const MentionPopover: React.FC<MentionPopoverProps> = ({
 
   let firstPersonIdx = -1;
   let firstNoteIdx = -1;
+  let firstFileIdx = -1;
   let firstCreateIdx = -1;
   items.forEach((item, idx) => {
     if (item.kind === 'person' && firstPersonIdx === -1) firstPersonIdx = idx;
     if (item.kind === 'note' && firstNoteIdx === -1) firstNoteIdx = idx;
+    if (item.kind === 'file' && firstFileIdx === -1) firstFileIdx = idx;
     if (item.kind === 'create-person' && firstCreateIdx === -1) firstCreateIdx = idx;
   });
 
@@ -202,7 +258,7 @@ export const MentionPopover: React.FC<MentionPopoverProps> = ({
       {/* Compact Header */}
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-zinc-800 bg-zinc-950/60 text-[10px] text-zinc-400">
         <span className="font-medium text-zinc-300 truncate">
-          {query.trim() ? `Mention: @${query}` : 'Mention Person or Link Note'}
+          {query.trim() ? `Mention: @${query}` : 'Mention Person, Note or File'}
         </span>
         <span className="text-zinc-500 shrink-0 ml-2">↑↓ · Enter · Esc</span>
       </div>
@@ -319,6 +375,79 @@ export const MentionPopover: React.FC<MentionPopoverProps> = ({
                       }`}
                     >
                       {note.path}
+                    </span>
+                  </div>
+                </React.Fragment>
+              );
+            }
+
+            if (item.kind === 'file') {
+              const { file } = item;
+              const lowerName = file.name.toLowerCase();
+              const isHtml = lowerName.endsWith('.html') || lowerName.endsWith('.htm');
+              const isMermaid = lowerName.endsWith('.mmd') || lowerName.endsWith('.mermaid');
+              const isExcalidraw =
+                lowerName.endsWith('.excalidraw') || lowerName.endsWith('.excalidraw.md');
+              return (
+                <React.Fragment key={`file:${file.path}`}>
+                  {idx === firstFileIdx && (
+                    <div
+                      className={`px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-400/90 ${
+                        firstPersonIdx !== -1 || firstNoteIdx !== -1
+                          ? 'pt-2 mt-1 border-t border-zinc-800'
+                          : 'pt-1'
+                      }`}
+                    >
+                      Files
+                    </div>
+                  )}
+                  <div
+                    ref={isSelected ? activeItemRef : null}
+                    onMouseEnter={() => onSelectIndexChange(idx)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      onSelectItem(item);
+                    }}
+                    className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-xs transition-colors ${
+                      isSelected
+                        ? 'bg-emerald-600 text-white font-medium'
+                        : 'text-zinc-300 hover:bg-zinc-800/80'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isHtml ? (
+                        <Globe
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isSelected ? 'text-white' : 'text-amber-400'
+                          }`}
+                        />
+                      ) : isMermaid ? (
+                        <Workflow
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isSelected ? 'text-white' : 'text-purple-400'
+                          }`}
+                        />
+                      ) : isExcalidraw ? (
+                        <PenTool
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isSelected ? 'text-white' : 'text-indigo-400'
+                          }`}
+                        />
+                      ) : (
+                        <File
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isSelected ? 'text-white' : 'text-emerald-400'
+                          }`}
+                        />
+                      )}
+                      <span className="truncate">{file.name}</span>
+                    </div>
+                    <span
+                      className={`text-[10px] truncate max-w-[130px] font-mono ${
+                        isSelected ? 'text-emerald-100' : 'text-zinc-500'
+                      }`}
+                    >
+                      {file.path}
                     </span>
                   </div>
                 </React.Fragment>

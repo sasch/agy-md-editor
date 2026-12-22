@@ -913,26 +913,118 @@ func (a *App) OpenURL(targetURL string) {
 	}
 }
 
-// OpenWithDefaultApp opens a workspace file using the operating system's default application
+func stripSurroundingDelimiters(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) >= 2 {
+		first, last := s[0], s[len(s)-1]
+		if (first == '"' && last == '"') || (first == '\'' && last == '\'') || (first == '<' && last == '>') {
+			return strings.TrimSpace(s[1 : len(s)-1])
+		}
+	}
+	return s
+}
+
+func isASCIIAlpha(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func isWindowsDriveAbs(p string) bool {
+	return len(p) >= 3 && isASCIIAlpha(p[0]) && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
+}
+
+func isWindowsUNCAbs(p string) bool {
+	return strings.HasPrefix(p, `\\`)
+}
+
+func cleanWindowsPath(p string) string {
+	replaced := strings.ReplaceAll(p, "/", `\`)
+	isUNC := strings.HasPrefix(replaced, `\\`)
+	var prefix string
+	rest := replaced
+	if isUNC {
+		prefix = `\\`
+		rest = strings.TrimLeft(replaced, `\`)
+	} else if len(replaced) >= 2 && isASCIIAlpha(replaced[0]) && replaced[1] == ':' {
+		prefix = replaced[:2] + `\`
+		rest = strings.TrimLeft(replaced[2:], `\`)
+	}
+
+	var stack []string
+	for _, seg := range strings.Split(rest, `\`) {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == ".." {
+			if len(stack) > 0 && (isUNC || !isWindowsDriveAbs(prefix) || len(stack) > 0) {
+				stack = stack[:len(stack)-1]
+			}
+			continue
+		}
+		stack = append(stack, seg)
+	}
+	if prefix != "" {
+		if isUNC && len(stack) > 0 {
+			return prefix + strings.Join(stack, `\`)
+		}
+		return prefix + strings.Join(stack, `\`)
+	}
+	return strings.Join(stack, `\`)
+}
+
+// resolveLocalTargetPath resolves a local file link (file:// URI, absolute OS/Windows/UNC path,
+// or workspace-relative path) safely. Relative paths are restricted to the open workspace root.
+func resolveLocalTargetPath(rawTarget string, ws *workspace.Workspace, goos string) (string, error) {
+	cleaned := stripSurroundingDelimiters(rawTarget)
+	if cleaned == "" || strings.ContainsAny(cleaned, "\x00\r\n") {
+		return "", fmt.Errorf("invalid path")
+	}
+
+	if strings.HasPrefix(strings.ToLower(cleaned), "file://") {
+		u, err := url.Parse(cleaned)
+		if err != nil {
+			return "", fmt.Errorf("invalid file URI: %w", err)
+		}
+		decodedPath := u.Path
+		if goos == "windows" {
+			if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+				return cleanWindowsPath(`\\` + u.Host + decodedPath), nil
+			}
+			if len(decodedPath) >= 3 && decodedPath[0] == '/' && isASCIIAlpha(decodedPath[1]) && decodedPath[2] == ':' {
+				decodedPath = decodedPath[1:]
+			}
+			return cleanWindowsPath(decodedPath), nil
+		}
+		if decodedPath == "" {
+			return "", fmt.Errorf("invalid file URI: empty path")
+		}
+		return filepath.Clean(decodedPath), nil
+	}
+
+	if isWindowsDriveAbs(cleaned) || isWindowsUNCAbs(cleaned) {
+		if goos == "windows" {
+			return cleanWindowsPath(cleaned), nil
+		}
+		return cleaned, nil
+	}
+	if filepath.IsAbs(cleaned) {
+		return filepath.Clean(cleaned), nil
+	}
+
+	if ws == nil {
+		return "", fmt.Errorf("no workspace open")
+	}
+	return ws.ResolvePath(cleaned)
+}
+
+// OpenWithDefaultApp opens a workspace file or local path using the operating system's default application
 func (a *App) OpenWithDefaultApp(relPath string) error {
 	a.mu.RLock()
-	wsRoot := ""
-	if a.ws != nil {
-		wsRoot = a.ws.Root
-	}
+	ws := a.ws
 	a.mu.RUnlock()
 
-	targetPath := relPath
-	if !filepath.IsAbs(relPath) {
-		if wsRoot == "" {
-			return fmt.Errorf("no workspace open")
-		}
-		targetPath = filepath.Join(wsRoot, filepath.Clean(relPath))
-	}
-
-	absPath, err := filepath.Abs(targetPath)
+	absPath, err := resolveLocalTargetPath(relPath, ws, runtime.GOOS)
 	if err != nil {
-		return fmt.Errorf("invalid path: %w", err)
+		return err
 	}
 
 	if _, err := os.Stat(absPath); err != nil {

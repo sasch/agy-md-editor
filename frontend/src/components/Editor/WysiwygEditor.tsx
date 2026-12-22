@@ -76,7 +76,18 @@ import {
   MentionItem,
   buildMentionItems,
   collectWorkspaceNotes,
+  collectWorkspaceFiles,
 } from './MentionPopover';
+import { LocalPathLinkExtension } from './LocalPathLinkExtension';
+import {
+  isWebUrl,
+  isAbsoluteLocalTarget,
+  stripSurroundingQuotes,
+  buildLocalLinkInsertion,
+  fileUriToDisplayPath,
+  tryRelativizeLocalPathToWorkspace,
+  isAllowedTipTapLinkUri,
+} from '../../utils/localLinks';
 import { MermaidCodeBlock } from './MermaidCodeBlockExtension';
 import { DiagramEmbed } from './DiagramEmbedExtension';
 import {
@@ -123,7 +134,9 @@ interface WysiwygEditorProps {
   onContentChange: (newContent: string) => void;
   onSave: (customContent?: string) => void;
   workspaceTree?: FileNode | null;
+  workspacePath?: string;
   onOpenFile?: (path: string) => void;
+  onOpenExternal?: (path: string) => void;
   autoSave?: boolean;
   autoSaveMode?: 'blur' | 'debounce';
   cursorLine?: number;
@@ -239,7 +252,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   onContentChange,
   onSave,
   workspaceTree,
+  workspacePath = '',
   onOpenFile,
+  onOpenExternal,
   autoSave = true,
   autoSaveMode = 'blur',
   cursorLine,
@@ -302,6 +317,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       href: string;
       text: string;
       isExternal: boolean;
+      isLocalPath?: boolean;
+      isBareLocal?: boolean;
       pos: number | null;
     };
     hasSelection: boolean;
@@ -316,7 +333,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     y: number;
     placeAbove: boolean;
   } | null>(null);
-  const hoveredAnchorRef = useRef<HTMLAnchorElement | null>(null);
+  const hoveredAnchorRef = useRef<HTMLElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [wysiwygHeadings, setWysiwygHeadings] = useState<OutlineHeading[]>([]);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
@@ -358,7 +375,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
   const filePathRef = useRef(filePath);
   const workspaceTreeRef = useRef(workspaceTree ?? null);
+  const workspacePathRef = useRef(workspacePath);
   const onOpenFileRef = useRef(onOpenFile);
+  const onOpenExternalRef = useRef(onOpenExternal);
   const peopleRef = useRef<Person[]>(people);
   const peopleFolderRef = useRef<string>(peopleFolder);
   const personClickBehaviorRef = useRef<PersonClickBehavior>(personClickBehavior);
@@ -389,9 +408,17 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     [workspaceTree, peopleFolder]
   );
 
+  const mentionFiles = useMemo(
+    () => collectWorkspaceFiles(workspaceTree ?? null, peopleFolder),
+    [workspaceTree, peopleFolder]
+  );
+
   const mentionItems = useMemo(
-    () => (mentionState ? buildMentionItems(mentionState.query, people, mentionNotes) : []),
-    [mentionState, people, mentionNotes]
+    () =>
+      mentionState
+        ? buildMentionItems(mentionState.query, people, mentionNotes, mentionFiles)
+        : [],
+    [mentionState, people, mentionNotes, mentionFiles]
   );
   const mentionItemsRef = useRef<MentionItem[]>(mentionItems);
   mentionItemsRef.current = mentionItems;
@@ -409,7 +436,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   useEffect(() => {
     filePathRef.current = filePath;
     workspaceTreeRef.current = workspaceTree ?? null;
+    workspacePathRef.current = workspacePath;
     onOpenFileRef.current = onOpenFile;
+    onOpenExternalRef.current = onOpenExternal;
     peopleRef.current = people;
     peopleFolderRef.current = peopleFolder;
     personClickBehaviorRef.current = personClickBehavior;
@@ -424,7 +453,9 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   }, [
     filePath,
     workspaceTree,
+    workspacePath,
     onOpenFile,
+    onOpenExternal,
     people,
     peopleFolder,
     personClickBehavior,
@@ -555,6 +586,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         transformCopiedText: true,
       }),
       HtmlComment,
+      LocalPathLinkExtension,
       PersonMentionExtension.configure({
         getCurrentFilePath: () => filePathRef.current,
         getPeopleFolder: () => peopleFolderRef.current,
@@ -606,6 +638,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       Link.configure({
         openOnClick: false,
         autolink: true,
+        protocols: ['file'],
+        isAllowedUri: (url, ctx) => isAllowedTipTapLinkUri(url, ctx.defaultValidate),
         HTMLAttributes: {
           class: 'text-sky-400 underline cursor-pointer hover:text-sky-300',
         },
@@ -642,9 +676,42 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
             }
           }
         }
+        const plainText = event.clipboardData?.getData('text/plain');
+        if (
+          plainText &&
+          !plainText.includes('\n') &&
+          isAbsoluteLocalTarget(stripSurroundingQuotes(plainText))
+        ) {
+          const fromPath =
+            filePathRef.current && !filePathRef.current.startsWith('untitled-')
+              ? filePathRef.current
+              : 'untitled.md';
+          const { label, href } = buildLocalLinkInsertion(
+            plainText,
+            workspacePathRef.current,
+            fromPath
+          );
+          const ed = editorRef.current;
+          if (ed && !ed.isDestroyed) {
+            event.preventDefault();
+            if (!ed.state.selection.empty) {
+              ed.chain().focus().setLink({ href }).run();
+            } else {
+              ed.chain()
+                .focus()
+                .insertContent({
+                  type: 'text',
+                  text: label,
+                  marks: [{ type: 'link', attrs: { href } }],
+                })
+                .unsetMark('link')
+                .run();
+            }
+            return true;
+          }
+        }
         // Prevent tiptap-markdown's transformPastedText from turning pasted dates
         // (e.g. "02. Dez 2026") into an ordered list item that drops the day prefix in bullet lists
-        const plainText = event.clipboardData?.getData('text/plain');
         if (plainText && isDateText(plainText)) {
           event.preventDefault();
           view.dispatch(view.state.tr.insertText(plainText));
@@ -698,43 +765,43 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       handleClick: (_view, _pos, event) => {
         const target = event.target as HTMLElement | null;
         const anchor = target?.closest('a');
-        if (anchor) {
-          const href = anchor.getAttribute('href');
-          if (href) {
-            event.preventDefault();
-            if (
-              href.startsWith('http://') ||
-              href.startsWith('https://') ||
-              href.startsWith('mailto:')
-            ) {
-              openURL(href);
-            } else if (href.startsWith('www.')) {
-              openURL(`https://${href}`);
+        const bareLocalEl = anchor ? null : (target?.closest('[data-local-path]') as HTMLElement | null);
+        const href = anchor?.getAttribute('href') || bareLocalEl?.getAttribute('data-local-path');
+        if (href) {
+          event.preventDefault();
+          if (isWebUrl(href)) {
+            openURL(href.startsWith('www.') ? `https://${href}` : href);
+          } else if (isAbsoluteLocalTarget(href)) {
+            const relInWs = tryRelativizeLocalPathToWorkspace(href, workspacePathRef.current);
+            if (relInWs && onOpenFileRef.current) {
+              onOpenFileRef.current(relInWs);
             } else {
-              const cleanHref = href.split(/[?#]/)[0];
-              const fromPath =
-                filePathRef.current && !filePathRef.current.startsWith('untitled-')
-                  ? filePathRef.current
-                  : 'untitled.md';
-              const resolved = resolveRelativePath(fromPath, cleanHref);
-              if (
-                isPersonPath(resolved, peopleFolderRef.current) &&
-                onInspectPersonRef.current
-              ) {
-                const modKey = event.ctrlKey || event.metaKey;
-                const openNoteDirectly =
-                  (personClickBehaviorRef.current === 'note') !== modKey;
-                if (openNoteDirectly) {
-                  onOpenFileRef.current?.(resolved);
-                } else {
-                  onInspectPersonRef.current(resolved);
-                }
-              } else if (onOpenFileRef.current) {
-                onOpenFileRef.current(resolved);
-              }
+              onOpenExternalRef.current?.(href);
             }
-            return true;
+          } else {
+            const cleanHref = href.split(/[?#]/)[0];
+            const fromPath =
+              filePathRef.current && !filePathRef.current.startsWith('untitled-')
+                ? filePathRef.current
+                : 'untitled.md';
+            const resolved = resolveRelativePath(fromPath, cleanHref);
+            if (
+              isPersonPath(resolved, peopleFolderRef.current) &&
+              onInspectPersonRef.current
+            ) {
+              const modKey = event.ctrlKey || event.metaKey;
+              const openNoteDirectly =
+                (personClickBehaviorRef.current === 'note') !== modKey;
+              if (openNoteDirectly) {
+                onOpenFileRef.current?.(resolved);
+              } else {
+                onInspectPersonRef.current(resolved);
+              }
+            } else if (onOpenFileRef.current) {
+              onOpenFileRef.current(resolved);
+            }
           }
+          return true;
         }
         return false;
       },
@@ -894,6 +961,16 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         return;
       }
 
+      if (item.kind === 'file') {
+        const fromPath =
+          filePathRef.current && !filePathRef.current.startsWith('untitled-')
+            ? filePathRef.current
+            : 'untitled.md';
+        const href = computeRelativeLink(fromPath, item.file.path);
+        applyMentionReplacement(target, item.file.name, href, false);
+        return;
+      }
+
       if (item.kind === 'create-person') {
         if (!onQuickCreatePersonRef.current) return;
         const created = await onQuickCreatePersonRef.current(item.name);
@@ -1039,7 +1116,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       const query = runText.slice(atIdx + 1);
       const validBefore =
         (atIdx === 0 && runStartOffset === 0) || /[\s(/]/.test(charBefore);
-      const validQuery = query.length <= 40 && !/[\[\]()`\n\0]/.test(query);
+      const validQuery = query.length <= 80 && !/[\[\]()`\n\0]/.test(query);
 
       if (!validBefore || !validQuery) {
         setMentionState((prev) => (prev?.mode === 'wysiwyg' ? null : prev));
@@ -1121,23 +1198,39 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         }
       }
 
-      // 2. Check for link under cursor
+      // 2. Check for link or bare local path under cursor
       let link:
-        | { href: string; text: string; isExternal: boolean; pos: number | null }
+        | {
+            href: string;
+            text: string;
+            isExternal: boolean;
+            isLocalPath?: boolean;
+            isBareLocal?: boolean;
+            pos: number | null;
+          }
         | undefined;
       const anchorEl = target?.closest('a') as HTMLAnchorElement | null;
-      if (anchorEl) {
-        const href = anchorEl.getAttribute('href') || '';
+      const bareLocalEl = anchorEl
+        ? null
+        : (target?.closest('[data-local-path]') as HTMLElement | null);
+      const linkEl = anchorEl || bareLocalEl;
+      if (linkEl) {
+        const href =
+          anchorEl?.getAttribute('href') || bareLocalEl?.getAttribute('data-local-path') || '';
         if (href) {
           let pos: number | null = null;
           if (ed && !ed.isDestroyed) {
             const coords = ed.view.posAtCoords({ left: e.clientX, top: e.clientY });
             if (coords) pos = coords.pos;
           }
+          const isExternal = isWebUrl(href);
+          const isLocalPath = !isExternal && isAbsoluteLocalTarget(href);
           link = {
             href,
-            text: (anchorEl.textContent || '').trim(),
-            isExternal: /^(https?:\/\/|mailto:|www\.)/i.test(href),
+            text: (linkEl.textContent || '').trim(),
+            isExternal,
+            isLocalPath,
+            isBareLocal: Boolean(bareLocalEl),
             pos,
           };
         }
@@ -1172,8 +1265,12 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   const handleEditorMouseMove = useCallback((e: React.MouseEvent) => {
     const target = e.target as HTMLElement | null;
     const anchorEl = target?.closest('a') as HTMLAnchorElement | null;
+    const bareLocalEl = anchorEl
+      ? null
+      : (target?.closest('[data-local-path]') as HTMLElement | null);
+    const linkEl = anchorEl || bareLocalEl;
 
-    if (!anchorEl) {
+    if (!linkEl) {
       if (hoveredAnchorRef.current !== null) {
         hoveredAnchorRef.current = null;
         setLinkTooltip(null);
@@ -1181,23 +1278,27 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       return;
     }
 
-    if (hoveredAnchorRef.current === anchorEl) {
+    if (hoveredAnchorRef.current === linkEl) {
       return;
     }
 
-    const href = anchorEl.getAttribute('href') || '';
+    const href =
+      anchorEl?.getAttribute('href') || bareLocalEl?.getAttribute('data-local-path') || '';
     if (!href) {
       hoveredAnchorRef.current = null;
       setLinkTooltip(null);
       return;
     }
 
-    hoveredAnchorRef.current = anchorEl;
-    const isExternal = /^(https?:\/\/|mailto:|www\.)/i.test(href);
+    hoveredAnchorRef.current = linkEl;
+    const isExternal = isWebUrl(href);
+    const isLocalAbs = !isExternal && isAbsoluteLocalTarget(href);
     let displayUrl = href;
     let matchedPerson: Person | undefined;
     if (isExternal) {
       displayUrl = href.startsWith('www.') ? `https://${href}` : href;
+    } else if (isLocalAbs) {
+      displayUrl = fileUriToDisplayPath(href);
     } else {
       try {
         const cleanHref = href.split(/[?#]/)[0];
@@ -1216,7 +1317,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       }
     }
 
-    const rect = anchorEl.getBoundingClientRect();
+    const rect = linkEl.getBoundingClientRect();
     const placeAbove = rect.top > (matchedPerson ? 140 : 96);
     const maxTooltipWidth = Math.min(matchedPerson ? 320 : 560, window.innerWidth - 24);
     const x = Math.max(12, Math.min(rect.left, window.innerWidth - maxTooltipWidth - 12));
@@ -1484,16 +1585,18 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
     if (editorMenu.link) {
       const lk = editorMenu.link;
-      const resolvedLocal = !lk.isExternal
-        ? resolveRelativePath(
-            filePathRef.current && !filePathRef.current.startsWith('untitled-')
-              ? filePathRef.current
-              : 'untitled.md',
-            lk.href.split(/[?#]/)[0]
-          )
-        : '';
+      const isLocalAbs = Boolean(lk.isLocalPath);
+      const resolvedLocal =
+        !lk.isExternal && !isLocalAbs
+          ? resolveRelativePath(
+              filePathRef.current && !filePathRef.current.startsWith('untitled-')
+                ? filePathRef.current
+                : 'untitled.md',
+              lk.href.split(/[?#]/)[0]
+            )
+          : '';
       const isPersonLink =
-        !lk.isExternal && isPersonPath(resolvedLocal, peopleFolderRef.current);
+        !lk.isExternal && !isLocalAbs && isPersonPath(resolvedLocal, peopleFolderRef.current);
 
       if (isPersonLink && onInspectPersonRef.current) {
         items.push({
@@ -1507,19 +1610,33 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
       items.push(
         {
-          label: isPersonLink ? 'Open Person Note' : 'Open Link',
+          label: isPersonLink
+            ? 'Open Person Note'
+            : isLocalAbs
+              ? 'Open in Default App'
+              : 'Open Link',
           icon: <ExternalLink className="w-3.5 h-3.5 text-blue-400" />,
           onClick: () => {
             if (lk.isExternal) {
               const url = lk.href.startsWith('www.') ? `https://${lk.href}` : lk.href;
               openURL(url);
+            } else if (isLocalAbs) {
+              const relInWs = tryRelativizeLocalPathToWorkspace(
+                lk.href,
+                workspacePathRef.current
+              );
+              if (relInWs && onOpenFileRef.current) {
+                onOpenFileRef.current(relInWs);
+              } else {
+                onOpenExternalRef.current?.(lk.href);
+              }
             } else if (onOpenFileRef.current) {
               onOpenFileRef.current(resolvedLocal);
             }
           },
         },
         {
-          label: 'Copy Link URL',
+          label: lk.isExternal ? 'Copy Link URL' : 'Copy Link Target',
           icon: <Copy className="w-3.5 h-3.5 text-emerald-400" />,
           onClick: () => {
             navigator.clipboard.writeText(lk.href).catch(() => {});
@@ -1537,8 +1654,8 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         });
       }
 
-      items.push(
-        {
+      if (!lk.isBareLocal) {
+        items.push({
           label: 'Remove Link',
           icon: <Unlink className="w-3.5 h-3.5 text-amber-400" />,
           onClick: () => {
@@ -1551,9 +1668,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
               chain.extendMarkRange('link').unsetLink().run();
             }
           },
-        },
-        'separator'
-      );
+        });
+      }
+
+      items.push('separator');
     }
 
     items.push(
@@ -2596,6 +2714,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                   showLineNumbers={showLineNumbers}
                   wordWrap={wordWrap}
                   fontSize={fontSize}
+                  filePath={filePath}
+                  workspacePath={workspacePath}
+                  onOpenFile={onOpenFile}
+                  onOpenExternal={onOpenExternal}
                 />
               </div>
             ) : (
@@ -2782,6 +2904,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         isOpen={isLinkModalOpen}
         onClose={handleCloseLinkModal}
         root={workspaceTree || null}
+        workspacePath={workspacePath}
         currentFilePath={filePath}
         selectedText={linkSelectedText}
         onInsertLink={handleInsertLink}
