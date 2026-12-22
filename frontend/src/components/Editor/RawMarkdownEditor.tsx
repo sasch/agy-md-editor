@@ -23,6 +23,13 @@ import {
 import { tags as t } from '@lezer/highlight';
 import { Copy, Scissors, ClipboardPaste, ExternalLink, TextSelect } from 'lucide-react';
 import { uploadImage, openURL } from '../../utils/api';
+import { resolveRelativePath } from '../../utils/path';
+import {
+  isWebUrl,
+  isAbsoluteLocalTarget,
+  tryRelativizeLocalPathToWorkspace,
+  findLocalPathsInText,
+} from '../../utils/localLinks';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 
 export interface RawSearchResult {
@@ -158,6 +165,11 @@ interface RawMarkdownEditorProps {
   onActiveLineChange?: (line: number) => void;
   showLineNumbers?: boolean;
   wordWrap?: boolean;
+  fontSize?: number;
+  filePath?: string;
+  workspacePath?: string;
+  onOpenFile?: (path: string) => void;
+  onOpenExternal?: (path: string) => void;
 }
 
 // Custom dark Markdown syntax highlight palette matching WYSIWYG mode
@@ -343,6 +355,11 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       onActiveLineChange,
       showLineNumbers = true,
       wordWrap = true,
+      fontSize,
+      filePath,
+      workspacePath,
+      onOpenFile,
+      onOpenExternal,
     },
     ref
   ) => {
@@ -356,6 +373,14 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
     const onMentionKeyDownRef = useRef(onMentionKeyDown);
     const onActiveLineChangeRef = useRef(onActiveLineChange);
     onActiveLineChangeRef.current = onActiveLineChange;
+    const filePathRef = useRef(filePath);
+    filePathRef.current = filePath;
+    const workspacePathRef = useRef(workspacePath);
+    workspacePathRef.current = workspacePath;
+    const onOpenFileRef = useRef(onOpenFile);
+    onOpenFileRef.current = onOpenFile;
+    const onOpenExternalRef = useRef(onOpenExternal);
+    onOpenExternalRef.current = onOpenExternal;
 
     useEffect(() => {
       onChangeRef.current = onChange;
@@ -530,7 +555,7 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
                 const query = beforeCursor.slice(atIdx + 1);
                 const validBefore = atIdx === 0 || /[\s(/]/.test(charBefore);
                 const validQuery =
-                  query.length <= 40 && !/[\[\]()`\n]/.test(query);
+                  query.length <= 80 && !/[\[\]()`\n]/.test(query);
                 if (validBefore && validQuery) {
                   const atPos = line.from + atIdx;
                   const coords = update.view.coordsAtPos(atPos);
@@ -630,6 +655,11 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       };
     }, [showLineNumbers, wordWrap]);
 
+    // Trigger CodeMirror re-measurement when editor font size changes without recreating view/history
+    useEffect(() => {
+      viewRef.current?.requestMeasure();
+    }, [fontSize]);
+
     // Sync external value updates when not originating from CodeMirror itself
     useEffect(() => {
       const view = viewRef.current;
@@ -666,18 +696,40 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       const hasSelection = from !== to;
       const selectedText = hasSelection ? view.state.doc.sliceString(from, to) : '';
 
-      // Detect URL under right-click coordinates (either bare https://... or [text](url))
+      // Detect link target under right-click coordinates:
+      // 1. Markdown link [label](target)
+      // 2. Bare https://... URL
+      // 3. Bare file:// URI, Windows drive path, or UNC path
       let url: string | undefined;
       const clickPos = view.posAtCoords({ x: e.clientX, y: e.clientY });
       if (clickPos !== null) {
         const line = view.state.doc.lineAt(clickPos);
         const offset = clickPos - line.from;
-        const urlRegex = /https?:\/\/[^\s)>\]]+/g;
+
+        const mdLinkRegex = /\[[^\]]*\]\(([^)\s]+(?:\([^)]*\))?[^)]*)\)/g;
         let match: RegExpExecArray | null;
-        while ((match = urlRegex.exec(line.text)) !== null) {
+        while ((match = mdLinkRegex.exec(line.text)) !== null) {
           if (offset >= match.index && offset <= match.index + match[0].length) {
-            url = match[0];
+            url = match[1].trim();
             break;
+          }
+        }
+
+        if (!url) {
+          const urlRegex = /https?:\/\/[^\s)>\]]+/g;
+          while ((match = urlRegex.exec(line.text)) !== null) {
+            if (offset >= match.index && offset <= match.index + match[0].length) {
+              url = match[0];
+              break;
+            }
+          }
+        }
+
+        if (!url) {
+          const localMatches = findLocalPathsInText(line.text);
+          const hit = localMatches.find((m) => offset >= m.from && offset <= m.to);
+          if (hit) {
+            url = hit.raw;
           }
         }
       }
@@ -697,14 +749,34 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
 
       if (rawMenu.url) {
         const detectedUrl = rawMenu.url;
+        const isWeb = isWebUrl(detectedUrl);
+        const isLocalAbs = !isWeb && isAbsoluteLocalTarget(detectedUrl);
         items.push(
           {
-            label: 'Open Link',
+            label: isLocalAbs ? 'Open in Default App' : 'Open Link',
             icon: <ExternalLink className="w-3.5 h-3.5 text-blue-400" />,
-            onClick: () => openURL(detectedUrl),
+            onClick: () => {
+              if (isWeb) {
+                openURL(detectedUrl.startsWith('www.') ? `https://${detectedUrl}` : detectedUrl);
+              } else if (isLocalAbs) {
+                const rel = tryRelativizeLocalPathToWorkspace(detectedUrl, workspacePathRef.current);
+                if (rel && onOpenFileRef.current) {
+                  onOpenFileRef.current(rel);
+                } else {
+                  onOpenExternalRef.current?.(detectedUrl);
+                }
+              } else {
+                const fromPath =
+                  filePathRef.current && !filePathRef.current.startsWith('untitled-')
+                    ? filePathRef.current
+                    : 'untitled.md';
+                const resolved = resolveRelativePath(fromPath, detectedUrl.split(/[?#]/)[0]);
+                onOpenFileRef.current?.(resolved);
+              }
+            },
           },
           {
-            label: 'Copy Link URL',
+            label: isWeb ? 'Copy Link URL' : 'Copy Link Target',
             icon: <Copy className="w-3.5 h-3.5 text-emerald-400" />,
             onClick: () => {
               navigator.clipboard.writeText(detectedUrl).catch(() => {});

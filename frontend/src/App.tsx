@@ -111,7 +111,17 @@ import { KeyboardShortcutsModal } from './components/Modals/KeyboardShortcutsMod
 import { UserGuideModal } from './components/Modals/UserGuideModal';
 import { WelcomeSetupModal, WorkspaceSetupResult } from './components/Modals/WelcomeSetupModal';
 import { Toast, ToastVariant } from './components/Common/Toast';
+import { FontSizeHud } from './components/Common/FontSizeHud';
 import { ResizeHandle } from './components/Common/ResizeHandle';
+import {
+  DEFAULT_EDITOR_FONT_SIZE,
+  WHEEL_ZOOM_RESET_MS,
+  clampEditorFontSize,
+  stepEditorFontSize,
+  classifyFontSizeKeyEvent,
+  normalizeWheelDeltaY,
+  consumeWheelZoomDelta,
+} from './utils/fontSize';
 import {
   Folder,
   FolderOpen,
@@ -189,6 +199,12 @@ export function App() {
   const [updateError, setUpdateError] = useState<string | null>(null);
   const startupUpdateCheckedRef = useRef(false);
   const [editorSettings, setEditorSettings] = useState<EditorSettings>(loadSettings);
+  const editorSettingsRef = useRef(editorSettings);
+  editorSettingsRef.current = editorSettings;
+  const [fontSizeHud, setFontSizeHud] = useState<number | null>(null);
+  const fontSizeHudTimerRef = useRef<number | null>(null);
+  const wheelZoomAccumRef = useRef(0);
+  const wheelZoomLastTsRef = useRef(0);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo | null>(null);
   const [toast, setToast] = useState<{ message: string; variant: ToastVariant } | null>(null);
@@ -257,6 +273,43 @@ export function App() {
       return next;
     });
   }, []);
+
+  const showFontSizeHud = useCallback((size: number) => {
+    setFontSizeHud(size);
+    if (fontSizeHudTimerRef.current !== null) {
+      window.clearTimeout(fontSizeHudTimerRef.current);
+    }
+    fontSizeHudTimerRef.current = window.setTimeout(() => {
+      setFontSizeHud(null);
+      fontSizeHudTimerRef.current = null;
+    }, 1200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (fontSizeHudTimerRef.current !== null) {
+        window.clearTimeout(fontSizeHudTimerRef.current);
+      }
+    };
+  }, []);
+
+  const applyFontSizeChange = useCallback(
+    (updater: (current: number) => number) => {
+      setEditorSettings((prev) => {
+        const current = clampEditorFontSize(prev.fontSize);
+        const nextSize = clampEditorFontSize(updater(current));
+        showFontSizeHud(nextSize);
+        if (nextSize === current) {
+          return prev;
+        }
+        const next = { ...prev, fontSize: nextSize };
+        editorSettingsRef.current = next;
+        saveSettings(next);
+        return next;
+      });
+    },
+    [showFontSizeHud]
+  );
 
   const toggleCalendarDatedNotes = useCallback(() => {
     setEditorSettings((prev) => {
@@ -921,7 +974,7 @@ export function App() {
   const EDITABLE_EXTENSIONS = new Set([
     'md', 'markdown', 'txt', 'json', 'yaml', 'yml', 'toml', 'csv', 'log',
     'ini', 'env', 'sh', 'bash', 'zsh', 'py', 'js', 'jsx', 'ts', 'tsx',
-    'css', 'scss', 'html', 'htm', 'xml', 'sql', 'go', 'rs', 'c', 'h',
+    'css', 'scss', 'xml', 'sql', 'go', 'rs', 'c', 'h',
     'cpp', 'hpp', 'java', 'rb', 'php', 'conf', 'cfg', 'base',
     'mmd', 'mermaid', 'excalidraw',
   ]);
@@ -1942,19 +1995,19 @@ export function App() {
     [loadWorkspace, handleOpenFile]
   );
 
-  // Dynamic Window Title with Version v0.18.0
+  // Dynamic Window Title with Version v0.19.0
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = workspaceInfo?.workspace
       ? workspaceInfo.workspace.split(/[/\\]/).filter(Boolean).pop() || workspaceInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.18.0';
+    let title = 'AGY Markdown Editor v0.19.0';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.18.0 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.19.0 — ${activeName} (${wsName})`;
     } else if (activeName) {
-      title = `AGY Markdown Editor v0.18.0 — ${activeName}`;
+      title = `AGY Markdown Editor v0.19.0 — ${activeName}`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.18.0 — ${wsName}`;
+      title = `AGY Markdown Editor v0.19.0 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, workspaceInfo?.workspace]);
@@ -2061,8 +2114,94 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTabId, tabs, activeTab, autoSave, toggleOutline, openSettingsAt, syncTabFromDisk, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleNewTab, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
 
+  // Editor font-size zoom (Ctrl+Mousewheel & Ctrl++ / Ctrl+- / Ctrl+0)
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const targetEl = e.target instanceof Element ? e.target : null;
+      if (targetEl?.closest('.excalidraw-host')) {
+        return;
+      }
+
+      // Suppress native WebView2 / WebKitGTK page zoom across the app chrome
+      e.preventDefault();
+
+      if (document.querySelector('.fixed.inset-0')) {
+        return;
+      }
+      if (!editorSettingsRef.current.fontSizeWheelZoom) {
+        return;
+      }
+      if (!targetEl?.closest('[data-editor-zoom-surface="true"]')) {
+        return;
+      }
+
+      const now = Date.now();
+      if (now - wheelZoomLastTsRef.current > WHEEL_ZOOM_RESET_MS) {
+        wheelZoomAccumRef.current = 0;
+      }
+      wheelZoomLastTsRef.current = now;
+
+      const normalizedDeltaY = normalizeWheelDeltaY(e.deltaY, e.deltaMode);
+      const { steps, nextAccumulated } = consumeWheelZoomDelta(
+        wheelZoomAccumRef.current,
+        normalizedDeltaY
+      );
+      wheelZoomAccumRef.current = nextAccumulated;
+
+      if (steps !== 0) {
+        applyFontSizeChange((cur) => stepEditorFontSize(cur, steps));
+      }
+    };
+
+    const onFontKeyDown = (e: KeyboardEvent) => {
+      const action = classifyFontSizeKeyEvent(e);
+      if (!action) return;
+
+      const targetEl = e.target instanceof Element ? e.target : null;
+      const hasZoomSurface = Boolean(document.querySelector('[data-editor-zoom-surface="true"]'));
+      const excalidrawActive =
+        Boolean(targetEl?.closest('.excalidraw-host')) ||
+        (Boolean(document.querySelector('.excalidraw-host')) && !hasZoomSurface);
+      if (excalidrawActive) {
+        return;
+      }
+
+      // Suppress native WebView page zoom even inside modals or when shortcuts are disabled
+      e.preventDefault();
+
+      if (document.querySelector('.fixed.inset-0')) {
+        return;
+      }
+      if (!editorSettingsRef.current.fontSizeKeyboardZoom) {
+        return;
+      }
+      if (!hasZoomSurface) {
+        return;
+      }
+
+      if (action === 'increase') {
+        applyFontSizeChange((cur) => stepEditorFontSize(cur, 1));
+      } else if (action === 'decrease') {
+        applyFontSizeChange((cur) => stepEditorFontSize(cur, -1));
+      } else {
+        applyFontSizeChange(() => DEFAULT_EDITOR_FONT_SIZE);
+      }
+    };
+
+    window.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('keydown', onFontKeyDown);
+    return () => {
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('keydown', onFontKeyDown);
+    };
+  }, [applyFontSizeChange]);
+
   return (
-    <div className="flex flex-col h-full bg-workspace-bg text-workspace-text select-none">
+    <div
+      className="flex flex-col h-full bg-workspace-bg text-workspace-text select-none"
+      style={{ '--agy-editor-font-size': `${editorSettings.fontSize}px` } as React.CSSProperties}
+    >
       {/* Top Application Bar */}
       <header className="h-10 bg-workspace-bg border-b border-workspace-border flex items-center justify-between gap-2 px-3 shrink-0 relative z-30">
         <div className="flex items-center gap-2 min-w-0">
@@ -2070,7 +2209,7 @@ export function App() {
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shrink-0" />
             <span className="hidden md:inline">AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.18.0
+              v0.19.0
             </span>
           </div>
 
@@ -2540,6 +2679,7 @@ export function App() {
                       autoSaveMode={editorSettings.autoSaveMode}
                       showLineNumbers={editorSettings.lineNumbers}
                       wordWrap={editorSettings.wordWrap}
+                      fontSize={editorSettings.fontSize}
                       onContentChange={handleContentChange}
                       onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
                       onToast={showToast}
@@ -2559,6 +2699,7 @@ export function App() {
                       autoSaveMode={editorSettings.autoSaveMode}
                       showLineNumbers={editorSettings.lineNumbers}
                       wordWrap={editorSettings.wordWrap}
+                      fontSize={editorSettings.fontSize}
                       onContentChange={handleContentChange}
                       onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
                       onToast={showToast}
@@ -2567,13 +2708,14 @@ export function App() {
                 );
               }
               return (
-                <div className="flex-1 min-h-0" style={{ fontSize: `${editorSettings.fontSize}px` }}>
+                <div className="flex-1 min-h-0">
                   <WysiwygEditor
                     key={activeTab.id}
                     content={activeTab.content}
                     filePath={activeTab.path}
                     isDirty={activeTab.isDirty}
                     workspaceTree={tree}
+                    workspacePath={workspaceInfo?.workspace || ''}
                     autoSave={autoSave}
                     autoSaveMode={editorSettings.autoSaveMode}
                     cursorLine={activeTab.cursorLine}
@@ -2582,6 +2724,7 @@ export function App() {
                     smartTypography={editorSettings.smartTypography}
                     showLineNumbers={editorSettings.lineNumbers}
                     wordWrap={editorSettings.wordWrap}
+                    fontSize={editorSettings.fontSize}
                     showOutline={isOutlineOpen}
                     onCloseOutline={() => setOutlineOpen(false)}
                     outlineWidth={outlineWidth}
@@ -2595,6 +2738,7 @@ export function App() {
                     }}
                     onRawModeChange={(isRaw) => setActiveTabIsRawMode(isRaw)}
                     onOpenFile={handleOpenFile}
+                    onOpenExternal={handleOpenWithDefaultApp}
                     onContentChange={handleContentChange}
                     onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
                     people={peopleIndex?.people ?? []}
@@ -2776,6 +2920,7 @@ export function App() {
         onOpenFile={handleOpenFile}
       />
 
+      <FontSizeHud fontSize={fontSizeHud} />
       <Toast message={toast?.message ?? null} variant={toast?.variant} />
     </div>
   );

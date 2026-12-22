@@ -477,18 +477,22 @@ export const USER_GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         id: 'settings-and-updates',
-        title: 'Preferences and automatic updates',
+        title: 'Preferences, font size zoom, and updates',
         summary:
-          'Open Settings (Ctrl+,) to configure Auto-Save trigger mode (On Tab Blur vs Debounced), font size, line numbers, word wrap, Default Workspace override, and startup update checks.',
+          'Open Settings (Ctrl+,) to configure Auto-Save trigger mode (On Tab Blur vs Debounced), editor font size (10–32 px), zoom toggles, line numbers, word wrap, Default Workspace override, and startup update checks.',
         steps: [
+          'Resize Markdown and code editor text live with Ctrl++, Ctrl+-, or Ctrl+Mousewheel, and press Ctrl+0 to reset to 14 px.',
+          'You can toggle Ctrl+Mousewheel zoom and Ctrl+/-/0 shortcuts independently under Settings -> Editor.',
           'Use Help -> Check for Updates... anytime to check GitHub Releases and install a newer version in place (dirty tabs are auto-saved before restarting).',
           'Press F1 anytime to open the full searchable Keyboard Shortcuts reference.',
         ],
         shortcuts: [
           { keys: ['Ctrl', ','], label: 'Open Settings' },
+          { keys: ['Ctrl', '+ / -'], label: 'Resize Editor Font' },
+          { keys: ['Ctrl', '0'], label: 'Reset Font Size' },
           { keys: ['F1'], label: 'Keyboard Shortcuts' },
         ],
-        keywords: ['settings', 'preferences', 'update', 'release', 'default workspace', 'font'],
+        keywords: ['settings', 'preferences', 'update', 'release', 'default workspace', 'font', 'zoom', 'wheel'],
       },
     ],
   },

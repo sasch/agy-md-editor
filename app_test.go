@@ -346,3 +346,62 @@ func TestCalendarSourcesRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected GetCalendarSources: %+v", got)
 	}
 }
+
+func TestResolveLocalTargetPath(t *testing.T) {
+	wsDir := t.TempDir()
+	ws, err := workspace.New(wsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Windows file:/// drive URI
+	got, err := resolveLocalTargetPath(
+		"file:///G:/Shared%20drives/1%20SL%20intern/Zettelkasten_Roche/30_Resources/Knowledge/Workday_Ziele_Vergleich_2026_2027.html",
+		ws,
+		"windows",
+	)
+	want := `G:\Shared drives\1 SL intern\Zettelkasten_Roche\30_Resources\Knowledge\Workday_Ziele_Vergleich_2026_2027.html`
+	if err != nil || got != want {
+		t.Fatalf("windows file:/// URI: got (%q, %v), want (%q, nil)", got, err, want)
+	}
+
+	// Windows UNC file:// URI
+	got, err = resolveLocalTargetPath("file://fileserver/Shared/doc%201.pdf", ws, "windows")
+	want = `\\fileserver\Shared\doc 1.pdf`
+	if err != nil || got != want {
+		t.Fatalf("windows UNC URI: got (%q, %v), want (%q, nil)", got, err, want)
+	}
+
+	// Quoted raw Windows path
+	got, err = resolveLocalTargetPath(`"G:\Shared drives\1 SL intern\Workday.html"`, ws, "windows")
+	want = `G:\Shared drives\1 SL intern\Workday.html`
+	if err != nil || got != want {
+		t.Fatalf("quoted windows path: got (%q, %v), want (%q, nil)", got, err, want)
+	}
+
+	// Linux file:/// URI with percent-encoding and fragment
+	got, err = resolveLocalTargetPath("file:///home/sasch/my%20docs/file%231.html#top", ws, "linux")
+	want = "/home/sasch/my docs/file#1.html"
+	if err != nil || got != want {
+		t.Fatalf("linux file:/// URI: got (%q, %v), want (%q, nil)", got, err, want)
+	}
+
+	// Workspace-relative path
+	got, err = resolveLocalTargetPath("30_Resources/Knowledge/Workday.html", ws, "linux")
+	want = filepath.Join(wsDir, "30_Resources", "Knowledge", "Workday.html")
+	if err != nil || got != want {
+		t.Fatalf("workspace-relative path: got (%q, %v), want (%q, nil)", got, err, want)
+	}
+
+	// Reject traversal outside workspace
+	if _, err := resolveLocalTargetPath("../../etc/passwd", ws, "linux"); err == nil {
+		t.Fatalf("expected error for relative path traversal")
+	}
+
+	// Reject NUL/newline injection and empty values
+	for _, bad := range []string{"", "   ", "foo\x00bar", "foo\nbar", "foo\rbar"} {
+		if _, err := resolveLocalTargetPath(bad, ws, "linux"); err == nil {
+			t.Fatalf("expected error for invalid target %q", bad)
+		}
+	}
+}

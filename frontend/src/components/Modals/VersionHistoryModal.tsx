@@ -47,17 +47,44 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({ isOpen
 
         {/* Changelog Timeline */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6 text-xs text-zinc-300">
-          {/* v0.18.0 */}
+          {/* v0.19.0 */}
           <div className="relative pl-6 border-l-2 border-purple-500/50 space-y-2">
             <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-purple-600 flex items-center justify-center ring-4 ring-zinc-900">
               <Sparkles className="w-2.5 h-2.5 text-white" />
             </div>
 
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white">v0.18.0</h3>
+              <h3 className="text-sm font-bold text-white">v0.19.0</h3>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-mono font-medium">
                 Current Release
               </span>
+            </div>
+            <p className="text-zinc-400 text-[11px]">December 2026</p>
+
+            <ul className="space-y-1.5 pt-1 text-zinc-300">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Editor Font Size Zoom (Ctrl++/Ctrl+-/Ctrl+0 &amp; Ctrl+Mousewheel):</strong> Resize Markdown and code editor text live from 10 to 32 px in 1 px steps across WYSIWYG (body text, proportional headings, and task checkboxes) and CodeMirror (Raw Markdown, Mermaid code, and Excalidraw raw panes). Works reliably on German QWERTZ, US QWERTY, and Numpad layouts, keeps Excalidraw canvas zoom and modals isolated, shows a brief auto-hiding HUD pill, and upgrades <strong>Settings &rarr; Editor</strong> with a stepper, Reset button, and independent wheel and keyboard zoom toggles.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Local File Links, <code>file://</code> URIs &amp; Workspace File <code>@</code> Mentions:</strong> Bare Windows/UNC paths (including spaces) and <code>file://</code> URIs now work as clickable links in WYSIWYG and Raw modes. Pasting a local path auto-links it (converting files inside your workspace into portable relative links). The <code>@</code> autocomplete popover now includes a <strong>Files</strong> section for <code>.html</code>, <code>.pdf</code>, <code>.xlsx</code>, diagrams, and other workspace files, <strong>Ctrl+K</strong> accepts workspace files and pasted local paths, and <code>.html</code>/<code>.htm</code> files open cleanly in your default browser.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Isolated Preview Builds:</strong> Rolling preview pre-releases now publish as <code>agy-md-editor-preview</code> and <code>agy-md-editor-preview.exe</code> so preview builds run side-by-side with stable releases with an isolated Windows WebView2 <code>localStorage</code> profile.</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* v0.18.0 */}
+          <div className="relative pl-6 border-l-2 border-zinc-700 space-y-2">
+            <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-zinc-700 flex items-center justify-center ring-4 ring-zinc-900">
+              <CheckCircle2 className="w-2.5 h-2.5 text-zinc-300" />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-white">v0.18.0</h3>
             </div>
             <p className="text-zinc-400 text-[11px]">December 2026</p>
 

@@ -44,6 +44,7 @@ interface ExcalidrawEditorProps {
   autoSaveMode?: 'blur' | 'debounce';
   showLineNumbers?: boolean;
   wordWrap?: boolean;
+  fontSize?: number;
   onContentChange: (newContent: string) => void;
   onSave: (customContent?: string) => void;
   onToast?: (message: string, variant?: ToastVariant) => void;
@@ -57,6 +58,7 @@ export const ExcalidrawEditor: React.FC<ExcalidrawEditorProps> = ({
   autoSaveMode = 'blur',
   showLineNumbers = true,
   wordWrap = true,
+  fontSize,
   onContentChange,
   onSave,
   onToast,
@@ -545,7 +547,7 @@ export const ExcalidrawEditor: React.FC<ExcalidrawEditorProps> = ({
       {/* Main Excalidraw Canvas / Raw Source / Error */}
       <div className="flex-1 min-h-0 relative overflow-hidden">
         {mode === 'raw' ? (
-          <div className="h-full p-2">
+          <div className="h-full p-2" data-editor-zoom-surface="true">
             <RawMarkdownEditor
               value={rawText}
               onChange={handleRawChange}
@@ -557,6 +559,7 @@ export const ExcalidrawEditor: React.FC<ExcalidrawEditorProps> = ({
               }}
               showLineNumbers={showLineNumbers}
               wordWrap={wordWrap}
+              fontSize={fontSize}
             />
           </div>
         ) : parseError ? (

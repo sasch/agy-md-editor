@@ -20,7 +20,7 @@
       <a class="brand" href="#">
         <img class="brand-icon" src="./favicon.svg" alt="" width="22" height="22">
         <span>AGY MD Editor</span>
-        <span class="version-pill" data-release-version>v0.15.0</span>
+        <span class="version-pill" data-release-version>v0.19.0</span>
       </a>
 
       <nav class="nav-links" aria-label="Primary">
@@ -94,7 +94,7 @@
             target="_blank"
             rel="noopener noreferrer"
           >
-            <span>Release notes (<span data-release-version>v0.15.0</span>)</span>
+            <span>Release notes (<span data-release-version>v0.19.0</span>)</span>
           </a>
         </div>
 
@@ -142,15 +142,15 @@
         </div>
 
         <div class="showcase-list">
-          <!-- 1. Tasks Summary Sidebar (v0.15.0) -->
+          <!-- 1. Tasks Summary Sidebar -->
           <article class="showcase">
             <div class="showcase-copy">
-              <span class="showcase-tag tag-amber">New in v0.15.0</span>
+              <span class="showcase-tag tag-amber">Tasks &amp; Due Dates</span>
               <h3>Workspace-wide Tasks sidebar</h3>
-              <p>Every standard Markdown checkbox across your entire folder rolls up into one live view. Check off items in place or jump straight to the source line.</p>
+              <p>Every standard Markdown checkbox across your entire folder rolls up into one live view. Check off items, edit due dates inline, or jump straight to the source line.</p>
               <ul class="showcase-points">
                 <li>Clickable Open, Overdue, Today, and Done summary counters</li>
-                <li>Parses Obsidian emoji and plain-text due dates, priorities, <code>#tags</code>, and <code>@people</code></li>
+                <li>Inline due-date picker popover (Today, Tomorrow, Next Week, mini-month grid, configurable syntax)</li>
                 <li>Group by Note, Due Date, Priority, Person, or Folder, and exclude archive folders</li>
               </ul>
               <span class="showcase-shortcut">Toggle with <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd></span>
@@ -222,9 +222,9 @@
             <div class="showcase-copy">
               <span class="showcase-tag tag-indigo">People &amp; Mentions</span>
               <h3>Markdown People directory &amp; Relationship Graph</h3>
-              <p>Keep teammate and stakeholder profiles as plain files in your chosen <code>People/</code> folder. Type <code>@</code> anywhere to link a person and see every backlink and open action item tied to them.</p>
+              <p>Keep teammate and stakeholder profiles as plain files in your chosen <code>People/</code> folder. Type <code>@</code> anywhere to link a person, note, or workspace file (<code>.html</code>, <code>.pdf</code>, <code>.xlsx</code>, diagrams), or paste local paths and <code>file://</code> URIs.</p>
               <ul class="showcase-points">
-                <li>Cursor-anchored <code>@</code> autocomplete with one-step profile creation and hover cards</li>
+                <li>Cursor-anchored <code>@</code> autocomplete for People, Notes, and Workspace Files with one-step profile creation</li>
                 <li>People sidebar tracks per-person mentions, open tasks, and shared notes</li>
                 <li>Interactive co-mention graph with Org, Tag, and Person coloring</li>
               </ul>
@@ -264,7 +264,7 @@
               <ul class="showcase-points">
                 <li>Calendar URLs live in local app config, never inside your Git repo</li>
                 <li>Handles recurring events, timezones, and strips Meet/Teams invite clutter</li>
-                <li>Disk-cached for instant offline startup, with one-click Join Meeting links</li>
+                <li>Surfaces date-prefixed workspace notes and due-dated tasks even without iCal feeds configured</li>
               </ul>
               <span class="showcase-shortcut">Toggle with <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>K</kbd></span>
             </div>
@@ -415,6 +415,42 @@
             <h3>In-app GitHub auto-updater</h3>
             <p>Checks GitHub Releases on demand or at startup, auto-saves open tabs, swaps the binary in place, and restarts cleanly.</p>
           </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="4 7 4 4 20 4 20 7"/>
+                <line x1="9" y1="20" x2="15" y2="20"/>
+                <line x1="12" y1="4" x2="12" y2="20"/>
+              </svg>
+            </div>
+            <h3>Live editor font zoom</h3>
+            <p>Resize WYSIWYG and CodeMirror text from 10 to 32 px with <kbd>Ctrl++</kbd>, <kbd>Ctrl+-</kbd>, <kbd>Ctrl+0</kbd>, or <kbd>Ctrl+Mousewheel</kbd>, with independent toggles in Settings.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon teal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+              </svg>
+            </div>
+            <h3>Local files &amp; @ workspace linking</h3>
+            <p>Clickable Windows/UNC paths and <code>file://</code> URIs, auto-relativized workspace links on paste, and <code>@</code> / <kbd>Ctrl+K</kbd> lookup for <code>.html</code>, <code>.pdf</code>, and other files opening in your OS default app.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon violet">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+              </svg>
+            </div>
+            <h3>Dated new notes &amp; templates</h3>
+            <p>Auto-prefixed filenames for Explorer New File and <kbd>Ctrl+N</kbd>, configurable Markdown templates with date placeholders, and automatic Calendar integration.</p>
+          </div>
         </div>
       </div>
     </section>
@@ -423,7 +459,7 @@
       <div class="container">
         <div class="section-header">
           <span class="section-eyebrow">Get started</span>
-          <h2>Download <span data-release-version>v0.15.0</span></h2>
+          <h2>Download <span data-release-version>v0.19.0</span></h2>
           <p>Single standalone executable. No installer wizard required, and built-in updates keep you current.</p>
         </div>
 
@@ -469,7 +505,8 @@ agy-md-editor</code></pre>
                 Download agy-md-editor.exe
               </a>
             </div>
-            <pre class="code-snippet"><button type="button" class="copy-btn" data-copy-target="cmd-win">Copy</button><code id="cmd-win"># Double-click agy-md-editor.exe to run
+            <pre class="code-snippet"><button type="button" class="copy-btn" data-copy-target="cmd-win">Copy</button><code id="cmd-win"># If blocked on first launch (no admin needed):
+Unblock-File .\agy-md-editor.exe
 # Verify checksum (PowerShell):
 Get-FileHash agy-md-editor.exe -Algorithm SHA256</code></pre>
           </div>
