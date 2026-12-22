@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.18.0)
+# AGY Markdown Editor (v0.19.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -42,7 +42,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - **CodeMirror 6 Source Mode**: Clean syntax-highlighted raw markdown editor with native fold gutter, `@` linking, and `Ctrl+V` image paste.
   - **In-File Find & Replace + Search Overview Ruler**: Floating VS Code-style bar (`Ctrl+F` / `Ctrl+H`) in both WYSIWYG and Raw modes with live match highlighting, case-sensitive toggle, and a right-edge vertical overview ruler showing clickable proportional tick marks for every match in the note.
   - **Right-Side Outline Sidebar (`Ctrl+Alt+O`)**: Collapsible, mouse-resizable Obsidian-style heading outline working live in both WYSIWYG and Raw modes with quick keyword filtering, active-heading scroll tracking, and click-to-jump (auto-unfolding collapsed chapters). Left sidebars (Explorer, Search, Git) are also mouse-resizable with persisted widths and double-click to reset.
-  - **Note & People Linking (`@` / `Ctrl+K`)**: Type `@` in WYSIWYG or Raw mode to open a cursor-anchored autocomplete popover listing **People** first (including one-step **Create person**) and **Workspace Notes** below, inserting standard relative Markdown links (`[@Name](People/Name.md)` styled as indigo pills with profile hover cards). Press <kbd>Ctrl+K</kbd> anytime for the full Note/Web Link modal; external URLs open in your OS default browser.
+  - **Note, File & People Linking (`@` / `Ctrl+K`)**: Type `@` in WYSIWYG or Raw mode to open a cursor-anchored autocomplete popover listing **People** first (including one-step **Create person**), **Workspace Notes**, and **Workspace Files** (`.html`, `.pdf`, `.xlsx`, diagrams, etc.), inserting standard relative Markdown links (`[@Name](People/Name.md)` styled as indigo pills with profile hover cards). Press <kbd>Ctrl+K</kbd> anytime for the full Link modal supporting workspace files, pasted local Windows/UNC paths, `file://` URIs, and web URLs. Bare local paths and `file://` links are clickable directly in notes (workspace files stay portable, `.html`/`.htm` open in your default browser, and external web URLs open in your OS default browser).
   - **Frontmatter Visual Card**: Clean YAML frontmatter card rendered only when frontmatter is present (collapsed by default when opening notes), with "+ Properties" button to add on demand.
 - **📐 Mermaid & Excalidraw Diagrams (Standalone & Inline)**:
   - Open, view, and edit standalone **Mermaid** (`.mmd`, `.mermaid`) diagrams with Preview / Split / Code modes, scroll-wheel zoom, drag-to-pan, Dark/Light canvas toggle, and Copy SVG / Export SVG & PNG.
@@ -56,13 +56,13 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - **Global Full-Text Search (`Ctrl+Shift+F`)**: Ripgrep-speed workspace search with live line previews.
 - **⚙️ Auto-Save & User Preferences**:
   - Configurable Auto-Save modes: **On Tab Blur** (saves automatically when switching tabs or unfocusing the window) or **Debounced** (timed interval).
-  - Customizable font size, line numbers toggle, word wrap toggle, and Git polling interval.
+  - Live editor font size zoom (`10–32 px` via <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> and <kbd>Ctrl</kbd>+Mousewheel across WYSIWYG and CodeMirror, with proportional heading scaling and independent toggles in **Settings → Editor**), line numbers toggle, word wrap toggle, and Git polling interval.
 - **🔤 Simultaneous English + German Spellcheck**:
   - Built-in 100% offline dual-language spell checking (EN + DE simultaneously) with red wavy underlines, right-click suggestions, personal dictionary, and language selector in Settings.
 - **🪟 Window State & Dynamic Window Title**:
   - Defaults to `950 × 1280` on first launch (clamped automatically on smaller displays) and remembers your last window size, screen position, and maximized state across restarts.
   - Guided first-start Workspace Setup popup (open existing folder, create new folder with starter `Welcome.md`, or clone a Git repo) so fresh launches never open the executable folder.
-  - Live window title displaying: `AGY Markdown Editor v0.18.0 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.19.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **📅 iCal Calendar & Meeting Notes (`Ctrl+Alt+K`)**:
@@ -102,8 +102,10 @@ Press <kbd>F1</kbd> (or open **Help → Keyboard Shortcuts**) inside the app for
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> | Quick Open (Fuzzy Finder) |
 | <kbd>Ctrl</kbd> + <kbd>F</kbd> / <kbd>Ctrl</kbd> + <kbd>H</kbd> | Find / Find & Replace in Active File |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> | Full-Text Workspace Search |
-| `@` | Inline People Mention & Workspace Note Autocomplete |
-| <kbd>Ctrl</kbd> + <kbd>K</kbd> | Insert Note or Web Link Modal |
+| `@` | Inline People, Workspace Note, and Workspace File Autocomplete |
+| <kbd>Ctrl</kbd> + <kbd>K</kbd> | Insert Note, Local File, or Web Link Modal |
+| <kbd>Ctrl</kbd> + <kbd>+</kbd> / <kbd>-</kbd> | Increase / Decrease Editor Font Size (also <kbd>Ctrl</kbd> + Mousewheel) |
+| <kbd>Ctrl</kbd> + <kbd>0</kbd> | Reset Editor Font Size to 14 px |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>7</kbd> / <kbd>8</kbd> / <kbd>9</kbd> | Switch between Numbered, Bullet, and Checklist (WYSIWYG & Raw) |
 | <kbd>Ctrl</kbd> + <kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> / <kbd>E</kbd> | Bold / Italic / Underline / Inline Code (WYSIWYG) |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd> / <kbd>B</kbd> / <kbd>E</kbd> | Strikethrough / Blockquote / Code Block (WYSIWYG) |

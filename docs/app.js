@@ -1,6 +1,6 @@
 (() => {
   const REPO = 'sasch/agy-md-editor';
-  const FALLBACK_VERSION = 'v0.15.0';
+  const FALLBACK_VERSION = 'v0.19.0';
 
   // Highlight the visitor's OS download button gently
   function highlightOS() {
