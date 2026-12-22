@@ -94,10 +94,12 @@ jobs:
         run: |
           wails build -platform windows/amd64
 
-      - name: Generate SHA-256 Checksums
+      - name: Rename Preview Binaries & Generate SHA-256 Checksums
         run: |
           cd build/bin
-          sha256sum agy-md-editor agy-md-editor.exe > checksums.txt
+          mv agy-md-editor agy-md-editor-preview
+          mv agy-md-editor.exe agy-md-editor-preview.exe
+          sha256sum agy-md-editor-preview agy-md-editor-preview.exe > checksums.txt
 
       - name: Move Rolling Preview Tag
         run: |
@@ -113,6 +115,6 @@ jobs:
           prerelease: true
           make_latest: false
           files: |
-            build/bin/agy-md-editor
-            build/bin/agy-md-editor.exe
+            build/bin/agy-md-editor-preview
+            build/bin/agy-md-editor-preview.exe
             build/bin/checksums.txt

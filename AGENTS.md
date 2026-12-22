@@ -6,6 +6,7 @@
 - Develop every feature or fix on a `feat/<name>` or `fix/<name>` branch off `main`.
 - After implementing and verifying locally (`go test -race ./...` and `cd frontend && npm test && npm run build`), commit and push the `feat/**` or `fix/**` branch to `origin`.
 - Pushing to `feat/**` or `fix/**` triggers `.github/workflows/preview-release.yml`, which builds Linux and Windows binaries, moves the rolling `preview` tag, and updates the GitHub **Preview** pre-release so the user can test the build before merging to `main`. Always push to trigger the `preview` pre-release when a feature or fix is ready for testing, and report the GitHub Actions / release status.
+- Name preview binaries `agy-md-editor-preview` (Linux) and `agy-md-editor-preview.exe` (Windows) in both `.github/workflows/preview-release.yml` and any manual/local preview builds so they can run side-by-side with the stable release without manual renaming and use an isolated Windows WebView2 `localStorage` profile (`%APPDATA%\agy-md-editor-preview.exe.WebView2`).
 
 ## Cutting a New Version Release
 
