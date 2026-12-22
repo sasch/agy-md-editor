@@ -22,6 +22,7 @@ import {
   Users,
   Search,
   CheckSquare,
+  Minus,
 } from 'lucide-react';
 import {
   selectWorkspaceDialog,
@@ -72,6 +73,13 @@ import {
   buildNoteFilenameFromPattern,
   resolveNewNoteDateFormat,
 } from '../../utils/noteTemplates';
+import {
+  MIN_EDITOR_FONT_SIZE,
+  MAX_EDITOR_FONT_SIZE,
+  DEFAULT_EDITOR_FONT_SIZE,
+  clampEditorFontSize,
+  stepEditorFontSize,
+} from '../../utils/fontSize';
 
 export type SettingsTab = 'general' | 'editor' | 'notes' | 'git' | 'calendar' | 'people' | 'tasks';
 
@@ -79,6 +87,8 @@ export interface EditorSettings {
   autoSave: boolean;
   autoSaveMode: 'blur' | 'debounce';
   fontSize: number;
+  fontSizeWheelZoom: boolean;
+  fontSizeKeyboardZoom: boolean;
   lineNumbers: boolean;
   wordWrap: boolean;
   defaultWorkspace: string;
@@ -113,7 +123,9 @@ export interface EditorSettings {
 const DEFAULT_SETTINGS: EditorSettings = {
   autoSave: true,
   autoSaveMode: 'blur',
-  fontSize: 14,
+  fontSize: DEFAULT_EDITOR_FONT_SIZE,
+  fontSizeWheelZoom: true,
+  fontSizeKeyboardZoom: true,
   lineNumbers: true,
   wordWrap: true,
   defaultWorkspace: '',
@@ -173,6 +185,11 @@ export function loadSettings(): EditorSettings {
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,
+        fontSize: clampEditorFontSize(parsed?.fontSize),
+        fontSizeWheelZoom:
+          typeof parsed?.fontSizeWheelZoom === 'boolean' ? parsed.fontSizeWheelZoom : true,
+        fontSizeKeyboardZoom:
+          typeof parsed?.fontSizeKeyboardZoom === 'boolean' ? parsed.fontSizeKeyboardZoom : true,
         ...(migratedTemplate !== undefined ? { newNoteTemplate: migratedTemplate } : {}),
         peopleFoldersByWorkspace:
           parsed && typeof parsed.peopleFoldersByWorkspace === 'object' && parsed.peopleFoldersByWorkspace !== null
@@ -843,25 +860,78 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {activeTab === 'editor' && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-zinc-800/60">
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-800/60">
                   <div>
                     <div className="font-medium text-zinc-100">Editor Font Size</div>
-                    <div className="text-zinc-400 text-[11px]">Base text size in editor tabs</div>
+                    <div className="text-zinc-400 text-[11px]">
+                      Base text size in Markdown and code editors (10–32 px, default 14 px)
+                    </div>
                   </div>
-                  <div className="relative">
-                    <select
-                      value={settings.fontSize}
-                      onChange={(e) => handleChange('fontSize', Number(e.target.value))}
-                      className="appearance-none bg-zinc-800 border border-zinc-700 rounded-lg pl-3 pr-8 py-1.5 text-zinc-100 focus:outline-none focus:border-blue-500 text-xs cursor-pointer"
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={settings.fontSize === DEFAULT_EDITOR_FONT_SIZE}
+                      onClick={() => handleChange('fontSize', DEFAULT_EDITOR_FONT_SIZE)}
+                      title="Reset to default (14 px)"
+                      className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-zinc-700/80 bg-zinc-800/70 text-[11px] text-zinc-300 hover:text-white hover:bg-zinc-700 disabled:opacity-40 disabled:pointer-events-none transition-colors"
                     >
-                      <option value={12} className="bg-zinc-900 text-zinc-100">12 px (Small)</option>
-                      <option value={14} className="bg-zinc-900 text-zinc-100">14 px (Default)</option>
-                      <option value={16} className="bg-zinc-900 text-zinc-100">16 px (Medium)</option>
-                      <option value={18} className="bg-zinc-900 text-zinc-100">18 px (Large)</option>
-                      <option value={20} className="bg-zinc-900 text-zinc-100">20 px (Extra Large)</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-zinc-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset</span>
+                    </button>
+                    <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
+                      <button
+                        type="button"
+                        disabled={settings.fontSize <= MIN_EDITOR_FONT_SIZE}
+                        onClick={() => handleChange('fontSize', stepEditorFontSize(settings.fontSize, -1))}
+                        title="Decrease Font Size"
+                        className="p-1 rounded text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-14 text-center font-mono text-xs text-zinc-100 tabular-nums select-none">
+                        {settings.fontSize} px
+                      </span>
+                      <button
+                        type="button"
+                        disabled={settings.fontSize >= MAX_EDITOR_FONT_SIZE}
+                        onClick={() => handleChange('fontSize', stepEditorFontSize(settings.fontSize, 1))}
+                        title="Increase Font Size"
+                        className="p-1 rounded text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between pb-3 border-b border-zinc-800/60">
+                  <div>
+                    <div className="font-medium text-zinc-100">Ctrl + Mouse Wheel Font Zoom</div>
+                    <div className="text-zinc-400 text-[11px]">
+                      Hold Ctrl and scroll over an editor pane to resize text
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.fontSizeWheelZoom}
+                    onChange={(e) => handleChange('fontSizeWheelZoom', e.target.checked)}
+                    className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-blue-600 focus:ring-0 cursor-pointer"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pb-3 border-b border-zinc-800/60">
+                  <div>
+                    <div className="font-medium text-zinc-100">Ctrl + / - / 0 Font Zoom Shortcuts</div>
+                    <div className="text-zinc-400 text-[11px]">
+                      Use Ctrl++ and Ctrl+- to resize editor text, and Ctrl+0 to reset to 14 px
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.fontSizeKeyboardZoom}
+                    onChange={(e) => handleChange('fontSizeKeyboardZoom', e.target.checked)}
+                    className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-blue-600 focus:ring-0 cursor-pointer"
+                  />
                 </div>
 
                 <div className="flex items-center justify-between pb-3 border-b border-zinc-800/60">

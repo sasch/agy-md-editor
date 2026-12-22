@@ -45,6 +45,7 @@ interface MermaidEditorProps {
   autoSaveMode?: 'blur' | 'debounce';
   showLineNumbers?: boolean;
   wordWrap?: boolean;
+  fontSize?: number;
   onContentChange: (newContent: string) => void;
   onSave: (customContent?: string) => void;
   onToast?: (message: string, variant?: ToastVariant) => void;
@@ -61,6 +62,7 @@ export const MermaidEditor: React.FC<MermaidEditorProps> = ({
   autoSaveMode = 'blur',
   showLineNumbers = true,
   wordWrap = true,
+  fontSize,
   onContentChange,
   onSave,
   onToast,
@@ -511,6 +513,7 @@ export const MermaidEditor: React.FC<MermaidEditorProps> = ({
         {/* Code Editor Pane */}
         {showCode && (
           <div
+            data-editor-zoom-surface="true"
             style={viewMode === 'split' ? { width: `${codePaneWidth}px` } : undefined}
             className={`h-full min-h-0 p-2 ${
               viewMode === 'split' ? 'shrink-0' : 'flex-1'
@@ -527,6 +530,7 @@ export const MermaidEditor: React.FC<MermaidEditorProps> = ({
               }}
               showLineNumbers={showLineNumbers}
               wordWrap={wordWrap}
+              fontSize={fontSize}
             />
           </div>
         )}

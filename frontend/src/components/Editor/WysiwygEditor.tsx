@@ -132,6 +132,7 @@ interface WysiwygEditorProps {
   smartTypography?: boolean;
   showLineNumbers?: boolean;
   wordWrap?: boolean;
+  fontSize?: number;
   showOutline?: boolean;
   onCloseOutline?: () => void;
   outlineWidth?: number;
@@ -247,6 +248,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   smartTypography = true,
   showLineNumbers = true,
   wordWrap = true,
+  fontSize,
   showOutline = false,
   onCloseOutline,
   outlineWidth = 256,
@@ -598,7 +600,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       TaskItem.configure({
         nested: true,
         HTMLAttributes: {
-          class: 'flex items-start gap-2 text-sm',
+          class: 'flex items-start gap-2',
         },
       }),
       Link.configure({
@@ -624,7 +626,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       attributes: {
         spellcheck: 'false',
         class:
-          'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-4 pl-8 pr-6 text-sm leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
+          'focus:outline-none min-h-[500px] text-zinc-200 max-w-4xl mx-auto py-4 pl-8 pr-6 leading-relaxed prose prose-invert prose-headings:text-zinc-100 prose-p:my-2 prose-ul:my-2 prose-ol:my-2',
       },
       handlePaste: (view, event) => {
         const items = event.clipboardData?.items;
@@ -2572,6 +2574,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           />
           <div
             ref={scrollContainerRef}
+            data-editor-zoom-surface="true"
             onScroll={handleWysiwygScroll}
             className="flex-1 min-h-0 overflow-y-auto"
           >
@@ -2592,6 +2595,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                   onActiveLineChange={setRawActiveLine}
                   showLineNumbers={showLineNumbers}
                   wordWrap={wordWrap}
+                  fontSize={fontSize}
                 />
               </div>
             ) : (

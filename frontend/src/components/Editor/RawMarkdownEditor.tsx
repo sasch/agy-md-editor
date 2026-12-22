@@ -158,6 +158,7 @@ interface RawMarkdownEditorProps {
   onActiveLineChange?: (line: number) => void;
   showLineNumbers?: boolean;
   wordWrap?: boolean;
+  fontSize?: number;
 }
 
 // Custom dark Markdown syntax highlight palette matching WYSIWYG mode
@@ -343,6 +344,7 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       onActiveLineChange,
       showLineNumbers = true,
       wordWrap = true,
+      fontSize,
     },
     ref
   ) => {
@@ -629,6 +631,11 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
         viewRef.current = null;
       };
     }, [showLineNumbers, wordWrap]);
+
+    // Trigger CodeMirror re-measurement when editor font size changes without recreating view/history
+    useEffect(() => {
+      viewRef.current?.requestMeasure();
+    }, [fontSize]);
 
     // Sync external value updates when not originating from CodeMirror itself
     useEffect(() => {
