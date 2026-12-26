@@ -8,8 +8,37 @@ import {
   parseDatedNoteFilename,
   sanitizeFilenameSegment,
 } from './calendarTemplates';
+import { normalizeWorkspaceKey } from './peopleUtils';
 
 export type NewNoteDateFormatMode = 'calendar' | 'custom';
+export type NewNoteCollisionBehavior = 'increment' | 'open-existing';
+
+export interface WorkspaceNewNoteFolderConfig {
+  enabled: boolean;
+  folderPattern: string;
+  collisionBehavior: NewNoteCollisionBehavior;
+}
+
+export const DEFAULT_WORKSPACE_NEW_NOTE_FOLDER_CONFIG: WorkspaceNewNoteFolderConfig = {
+  enabled: false,
+  folderPattern: '',
+  collisionBehavior: 'increment',
+};
+
+export const NEW_NOTE_FOLDER_PLACEHOLDERS: Array<{ token: string; alias?: string; description: string }> = [
+  { token: '{{year}}', alias: '[YEAR]', description: '4-digit year (YYYY)' },
+  { token: '{{month}}', alias: '[MONTH]', description: '2-digit month (MM)' },
+  { token: '{{day}}', alias: '[DAY]', description: '2-digit day (DD)' },
+  { token: '{{date}}', description: 'Today\'s formatted date' },
+  { token: '{{weekday}}', description: 'Day of the week (e.g. Saturday)' },
+];
+
+export const NEW_NOTE_FOLDER_PRESETS: Array<{ label: string; pattern: string }> = [
+  { label: 'Diary (Year / Month)', pattern: 'diary/{{year}}/{{year}}-{{month}}' },
+  { label: 'Daily (Year)', pattern: 'daily/{{year}}' },
+  { label: 'Inbox', pattern: 'Inbox' },
+  { label: 'Notes (Y/M/D)', pattern: 'notes/{{year}}/{{month}}/{{day}}' },
+];
 
 export const DEFAULT_NEW_NOTE_FILENAME_PATTERN = '{{date}} - {{title}}.md';
 
@@ -445,4 +474,187 @@ export function renderNewNoteTemplate(
   }
 
   return rendered.join('\n');
+}
+
+function isAbsoluteFolderPattern(trimmed: string): boolean {
+  if (trimmed.startsWith('/') || trimmed.startsWith('\\\\')) return true;
+  return /^[a-zA-Z]:[/\\]/.test(trimmed);
+}
+
+/**
+ * Validates a workspace-relative predefined new-note folder pattern.
+ * Empty string is valid and targets the workspace root when enabled.
+ */
+export function validateNewNoteFolderPattern(pattern: string): { valid: boolean; error?: string } {
+  const trimmed = pattern.trim();
+  if (!trimmed) {
+    return { valid: true };
+  }
+  if (/[\x00-\x1f]/.test(trimmed)) {
+    return { valid: false, error: 'Folder pattern cannot contain control characters.' };
+  }
+  if (isAbsoluteFolderPattern(trimmed)) {
+    return {
+      valid: false,
+      error: 'Use a workspace-relative folder path (no leading slash, drive letter, or UNC prefix).',
+    };
+  }
+  const normalized = trimmed.replace(/\\/g, '/');
+  const segments = normalized.split('/').filter((s) => s.length > 0);
+  if (segments.some((s) => s === '..')) {
+    return {
+      valid: false,
+      error: 'Folder pattern cannot contain ".." parent-directory segments.',
+    };
+  }
+  return { valid: true };
+}
+
+/**
+ * Resolves a folder pattern using both {{token}} placeholders and [YEAR]/[MONTH]/[DAY] aliases.
+ * Produces a normalized workspace-relative POSIX path with unsafe segment characters stripped.
+ */
+export function resolveNewNoteFolderPath(
+  pattern: string,
+  dateFormat: string,
+  now: Date = new Date()
+): string {
+  const trimmed = pattern.trim();
+  if (!trimmed || isAbsoluteFolderPattern(trimmed)) {
+    return '';
+  }
+
+  const tokens = buildDateTokenMap(now, dateFormat, true);
+  const replaced = trimmed
+    .replace(/\\/g, '/')
+    .replace(/\{\{([a-zA-Z_]+)\}\}/g, (match, rawKey: string) => {
+      const key = rawKey.toLowerCase();
+      return key in tokens ? tokens[key] : match;
+    })
+    .replace(/\[(year|month|day|date|weekday)\]/gi, (_match, rawKey: string) => {
+      const key = rawKey.toLowerCase();
+      return key in tokens ? tokens[key] : '';
+    });
+
+  const safeSegments: string[] = [];
+  for (const rawSeg of replaced.split('/')) {
+    const cleaned = rawSeg
+      .replace(/[<>:"|?*\x00-\x1f]/g, '')
+      .replace(/[. ]+$/g, '')
+      .trim();
+    if (!cleaned || cleaned === '.' || cleaned === '..') {
+      continue;
+    }
+    safeSegments.push(cleaned);
+  }
+  return safeSegments.join('/');
+}
+
+/**
+ * Reads the per-workspace predefined new-note folder configuration with safe defaults.
+ */
+export function resolveWorkspaceNewNoteFolderConfig(
+  byWorkspace: Record<string, WorkspaceNewNoteFolderConfig> | undefined,
+  workspacePath?: string
+): WorkspaceNewNoteFolderConfig {
+  const key = normalizeWorkspaceKey(workspacePath);
+  const entry = key && byWorkspace ? byWorkspace[key] : undefined;
+  if (!entry || typeof entry !== 'object') {
+    return { ...DEFAULT_WORKSPACE_NEW_NOTE_FOLDER_CONFIG };
+  }
+  return {
+    enabled: Boolean(entry.enabled),
+    folderPattern: typeof entry.folderPattern === 'string' ? entry.folderPattern : '',
+    collisionBehavior: entry.collisionBehavior === 'open-existing' ? 'open-existing' : 'increment',
+  };
+}
+
+/**
+ * Computes the target folder, filename, relative path, and collision action for a new note
+ * created using the workspace's predefined folder setting.
+ */
+export function buildPredefinedNoteTarget(options: {
+  folderPattern: string;
+  collisionBehavior: NewNoteCollisionBehavior;
+  config: Pick<
+    NewNoteConfig,
+    'useDatedFilename' | 'dateFormatMode' | 'customDateFormat' | 'calendarDateFormat' | 'filenamePattern'
+  >;
+  treeRoot: FileNode | null;
+  now?: Date;
+}): {
+  folderPath: string;
+  fileName: string;
+  relativePath: string;
+  shouldOpenExisting: boolean;
+} {
+  const now = options.now ?? new Date();
+  const dateFormat = resolveNewNoteDateFormat(options.config);
+  const folderPath = resolveNewNoteFolderPath(options.folderPattern, dateFormat, now);
+  const baseFileName = options.config.useDatedFilename
+    ? buildNoteFilenameFromPattern(options.config.filenamePattern, dateFormat, '', now)
+    : 'Untitled.md';
+
+  const joinRel = (name: string) => (folderPath ? `${folderPath}/${name}` : name);
+
+  if (options.collisionBehavior === 'open-existing') {
+    const relativePath = joinRel(baseFileName);
+    return {
+      folderPath,
+      fileName: baseFileName,
+      relativePath,
+      shouldOpenExisting: doesPathExistInTree(options.treeRoot, relativePath),
+    };
+  }
+
+  const fileName = deduplicateGeneratedFilename(baseFileName, (candidate) =>
+    doesPathExistInTree(options.treeRoot, joinRel(candidate))
+  );
+  return {
+    folderPath,
+    fileName,
+    relativePath: joinRel(fileName),
+    shouldOpenExisting: false,
+  };
+}
+
+/**
+ * Updates the static leading folder prefix of a predefined new-note folder pattern when a
+ * matching directory is renamed or moved in File Explorer. Returns null when unaffected.
+ */
+export function remapNewNoteFolderPatternForMove(
+  pattern: string,
+  oldPath: string,
+  newPath: string,
+  isDir: boolean
+): string | null {
+  if (!isDir) return null;
+  const trimmed = pattern.trim();
+  if (!trimmed) return null;
+
+  const normPattern = trimmed.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const normOld = oldPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const normNew = newPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!normPattern || !normOld || !normNew || normOld === normNew) {
+    return null;
+  }
+
+  const patternParts = normPattern.split('/').filter(Boolean);
+  const oldParts = normOld.split('/').filter(Boolean);
+  if (patternParts.length < oldParts.length) {
+    return null;
+  }
+
+  for (let i = 0; i < oldParts.length; i++) {
+    const part = patternParts[i];
+    if (part.includes('{{') || part.includes('[')) {
+      return null;
+    }
+    if (part !== oldParts[i]) {
+      return null;
+    }
+  }
+
+  const remainder = patternParts.slice(oldParts.length);
+  return remainder.length > 0 ? `${normNew}/${remainder.join('/')}` : normNew;
 }

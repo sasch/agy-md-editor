@@ -1,4 +1,4 @@
-# AGY Markdown Editor (v0.19.0)
+# AGY Markdown Editor (v0.20.0)
 
 ![Vibe Coded with Google Antigravity](https://img.shields.io/badge/Vibe%20Coded%20with-Google%20Antigravity-7c3aed?style=for-the-badge&logo=google&logoColor=white)
 
@@ -26,9 +26,11 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
   - Open any local repository or notes vault.
   - Multi-tab document management with unsaved indicator (`•`), session persistence across restarts, and middle-click to close.
   - All folders expanded by default, with toolbar controls to **Expand All**, **Collapse All**, and **Sort Files** (Name A–Z / Z–A, Modified Newest / Oldest, always keeping folders A–Z at the top), plus an always-visible live filename filter bar.
-  - **Recent Files & Reopen Closed Tab (`Ctrl+Shift+T`)**: Per-workspace Most Recently Used (MRU) list with favorite pinning in a collapsible Explorer **Recent** section, **File → Open Recent** submenu, and **Quick Open (`Ctrl+Shift+P`)**, automatically synced on rename/move/delete.
+  - **Recent Files & Reopen Closed Tab (`Ctrl+Shift+T`)**: Per-workspace Most Recently Used (MRU) list synced with pinned notes in a collapsible Explorer **Recent** section, **File → Open Recent** submenu, and **Quick Open (`Ctrl+Shift+P`)**, automatically updated on rename/move/delete.
+  - **Pinned Notes & Bookmark Groups (`Ctrl+Alt+B`)**: Dedicated left **Bookmarks** sidebar stored in workspace `.agy/bookmarks.json` with a collapsible **Pinned** list and flat color-coded **Groups** for workspace files and folders, optional custom labels, drag-and-drop ordering and cross-group moves, **Open All Notes**, Quick Open search over custom labels and group names, and `Missing` badges for externally missing entries.
+  - **Reveal in Explorer (`Shift+Alt+E`) & File Manager (`Shift+Alt+R`)**: Available in WYSIWYG, Raw Markdown, Tab bar, and File menus (plus Explorer file right-click for native reveal). Switches to Explorer, expands ancestors, clears hiding filters, flash-highlights the row ready for `F2` rename, and highlights the file in Windows Explorer, Linux file managers (D-Bus `FileManager1.ShowItems` with `xdg-open` fallback), or macOS Finder.
   - Inline creation (**New File** / **New Folder** via folder right-click or header buttons; pre-fills today's generated date prefix for Markdown notes with cursor at the end, strips dangling separators for date-only notes with collision auto-increment, and preserves `.txt` or any custom extension), `F2` inline rename, drag-and-drop moving, and a fuzzy **Move to...** folder picker with automatic bidirectional Markdown link rewriting.
-  - **Dated New Notes & Configurable Template (`Settings → Notes`)**: Both Explorer **New File** and <kbd>Ctrl+N</kbd> / Tab **+** generate date-prefixed notes (syncing with the Calendar Dated Notes format by default) and apply a customizable Markdown template (`{{date}}`, `{{title}}`, `{{time}}`, `{{weekday}}`, `{{year}}`, `{{month}}`, `{{day}}`) with live previews and one-click **Reset to Default**.
+  - **Dated New Notes, Predefined Folder & Template (`Settings → Notes`)**: Both Explorer **New File** and <kbd>Ctrl+N</kbd> / Tab **+** generate date-prefixed notes (syncing with the Calendar Dated Notes format by default) and apply a customizable Markdown template (`{{date}}`, `{{title}}`, `{{time}}`, `{{weekday}}`, `{{year}}`, `{{month}}`, `{{day}}`) with live previews and one-click **Reset to Default**. Configure a per-workspace predefined folder pattern (e.g. `diary/{{year}}/{{year}}-{{month}}` or `[YEAR]/[MONTH]` aliases) so <kbd>Ctrl+N</kbd>, File menu New File, and Tab **+** create notes directly on disk (auto-creating missing subfolders) with configurable **Create Numbered Copy** or **Open Existing Note** collision handling.
 - **🖼️ Clipboard Image Pasting**:
   - Paste screenshots or copied images directly into documents with <kbd>Ctrl+V</kbd>.
   - Automatically saves images to workspace `assets/image-YYYYMMDD-HHmmss.png` and renders inline live.
@@ -62,7 +64,7 @@ Powered by **[Wails v2](https://wails.io)** (Go + React + TypeScript + Vite + Ti
 - **🪟 Window State & Dynamic Window Title**:
   - Defaults to `950 × 1280` on first launch (clamped automatically on smaller displays) and remembers your last window size, screen position, and maximized state across restarts.
   - Guided first-start Workspace Setup popup (open existing folder, create new folder with starter `Welcome.md`, or clone a Git repo) so fresh launches never open the executable folder.
-  - Live window title displaying: `AGY Markdown Editor v0.19.0 — <Active Note> (<Workspace>)`.
+  - Live window title displaying: `AGY Markdown Editor v0.20.0 — <Active Note> (<Workspace>)`.
 - **🔄 In-App GitHub Auto-Updater**:
   - Silently checks GitHub Releases on startup (toggleable in **Settings → General**) or manually via **Help → Check for Updates...**, downloads the latest Linux or Windows binary with a live progress bar, auto-saves dirty tabs, replaces the executable in place, and restarts automatically.
 - **📅 iCal Calendar & Meeting Notes (`Ctrl+Alt+K`)**:
@@ -113,7 +115,12 @@ Press <kbd>F1</kbd> (or open **Help → Keyboard Shortcuts**) inside the app for
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd> | Copy File Name to Clipboard |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> | Copy Full Absolute Path to Clipboard |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd> | Copy Relative Path to Clipboard |
+| <kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>E</kbd> | Reveal Active File in Explorer |
+| <kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> | Reveal Active File in Native File Manager |
+| <kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> | Pin / Unpin Active Note |
+| <kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> | Bookmark Active Note to Group... |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>O</kbd> | Toggle Outline Sidebar |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>B</kbd> | Toggle Bookmarks & Pinned Sidebar |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>K</kbd> | Toggle iCal Calendar Sidebar |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> | Toggle People & Mentions Sidebar |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | Toggle Tasks Summary Sidebar |

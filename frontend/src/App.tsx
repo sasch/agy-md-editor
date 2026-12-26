@@ -18,6 +18,7 @@ import {
   setWindowTitle,
   openURL,
   openWithDefaultApp,
+  revealInFileManager,
   quitApp,
   checkForUpdate,
   switchWorkspace,
@@ -33,7 +34,37 @@ import {
   fetchTasksIndex,
   toggleTask,
   updateTaskDueDate,
+  fetchBookmarks,
+  saveBookmarks,
 } from './utils/api';
+import { BookmarkGroup, BookmarksData } from './types/bookmarks';
+import {
+  addItemToBookmarkGroup,
+  collectOpenableGroupNotePaths,
+  createBookmarkGroup,
+  createEmptyBookmarksData,
+  deleteBookmarkGroup,
+  getGroupsForPath,
+  isPathBookmarked,
+  isPathPinned,
+  isWorkspaceBookmarkablePath,
+  migrateLegacyRecentPins,
+  moveBookmarkItemBetweenGroups,
+  remapBookmarksForMove,
+  removeBookmarksByPrefix,
+  removeItemFromBookmarkGroup,
+  reorderBookmarkGroupItems,
+  reorderBookmarkGroups,
+  reorderPinnedNotes,
+  setItemGroupMemberships,
+  syncRecentPinsWithBookmarks,
+  togglePinnedNote,
+  updateBookmarkGroup,
+  updateBookmarkItemLabel,
+  updatePinnedNoteLabel,
+} from './utils/bookmarksUtils';
+import { BookmarksSidebar } from './components/Bookmarks/BookmarksSidebar';
+import { BookmarkItemModal } from './components/Bookmarks/BookmarkItemModal';
 import { CalendarEvent, CalendarSource, FeedStatus } from './types/calendar';
 import { PeopleIndex, Person, PersonInput } from './types/people';
 import { TasksIndex } from './types/tasks';
@@ -63,10 +94,15 @@ import {
 import {
   NewNoteConfig,
   buildNewTabNoteMetadata,
+  buildPredefinedNoteTarget,
+  deduplicateGeneratedFilename,
   extractTitleFromNoteFilename,
   isStandardMarkdownFilename,
+  remapNewNoteFolderPatternForMove,
   renderNewNoteTemplate,
   resolveNewNoteDateFormat,
+  resolveWorkspaceNewNoteFolderConfig,
+  validateNewNoteFolderPattern,
 } from './utils/noteTemplates';
 import { CalendarSidebar } from './components/Calendar/CalendarSidebar';
 import { TabBar } from './components/Tabs/TabBar';
@@ -123,6 +159,11 @@ import {
   consumeWheelZoomDelta,
 } from './utils/fontSize';
 import {
+  getRevealCapabilities,
+  isPathInTree,
+  isUntitledPath,
+} from './utils/fileTreeUtils';
+import {
   Folder,
   FolderOpen,
   ChevronDown,
@@ -137,6 +178,8 @@ import {
   CheckSquare,
   RefreshCw,
   AlertTriangle,
+  Bookmark,
+  Pin,
 } from 'lucide-react';
 
 export function App() {
@@ -149,7 +192,15 @@ export function App() {
   const openTabIdsRef = useRef<Set<string>>(new Set());
   openTabIdsRef.current = new Set(tabs.map((t) => t.id));
   const defaultWorkspaceAppliedRef = useRef(false);
-  const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | 'calendar' | 'people' | 'tasks' | null>('explorer');
+  const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'bookmarks' | 'search' | 'git' | 'calendar' | 'people' | 'tasks' | null>('explorer');
+  const [revealRequest, setRevealRequest] = useState<{ path: string; nonce: number; expandTarget?: boolean } | null>(null);
+  const revealSeqRef = useRef(0);
+  const [bookmarks, setBookmarks] = useState<BookmarksData>(() => createEmptyBookmarksData());
+  const bookmarksRef = useRef<BookmarksData>(bookmarks);
+  bookmarksRef.current = bookmarks;
+  const [bookmarksLoadedWorkspace, setBookmarksLoadedWorkspace] = useState<string | null>(null);
+  const lastBookmarksSaveAtRef = useRef(0);
+  const [bookmarkModalTarget, setBookmarkModalTarget] = useState<{ path: string; isDir: boolean } | null>(null);
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isWorkspaceModal, setIsWorkspaceModal] = useState(false);
   const [isWelcomeSetupModal, setIsWelcomeSetupModal] = useState(false);
@@ -415,6 +466,20 @@ export function App() {
     };
   }, []);
 
+  const reloadBookmarksFromDisk = useCallback(async () => {
+    if (Date.now() - lastBookmarksSaveAtRef.current < 1500) return;
+    try {
+      const fresh = await fetchBookmarks();
+      if (JSON.stringify(fresh) !== JSON.stringify(bookmarksRef.current)) {
+        bookmarksRef.current = fresh;
+        setBookmarks(fresh);
+        setRecentFiles((prev) => syncRecentPinsWithBookmarks(prev, fresh));
+      }
+    } catch (err) {
+      console.warn('Failed to reload bookmarks from disk:', err);
+    }
+  }, []);
+
   // Initial load
   const loadWorkspace = useCallback(async () => {
     try {
@@ -426,18 +491,23 @@ export function App() {
         setPeopleIndex(null);
         setSelectedPersonPath(null);
         setTasksIndex(null);
+        const emptyBm = createEmptyBookmarksData();
+        bookmarksRef.current = emptyBm;
+        setBookmarks(emptyBm);
+        setBookmarksLoadedWorkspace(null);
         return;
       }
       const root = await fetchWorkspaceTree();
       setTree(root);
       const git = await fetchGitStatus();
       setGitStatus(git);
+      void reloadBookmarksFromDisk();
       schedulePeopleRefresh();
       scheduleTasksRefresh();
     } catch (err) {
       console.error('Failed to load workspace data', err);
     }
-  }, [schedulePeopleRefresh, scheduleTasksRefresh]);
+  }, [reloadBookmarksFromDisk, schedulePeopleRefresh, scheduleTasksRefresh]);
 
   useEffect(() => {
     if (!workspaceInfo?.workspace) return;
@@ -680,16 +750,37 @@ export function App() {
     }
   }, []);
 
-  // Restore open tabs & recent files from localStorage when workspace is loaded or switched
+  // Restore open tabs, recent files, and bookmarks when workspace is loaded or switched
   useEffect(() => {
     if (!workspaceInfo?.workspace || restoredWorkspace === workspaceInfo.workspace) return;
-    setRestoredWorkspace(workspaceInfo.workspace);
-    setRecentFiles(loadRecentFiles(workspaceInfo.workspace));
+    const wsPath = workspaceInfo.workspace;
+    setRestoredWorkspace(wsPath);
+    const loadedRecent = loadRecentFiles(wsPath);
+    setRecentFiles(loadedRecent);
     setClosedTabs([]);
 
-    const storageKey = `agy_open_tabs_${workspaceInfo.workspace}`;
+    let cancelled = false;
+    fetchBookmarks()
+      .then((loadedBm) => {
+        if (cancelled) return;
+        bookmarksRef.current = loadedBm;
+        setBookmarks(loadedBm);
+        setRecentFiles((prev) => syncRecentPinsWithBookmarks(prev, loadedBm));
+        setBookmarksLoadedWorkspace(wsPath);
+      })
+      .catch((err) => {
+        console.warn('Failed to load .agy/bookmarks.json:', err);
+        if (cancelled) return;
+        setBookmarksLoadedWorkspace(wsPath);
+      });
+
+    const storageKey = `agy_open_tabs_${wsPath}`;
     const saved = localStorage.getItem(storageKey);
-    if (!saved) return;
+    if (!saved) {
+      return () => {
+        cancelled = true;
+      };
+    }
 
     try {
       const parsed = JSON.parse(saved);
@@ -712,6 +803,7 @@ export function App() {
             return tab;
           })
         ).then((results) => {
+          if (cancelled) return;
           const loadedTabs: TabItem[] = [];
           for (const res of results) {
             if (res.status === 'fulfilled' && res.value) {
@@ -731,6 +823,10 @@ export function App() {
     } catch (e) {
       console.warn('Failed to restore open tabs from localStorage', e);
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [workspaceInfo?.workspace, restoredWorkspace]);
 
   // Persist open tabs to localStorage whenever tabs or active tab change
@@ -765,6 +861,43 @@ export function App() {
     if (!tree) return;
     setRecentFiles((prev) => pruneMissingRecentFiles(prev, tree));
   }, [tree]);
+
+  // One-time migration of legacy pinned Recent entries into .agy/bookmarks.json
+  useEffect(() => {
+    const wsPath = workspaceInfo?.workspace;
+    if (!wsPath || !tree || restoredWorkspace !== wsPath || bookmarksLoadedWorkspace !== wsPath) {
+      return;
+    }
+    const migratedKey = `agy_bookmarks_migrated_${wsPath}`;
+    if (localStorage.getItem(migratedKey) === 'true') {
+      return;
+    }
+    const { data: migrated, migratedCount } = migrateLegacyRecentPins(
+      bookmarksRef.current,
+      recentFiles,
+      tree
+    );
+    localStorage.setItem(migratedKey, 'true');
+    if (migratedCount > 0) {
+      bookmarksRef.current = migrated;
+      setBookmarks(migrated);
+      lastBookmarksSaveAtRef.current = Date.now();
+      setRecentFiles((prev) => syncRecentPinsWithBookmarks(prev, migrated));
+      void saveBookmarks(migrated).catch((err) => {
+        console.warn('Failed to save migrated bookmarks:', err);
+      });
+    }
+  }, [tree, workspaceInfo?.workspace, restoredWorkspace, bookmarksLoadedWorkspace, recentFiles]);
+
+  // Reload .agy/bookmarks.json on window focus to pick up external cloud sync updates
+  useEffect(() => {
+    if (!workspaceInfo?.workspace) return;
+    const onFocus = () => {
+      void reloadBookmarksFromDisk();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [workspaceInfo?.workspace, reloadBookmarksFromDisk]);
 
   // Show temporary toast message
   const showToast = useCallback((msg: string, variant: ToastVariant = 'success', durationMs = 2500) => {
@@ -1005,6 +1138,35 @@ export function App() {
     }
   }, [showToast]);
 
+  const handleRevealInExplorer = useCallback((filePath: string) => {
+    if (isUntitledPath(filePath) || !isPathInTree(tree, filePath)) return;
+    setActiveSidebar('explorer');
+    revealSeqRef.current += 1;
+    setRevealRequest({ path: filePath, nonce: revealSeqRef.current });
+  }, [tree]);
+
+  const handleRevealFolderInExplorer = useCallback((folderPath: string) => {
+    if (!isPathInTree(tree, folderPath)) return;
+    setActiveSidebar('explorer');
+    revealSeqRef.current += 1;
+    setRevealRequest({ path: folderPath, nonce: revealSeqRef.current, expandTarget: true });
+  }, [tree]);
+
+  const handleRevealHandled = useCallback((nonce: number) => {
+    setRevealRequest((prev) => (prev?.nonce === nonce ? null : prev));
+  }, []);
+
+  const handleRevealInFileManager = useCallback(async (filePath: string) => {
+    if (isUntitledPath(filePath)) return;
+    const name = filePath.split(/[/\\]/).pop() || filePath;
+    try {
+      await revealInFileManager(filePath);
+    } catch (err) {
+      console.error(`Failed to reveal ${filePath} in file manager:`, err);
+      showToast(`Could not reveal "${name}" in file manager`, 'error', 3000);
+    }
+  }, [showToast]);
+
   // Open a file into a tab (or OS default app if non-text)
   const handleOpenFile = async (filePath: string, line?: number) => {
     if (!isEditableTextFile(filePath)) {
@@ -1072,8 +1234,99 @@ export function App() {
     ]
   );
 
-  // Create new untitled note tab
-  const handleNewTab = useCallback(() => {
+  const workspaceNewNoteFolder = useMemo(
+    () =>
+      resolveWorkspaceNewNoteFolderConfig(
+        editorSettings.newNoteFoldersByWorkspace,
+        workspaceInfo?.workspace
+      ),
+    [editorSettings.newNoteFoldersByWorkspace, workspaceInfo?.workspace]
+  );
+
+  // Create new note directly in the configured predefined folder, or as an unsaved untitled tab
+  const handleNewTab = useCallback(async () => {
+    const wsPath = workspaceInfo?.workspace || '';
+    if (
+      wsPath &&
+      workspaceNewNoteFolder.enabled &&
+      validateNewNoteFolderPattern(workspaceNewNoteFolder.folderPattern).valid
+    ) {
+      const now = new Date();
+      const dateFormat = resolveNewNoteDateFormat(newNoteConfig);
+      const target = buildPredefinedNoteTarget({
+        folderPattern: workspaceNewNoteFolder.folderPattern,
+        collisionBehavior: workspaceNewNoteFolder.collisionBehavior,
+        config: newNoteConfig,
+        treeRoot: tree,
+        now,
+      });
+
+      if (target.shouldOpenExisting) {
+        await handleOpenFile(target.relativePath);
+        return;
+      }
+
+      const joinRel = (name: string) =>
+        target.folderPath ? `${target.folderPath}/${name}` : name;
+
+      try {
+        let createdPath = target.relativePath;
+        if (workspaceNewNoteFolder.collisionBehavior === 'open-existing') {
+          try {
+            await createFile(createdPath, false);
+          } catch (createErr) {
+            const msg = createErr instanceof Error ? createErr.message : String(createErr);
+            if (msg.toLowerCase().includes('already exists')) {
+              await loadWorkspace();
+              await handleOpenFile(createdPath);
+              return;
+            }
+            throw createErr;
+          }
+        } else {
+          const tried = new Set<string>();
+          let candidateName = target.fileName;
+          let created = false;
+          for (let attempt = 0; attempt < 10; attempt++) {
+            const candidatePath = joinRel(candidateName);
+            tried.add(candidateName);
+            try {
+              await createFile(candidatePath, false);
+              createdPath = candidatePath;
+              created = true;
+              break;
+            } catch (createErr) {
+              const msg = createErr instanceof Error ? createErr.message : String(createErr);
+              if (!msg.toLowerCase().includes('already exists')) {
+                throw createErr;
+              }
+              candidateName = deduplicateGeneratedFilename(target.fileName, (c) => tried.has(c));
+            }
+          }
+          if (!created) {
+            throw new Error(`Could not allocate a unique filename in "${target.folderPath || '/'}"`);
+          }
+        }
+
+        if (newNoteConfig.useTemplate) {
+          const content = renderNewNoteTemplate(newNoteConfig.template, {
+            title: '',
+            dateFormat,
+            now,
+          });
+          await saveFile(createdPath, content);
+        }
+        await loadWorkspace();
+        await handleOpenFile(createdPath);
+        showToast(`Created "${createdPath}"`);
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Could not create new note: ${msg}`, 'error', 4000);
+        return;
+      }
+    }
+
     untitledSeqRef.current += 1;
     const id = `untitled-${Date.now()}-${untitledSeqRef.current}.md`;
     const now = new Date();
@@ -1093,7 +1346,7 @@ export function App() {
     };
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(id);
-  }, [newNoteConfig]);
+  }, [newNoteConfig, workspaceInfo?.workspace, workspaceNewNoteFolder, tree, loadWorkspace, showToast]);
 
   // Create new untitled Mermaid diagram tab
   const handleNewMermaidTab = () => {
@@ -1581,9 +1834,109 @@ export function App() {
     await handleOpenFile(targetPath);
   }, [tabs, closedTabs, showToast]);
 
-  const handleTogglePinRecent = useCallback((path: string) => {
-    setRecentFiles((prev) => togglePinRecentFile(prev, path));
-  }, []);
+  const updateBookmarks = useCallback(
+    (updater: (prev: BookmarksData) => BookmarksData) => {
+      const next = updater(bookmarksRef.current);
+      if (next === bookmarksRef.current) return;
+      bookmarksRef.current = next;
+      setBookmarks(next);
+      lastBookmarksSaveAtRef.current = Date.now();
+      setRecentFiles((prev) => syncRecentPinsWithBookmarks(prev, next));
+      void saveBookmarks(next).catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Could not save bookmarks: ${msg}`, 'error', 3500);
+      });
+    },
+    [showToast]
+  );
+
+  const handleTogglePinNote = useCallback(
+    (path: string) => {
+      if (isUntitledPath(path)) return;
+      const name = path.split(/[/\\]/).pop() || path;
+      const alreadyPinned = isPathPinned(bookmarksRef.current, path);
+      if (alreadyPinned || isPathInTree(tree, path)) {
+        updateBookmarks((prev) => togglePinnedNote(prev, path));
+        showToast(alreadyPinned ? `Unpinned "${name}"` : `Pinned "${name}"`);
+        return;
+      }
+      // External absolute paths opened outside the workspace stay in local Recent pins
+      setRecentFiles((prev) => togglePinRecentFile(prev, path));
+    },
+    [tree, updateBookmarks, showToast]
+  );
+
+  const handleOpenBookmarkModal = useCallback(
+    (target: { path: string; isDir: boolean }) => {
+      if (!isWorkspaceBookmarkablePath(tree, target.path)) return;
+      setBookmarkModalTarget(target);
+    },
+    [tree]
+  );
+
+  const handleCreateBookmarkGroup = useCallback(
+    (name: string, color: string): BookmarkGroup => {
+      const { data: next, group } = createBookmarkGroup(bookmarksRef.current, name, color);
+      bookmarksRef.current = next;
+      setBookmarks(next);
+      lastBookmarksSaveAtRef.current = Date.now();
+      void saveBookmarks(next).catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Could not save bookmark group: ${msg}`, 'error', 3500);
+      });
+      return group;
+    },
+    [showToast]
+  );
+
+  const handleSaveBookmarkMemberships = useCallback(
+    (targetGroupIds: string[], customLabel: string) => {
+      if (!bookmarkModalTarget) return;
+      const target = bookmarkModalTarget;
+      updateBookmarks((prev) =>
+        setItemGroupMemberships(prev, { ...target, label: customLabel }, targetGroupIds)
+      );
+      const baseName = target.path.split('/').pop() || target.path;
+      showToast(
+        targetGroupIds.length > 0
+          ? `Updated bookmarks for "${baseName}"`
+          : `Removed "${baseName}" from bookmark groups`
+      );
+    },
+    [bookmarkModalTarget, updateBookmarks, showToast]
+  );
+
+  const handleOpenAllInGroup = useCallback(
+    async (group: BookmarkGroup) => {
+      const paths = collectOpenableGroupNotePaths(group, tree);
+      if (paths.length === 0) {
+        showToast(`No openable notes in "${group.name}"`, 'error', 2200);
+        return;
+      }
+      let openedCount = 0;
+      for (const p of paths) {
+        try {
+          await handleOpenFile(p);
+          openedCount += 1;
+        } catch (err) {
+          console.warn(`Failed to open grouped bookmark ${p}:`, err);
+        }
+      }
+      if (openedCount > 0) {
+        showToast(
+          `Opened ${openedCount} ${openedCount === 1 ? 'note' : 'notes'} from "${group.name}"`
+        );
+      }
+    },
+    [tree, showToast]
+  );
+
+  const handleTogglePinRecent = useCallback(
+    (path: string) => {
+      handleTogglePinNote(path);
+    },
+    [handleTogglePinNote]
+  );
 
   const handleRemoveRecent = useCallback((path: string) => {
     setRecentFiles((prev) => removeRecentFile(prev, path));
@@ -1767,6 +2120,10 @@ export function App() {
 
       setRecentFiles((prev) => remapRecentFilesForMove(prev, oldPath, newPath));
       setClosedTabs((prev) => prev.map((p) => remapMovedPath(p, oldPath, newPath)));
+      const remappedBookmarks = remapBookmarksForMove(bookmarksRef.current, oldPath, newPath);
+      if (remappedBookmarks.changed) {
+        updateBookmarks(() => remappedBookmarks.data);
+      }
 
       // Keep the workspace's configured People folder & active inspector synced on folder rename/move
       const remappedPeopleFolder = remapPeopleFolderForMove(
@@ -1781,7 +2138,24 @@ export function App() {
         newPath,
         Boolean(result?.isDir)
       );
-      if ((remappedPeopleFolder || remappedExcludedFolders) && workspaceInfo?.workspace) {
+      const wsNewNoteFolder = workspaceInfo?.workspace
+        ? resolveWorkspaceNewNoteFolderConfig(
+            editorSettingsRef.current.newNoteFoldersByWorkspace,
+            workspaceInfo.workspace
+          )
+        : null;
+      const remappedNewNotePattern = wsNewNoteFolder
+        ? remapNewNoteFolderPatternForMove(
+            wsNewNoteFolder.folderPattern,
+            oldPath,
+            newPath,
+            Boolean(result?.isDir)
+          )
+        : null;
+      if (
+        (remappedPeopleFolder || remappedExcludedFolders || remappedNewNotePattern !== null) &&
+        workspaceInfo?.workspace
+      ) {
         const wsKey = normalizeWorkspaceKey(workspaceInfo.workspace);
         setEditorSettings((prev) => {
           const nextSettings: EditorSettings = {
@@ -1799,6 +2173,20 @@ export function App() {
                   tasksExcludedFoldersByWorkspace: {
                     ...(prev.tasksExcludedFoldersByWorkspace || {}),
                     [wsKey]: remappedExcludedFolders,
+                  },
+                }
+              : {}),
+            ...(remappedNewNotePattern !== null
+              ? {
+                  newNoteFoldersByWorkspace: {
+                    ...(prev.newNoteFoldersByWorkspace || {}),
+                    [wsKey]: {
+                      ...resolveWorkspaceNewNoteFolderConfig(
+                        prev.newNoteFoldersByWorkspace,
+                        workspaceInfo.workspace
+                      ),
+                      folderPattern: remappedNewNotePattern,
+                    },
                   },
                 }
               : {}),
@@ -1852,6 +2240,10 @@ export function App() {
       await loadWorkspace();
       setRecentFiles((prev) => removeRecentFilesByPrefix(prev, path));
       setClosedTabs((prev) => prev.filter((p) => p !== path && !p.startsWith(`${path}/`)));
+      const cleanedBookmarks = removeBookmarksByPrefix(bookmarksRef.current, path);
+      if (cleanedBookmarks.changed) {
+        updateBookmarks(() => cleanedBookmarks.data);
+      }
 
       const prefix = `${path}/`;
       const affected = tabsRef.current.filter((t) => t.path === path || t.path.startsWith(prefix));
@@ -1888,6 +2280,10 @@ export function App() {
   }, [workspaceInfo?.workspace, resolveTabPath, handleOpenFile]);
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
+  const activeRevealCaps = useMemo(
+    () => getRevealCapabilities(tree, activeTab?.path, activeTab?.id),
+    [tree, activeTab?.path, activeTab?.id]
+  );
   const hasWorkspace = Boolean(workspaceInfo?.workspace);
 
   const handleCreateOrOpenCalendarNote = useCallback(
@@ -1995,19 +2391,19 @@ export function App() {
     [loadWorkspace, handleOpenFile]
   );
 
-  // Dynamic Window Title with Version v0.19.0
+  // Dynamic Window Title with Version v0.20.0
   useEffect(() => {
     const activeName = activeTab ? activeTab.name : '';
     const wsName = workspaceInfo?.workspace
       ? workspaceInfo.workspace.split(/[/\\]/).filter(Boolean).pop() || workspaceInfo.workspace
       : '';
-    let title = 'AGY Markdown Editor v0.19.0';
+    let title = 'AGY Markdown Editor v0.20.0';
     if (activeName && wsName) {
-      title = `AGY Markdown Editor v0.19.0 — ${activeName} (${wsName})`;
+      title = `AGY Markdown Editor v0.20.0 — ${activeName} (${wsName})`;
     } else if (activeName) {
-      title = `AGY Markdown Editor v0.19.0 — ${activeName}`;
+      title = `AGY Markdown Editor v0.20.0 — ${activeName}`;
     } else if (wsName) {
-      title = `AGY Markdown Editor v0.19.0 — ${wsName}`;
+      title = `AGY Markdown Editor v0.20.0 — ${wsName}`;
     }
     setWindowTitle(title);
   }, [activeTab?.name, workspaceInfo?.workspace]);
@@ -2032,6 +2428,37 @@ export function App() {
         e.preventDefault();
         setIsShortcutsModal((open) => !open);
         return;
+      }
+
+      if (!mod && e.altKey && e.shiftKey) {
+        if (key === 'e' || e.code === 'KeyE') {
+          e.preventDefault();
+          if (activeTab && activeRevealCaps.canRevealInExplorer) {
+            handleRevealInExplorer(activeTab.path);
+          }
+          return;
+        }
+        if (key === 'r' || e.code === 'KeyR') {
+          e.preventDefault();
+          if (activeTab && activeRevealCaps.canRevealInFileManager) {
+            void handleRevealInFileManager(activeTab.path);
+          }
+          return;
+        }
+        if (key === 'p' || e.code === 'KeyP') {
+          e.preventDefault();
+          if (activeTab && activeRevealCaps.canRevealInExplorer) {
+            handleTogglePinNote(activeTab.path);
+          }
+          return;
+        }
+        if (key === 'b' || e.code === 'KeyB') {
+          e.preventDefault();
+          if (activeTab && activeRevealCaps.canRevealInExplorer) {
+            handleOpenBookmarkModal({ path: activeTab.path, isDir: false });
+          }
+          return;
+        }
       }
 
       if (!mod) return;
@@ -2066,6 +2493,9 @@ export function App() {
       } else if (e.altKey && !e.shiftKey && key === 't') {
         e.preventDefault();
         setActiveSidebar((prev) => (prev === 'tasks' ? null : 'tasks'));
+      } else if (e.altKey && !e.shiftKey && key === 'b') {
+        e.preventDefault();
+        setActiveSidebar((prev) => (prev === 'bookmarks' ? null : 'bookmarks'));
       } else if (!e.altKey && e.shiftKey && key === 'r') {
         e.preventDefault();
         handleReloadActiveTab();
@@ -2112,7 +2542,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTabId, tabs, activeTab, autoSave, toggleOutline, openSettingsAt, syncTabFromDisk, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleNewTab, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
+  }, [activeTabId, tabs, activeTab, activeRevealCaps, autoSave, toggleOutline, openSettingsAt, syncTabFromDisk, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleNewTab, handleReopenClosedTab, handleRevealInExplorer, handleRevealInFileManager, handleTogglePinNote, handleOpenBookmarkModal, copyFileName, copyRelativePath, copyFullPath]);
 
   // Editor font-size zoom (Ctrl+Mousewheel & Ctrl++ / Ctrl+- / Ctrl+0)
   useEffect(() => {
@@ -2209,7 +2639,7 @@ export function App() {
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block shrink-0" />
             <span className="hidden md:inline">AGY MD EDITOR</span>
             <span className="px-1.5 py-0.2 rounded bg-zinc-800 text-zinc-400 text-[10px] font-mono border border-zinc-700/60">
-              v0.19.0
+              v0.20.0
             </span>
           </div>
 
@@ -2249,6 +2679,17 @@ export function App() {
               onCopyFileName={() => activeTab && copyFileName(activeTab.path)}
               onCopyRelativePath={() => activeTab && copyRelativePath(activeTab.path)}
               onCopyFullPath={() => activeTab && copyFullPath(activeTab.path)}
+              onRevealInExplorer={() => activeTab && handleRevealInExplorer(activeTab.path)}
+              onRevealInFileManager={() => activeTab && void handleRevealInFileManager(activeTab.path)}
+              canRevealInExplorer={activeRevealCaps.canRevealInExplorer}
+              canRevealInFileManager={activeRevealCaps.canRevealInFileManager}
+              onTogglePinNote={() => activeTab && handleTogglePinNote(activeTab.path)}
+              onBookmarkNote={() =>
+                activeTab && handleOpenBookmarkModal({ path: activeTab.path, isDir: false })
+              }
+              canPinOrBookmark={activeRevealCaps.canRevealInExplorer}
+              isActiveTabPinned={Boolean(activeTab && isPathPinned(bookmarks, activeTab.path))}
+              isActiveTabBookmarked={Boolean(activeTab && isPathBookmarked(bookmarks, activeTab.path))}
               hasActiveTab={Boolean(activeTab)}
             />
           </div>
@@ -2333,6 +2774,44 @@ export function App() {
             </button>
           )}
 
+          {activeTab && activeRevealCaps.canRevealInExplorer && (() => {
+            const pinned = isPathPinned(bookmarks, activeTab.path);
+            const groupCount = getGroupsForPath(bookmarks, activeTab.path).length;
+            return (
+              <>
+                <button
+                  onClick={() => handleTogglePinNote(activeTab.path)}
+                  title={pinned ? 'Unpin Active Note (Shift+Alt+P)' : 'Pin Active Note (Shift+Alt+P)'}
+                  className={`flex items-center justify-center p-1.5 rounded text-xs border transition-colors shrink-0 ${
+                    pinned
+                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25'
+                      : 'bg-workspace-surface text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-workspace-border'
+                  }`}
+                >
+                  <Pin className="w-3.5 h-3.5 shrink-0" />
+                </button>
+                <button
+                  onClick={() => handleOpenBookmarkModal({ path: activeTab.path, isDir: false })}
+                  title={
+                    groupCount > 0
+                      ? `Edit Bookmarks (${groupCount} ${groupCount === 1 ? 'group' : 'groups'}) (Shift+Alt+B)`
+                      : 'Bookmark to Group (Shift+Alt+B)'
+                  }
+                  className={`flex items-center gap-1 px-1.5 py-1.5 rounded text-xs border transition-colors shrink-0 ${
+                    groupCount > 0
+                      ? 'bg-blue-500/15 text-blue-300 border-blue-500/40 hover:bg-blue-500/25'
+                      : 'bg-workspace-surface text-zinc-400 border-transparent hover:text-zinc-200 hover:bg-workspace-border'
+                  }`}
+                >
+                  <Bookmark className="w-3.5 h-3.5 shrink-0" />
+                  {groupCount > 0 && (
+                    <span className="text-[10px] font-mono leading-none">{groupCount}</span>
+                  )}
+                </button>
+              </>
+            );
+          })()}
+
           <button
             onClick={toggleOutline}
             title="Toggle Outline Sidebar (Ctrl+Alt+O)"
@@ -2362,6 +2841,21 @@ export function App() {
             }`}
           >
             <Folder className="w-5 h-5" />
+          </button>
+
+          <button
+            onClick={() => setActiveSidebar(activeSidebar === 'bookmarks' ? null : 'bookmarks')}
+            title="Bookmarks & Pinned (Ctrl+Alt+B)"
+            className={`p-2 rounded-lg transition-colors relative ${
+              activeSidebar === 'bookmarks'
+                ? 'bg-workspace-surface text-amber-400'
+                : 'text-zinc-400 hover:text-zinc-200 hover:bg-workspace-surface'
+            }`}
+          >
+            <Bookmark className="w-5 h-5" />
+            {(bookmarks.pinned.length > 0 || bookmarks.groups.length > 0) && (
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400/80" />
+            )}
           </button>
 
           <button
@@ -2487,7 +2981,84 @@ export function App() {
                   onCopyRelativePath={copyRelativePath}
                   onCopyFullPath={copyFullPath}
                   onOpenExternal={handleOpenWithDefaultApp}
+                  onRevealInFileManager={(p) => void handleRevealInFileManager(p)}
+                  revealRequest={revealRequest}
+                  onRevealHandled={handleRevealHandled}
+                  isPathPinned={(p) => isPathPinned(bookmarks, p)}
+                  isPathBookmarked={(p) => isPathBookmarked(bookmarks, p)}
+                  onTogglePinNote={handleTogglePinNote}
+                  onOpenBookmarkModal={handleOpenBookmarkModal}
                   onSetupWorkspace={() => void openWelcomeSetup()}
+                />
+              )}
+
+              {activeSidebar === 'bookmarks' && (
+                <BookmarksSidebar
+                  key={workspaceInfo?.workspace || 'no-workspace'}
+                  workspaceRoot={workspaceInfo?.workspace}
+                  root={tree}
+                  bookmarks={bookmarks}
+                  activeFilePath={activeTab?.path}
+                  canAddActiveNote={activeRevealCaps.canRevealInExplorer}
+                  onSetupWorkspace={() => void openWelcomeSetup()}
+                  onOpenFile={handleOpenFile}
+                  onRevealInExplorer={handleRevealInExplorer}
+                  onRevealFolderInExplorer={handleRevealFolderInExplorer}
+                  onRevealInFileManager={(p) => void handleRevealInFileManager(p)}
+                  onTogglePinNote={handleTogglePinNote}
+                  onUpdatePinnedLabel={(path, label) =>
+                    updateBookmarks((prev) => updatePinnedNoteLabel(prev, path, label))
+                  }
+                  onReorderPinned={(fromIndex, toIndex) =>
+                    updateBookmarks((prev) => reorderPinnedNotes(prev, fromIndex, toIndex))
+                  }
+                  onCreateGroup={(name, color) => {
+                    handleCreateBookmarkGroup(name, color);
+                    showToast(`Created bookmark group "${name}"`);
+                  }}
+                  onUpdateGroup={(groupId, patch) =>
+                    updateBookmarks((prev) => updateBookmarkGroup(prev, groupId, patch))
+                  }
+                  onDeleteGroup={(groupId) => {
+                    const name = bookmarksRef.current.groups.find((g) => g.id === groupId)?.name;
+                    updateBookmarks((prev) => deleteBookmarkGroup(prev, groupId));
+                    if (name) showToast(`Deleted group "${name}"`);
+                  }}
+                  onReorderGroups={(fromIndex, toIndex) =>
+                    updateBookmarks((prev) => reorderBookmarkGroups(prev, fromIndex, toIndex))
+                  }
+                  onAddActiveNoteToGroup={(groupId) => {
+                    if (!activeTab || !activeRevealCaps.canRevealInExplorer) return;
+                    updateBookmarks((prev) =>
+                      addItemToBookmarkGroup(prev, groupId, {
+                        path: activeTab.path,
+                        isDir: false,
+                      })
+                    );
+                    showToast(`Bookmarked "${activeTab.name}"`);
+                  }}
+                  onRemoveItemFromGroup={(groupId, path) =>
+                    updateBookmarks((prev) => removeItemFromBookmarkGroup(prev, groupId, path))
+                  }
+                  onUpdateItemLabel={(groupId, path, label) =>
+                    updateBookmarks((prev) => updateBookmarkItemLabel(prev, groupId, path, label))
+                  }
+                  onReorderGroupItems={(groupId, fromIndex, toIndex) =>
+                    updateBookmarks((prev) =>
+                      reorderBookmarkGroupItems(prev, groupId, fromIndex, toIndex)
+                    )
+                  }
+                  onMoveItemBetweenGroups={(fromGroupId, toGroupId, path, targetIndex) =>
+                    updateBookmarks((prev) =>
+                      moveBookmarkItemBetweenGroups(prev, fromGroupId, toGroupId, path, targetIndex)
+                    )
+                  }
+                  onOpenAllInGroup={(group) => void handleOpenAllInGroup(group)}
+                  onOpenBookmarkModal={handleOpenBookmarkModal}
+                  onMissingClick={(path) => {
+                    const name = path.split('/').pop() || path;
+                    showToast(`"${name}" is missing from the workspace`, 'error', 2800);
+                  }}
                 />
               )}
 
@@ -2620,6 +3191,15 @@ export function App() {
             onCopyFileName={copyFileName}
             onCopyRelativePath={copyRelativePath}
             onCopyFullPath={copyFullPath}
+            canRevealInExplorer={(tab) => getRevealCapabilities(tree, tab.path, tab.id).canRevealInExplorer}
+            canRevealInFileManager={(tab) => getRevealCapabilities(tree, tab.path, tab.id).canRevealInFileManager}
+            onRevealInExplorer={(tab) => handleRevealInExplorer(tab.path)}
+            onRevealInFileManager={(tab) => void handleRevealInFileManager(tab.path)}
+            canPinOrBookmark={(tab) => isWorkspaceBookmarkablePath(tree, tab.path, tab.id)}
+            isTabPinned={(tab) => isPathPinned(bookmarks, tab.path)}
+            isTabBookmarked={(tab) => isPathBookmarked(bookmarks, tab.path)}
+            onTogglePinTab={(tab) => handleTogglePinNote(tab.path)}
+            onBookmarkTab={(tab) => handleOpenBookmarkModal({ path: tab.path, isDir: false })}
           />
 
           {/* External Disk Change Conflict Banner (when active tab has unsaved edits) */}
@@ -2739,6 +3319,17 @@ export function App() {
                     onRawModeChange={(isRaw) => setActiveTabIsRawMode(isRaw)}
                     onOpenFile={handleOpenFile}
                     onOpenExternal={handleOpenWithDefaultApp}
+                    canRevealInExplorer={activeRevealCaps.canRevealInExplorer}
+                    canRevealInFileManager={activeRevealCaps.canRevealInFileManager}
+                    onRevealInExplorer={() => handleRevealInExplorer(activeTab.path)}
+                    onRevealInFileManager={() => void handleRevealInFileManager(activeTab.path)}
+                    canPinOrBookmark={activeRevealCaps.canRevealInExplorer}
+                    isPinned={isPathPinned(bookmarks, activeTab.path)}
+                    isBookmarked={isPathBookmarked(bookmarks, activeTab.path)}
+                    onTogglePinNote={() => handleTogglePinNote(activeTab.path)}
+                    onBookmarkNote={() =>
+                      handleOpenBookmarkModal({ path: activeTab.path, isDir: false })
+                    }
                     onContentChange={handleContentChange}
                     onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
                     people={peopleIndex?.people ?? []}
@@ -2815,7 +3406,17 @@ export function App() {
         onClose={() => setIsQuickOpen(false)}
         root={tree}
         recentFiles={recentFiles}
+        bookmarks={bookmarks}
         onOpenFile={handleOpenFile}
+      />
+
+      <BookmarkItemModal
+        isOpen={bookmarkModalTarget !== null}
+        target={bookmarkModalTarget}
+        bookmarks={bookmarks}
+        onClose={() => setBookmarkModalTarget(null)}
+        onSave={handleSaveBookmarkMemberships}
+        onCreateGroup={handleCreateBookmarkGroup}
       />
 
       <WorkspaceModal
@@ -2829,6 +3430,10 @@ export function App() {
           setActiveTabId(null);
           setSelectedPersonPath(null);
           setPeopleIndex(null);
+          const emptyBm = createEmptyBookmarksData();
+          bookmarksRef.current = emptyBm;
+          setBookmarks(emptyBm);
+          setBookmarksLoadedWorkspace(null);
           loadWorkspace();
         }}
       />

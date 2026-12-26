@@ -22,6 +22,7 @@ import {
   PersonInput,
 } from '../types/people';
 import { TasksIndex } from '../types/tasks';
+import { BookmarksData } from '../types/bookmarks';
 
 export async function fetchWorkspaceInfo(): Promise<WorkspaceInfo> {
   try {
@@ -213,6 +214,10 @@ export async function fetchGitCommitDetail(hash: string): Promise<GitCommitDetai
 
 export async function openWithDefaultApp(path: string): Promise<void> {
   return App.OpenWithDefaultApp(path);
+}
+
+export async function revealInFileManager(path: string): Promise<void> {
+  return App.RevealInFileManager(path);
 }
 
 // Real-time filesystem events emitted from Go watcher
@@ -418,4 +423,24 @@ export async function updateTaskDueDate(
   preferredFormat: string
 ): Promise<string> {
   return App.UpdateTaskDueDate(notePath, lineNumber, dueDate, preferredFormat);
+}
+
+export async function fetchBookmarks(): Promise<BookmarksData> {
+  const res = await App.GetBookmarks();
+  return {
+    version: typeof res?.version === 'number' ? res.version : 1,
+    pinned: Array.isArray(res?.pinned) ? res.pinned : [],
+    groups: Array.isArray(res?.groups)
+      ? res.groups.map((g) => ({
+          id: g.id,
+          name: g.name,
+          color: g.color,
+          items: Array.isArray(g.items) ? g.items : [],
+        }))
+      : [],
+  };
+}
+
+export async function saveBookmarks(data: BookmarksData): Promise<void> {
+  return App.SaveBookmarks(data as any);
 }

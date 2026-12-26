@@ -405,3 +405,62 @@ func TestResolveLocalTargetPath(t *testing.T) {
 		}
 	}
 }
+
+func TestRevealInFileManagerValidation(t *testing.T) {
+	wsDir := t.TempDir()
+	ws, err := workspace.New(wsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{ws: ws}
+
+	if err := app.RevealInFileManager(""); err == nil {
+		t.Fatalf("expected error for empty path")
+	}
+	if err := app.RevealInFileManager("../../etc/passwd"); err == nil {
+		t.Fatalf("expected error for traversal path")
+	}
+	if err := app.RevealInFileManager("missing-note.md"); err == nil {
+		t.Fatalf("expected error for missing file")
+	}
+}
+
+func TestAppBookmarksRoundTrip(t *testing.T) {
+	emptyApp := &App{}
+	emptyData, err := emptyApp.GetBookmarks()
+	if err != nil || emptyData == nil || len(emptyData.Pinned) != 0 || len(emptyData.Groups) != 0 {
+		t.Fatalf("nil workspace GetBookmarks: got (%+v, %v)", emptyData, err)
+	}
+	if err := emptyApp.SaveBookmarks(workspace.BookmarksData{}); err == nil {
+		t.Fatalf("expected error from SaveBookmarks with no workspace")
+	}
+
+	wsDir := t.TempDir()
+	ws, err := workspace.New(wsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{ws: ws}
+
+	input := workspace.BookmarksData{
+		Pinned: []workspace.PinnedNote{{Path: "home.md", Label: "Home"}},
+		Groups: []workspace.BookmarkGroup{
+			{
+				ID:    "grp-1",
+				Name:  "Projects",
+				Color: "#3b82f6",
+				Items: []workspace.BookmarkItem{{Path: "projects", IsDir: true}},
+			},
+		},
+	}
+	if err := app.SaveBookmarks(input); err != nil {
+		t.Fatalf("SaveBookmarks: %v", err)
+	}
+	got, err := app.GetBookmarks()
+	if err != nil {
+		t.Fatalf("GetBookmarks: %v", err)
+	}
+	if len(got.Pinned) != 1 || got.Pinned[0].Path != "home.md" || len(got.Groups) != 1 || got.Groups[0].Name != "Projects" {
+		t.Fatalf("unexpected round-trip bookmarks: %+v", got)
+	}
+}

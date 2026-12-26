@@ -21,7 +21,7 @@ import {
   unfoldAll,
 } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
-import { Copy, Scissors, ClipboardPaste, ExternalLink, TextSelect } from 'lucide-react';
+import { Copy, Scissors, ClipboardPaste, ExternalLink, TextSelect, FolderSearch, FolderOpen, Pin, Bookmark } from 'lucide-react';
 import { uploadImage, openURL } from '../../utils/api';
 import { resolveRelativePath } from '../../utils/path';
 import {
@@ -170,6 +170,15 @@ interface RawMarkdownEditorProps {
   workspacePath?: string;
   onOpenFile?: (path: string) => void;
   onOpenExternal?: (path: string) => void;
+  canRevealInExplorer?: boolean;
+  canRevealInFileManager?: boolean;
+  onRevealInExplorer?: () => void;
+  onRevealInFileManager?: () => void;
+  canPinOrBookmark?: boolean;
+  isPinned?: boolean;
+  isBookmarked?: boolean;
+  onTogglePinNote?: () => void;
+  onBookmarkNote?: () => void;
 }
 
 // Custom dark Markdown syntax highlight palette matching WYSIWYG mode
@@ -360,6 +369,15 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       workspacePath,
       onOpenFile,
       onOpenExternal,
+      canRevealInExplorer = false,
+      canRevealInFileManager = false,
+      onRevealInExplorer,
+      onRevealInFileManager,
+      canPinOrBookmark = false,
+      isPinned = false,
+      isBookmarked = false,
+      onTogglePinNote,
+      onBookmarkNote,
     },
     ref
   ) => {
@@ -847,6 +865,46 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
           },
         }
       );
+
+      if (onRevealInExplorer || onRevealInFileManager || onTogglePinNote || onBookmarkNote) {
+        items.push('separator');
+        if (onTogglePinNote) {
+          items.push({
+            label: isPinned ? 'Unpin Note' : 'Pin Note',
+            icon: <Pin className="w-3.5 h-3.5 text-amber-400" />,
+            shortcut: 'Shift+Alt+P',
+            disabled: !canPinOrBookmark,
+            onClick: () => onTogglePinNote(),
+          });
+        }
+        if (onBookmarkNote) {
+          items.push({
+            label: isBookmarked ? 'Edit Bookmarks...' : 'Bookmark to Group...',
+            icon: <Bookmark className="w-3.5 h-3.5 text-blue-400" />,
+            shortcut: 'Shift+Alt+B',
+            disabled: !canPinOrBookmark,
+            onClick: () => onBookmarkNote(),
+          });
+        }
+        if (onRevealInExplorer) {
+          items.push({
+            label: 'Reveal in Explorer',
+            icon: <FolderSearch className="w-3.5 h-3.5 text-blue-400" />,
+            shortcut: 'Shift+Alt+E',
+            disabled: !canRevealInExplorer,
+            onClick: () => onRevealInExplorer(),
+          });
+        }
+        if (onRevealInFileManager) {
+          items.push({
+            label: 'Reveal in File Manager',
+            icon: <FolderOpen className="w-3.5 h-3.5 text-amber-400" />,
+            shortcut: 'Shift+Alt+R',
+            disabled: !canRevealInFileManager,
+            onClick: () => onRevealInFileManager(),
+          });
+        }
+      }
 
       return items;
     };

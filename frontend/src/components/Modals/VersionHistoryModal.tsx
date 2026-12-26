@@ -47,17 +47,44 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({ isOpen
 
         {/* Changelog Timeline */}
         <div className="flex-1 p-6 overflow-y-auto space-y-6 text-xs text-zinc-300">
-          {/* v0.19.0 */}
+          {/* v0.20.0 */}
           <div className="relative pl-6 border-l-2 border-purple-500/50 space-y-2">
             <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-purple-600 flex items-center justify-center ring-4 ring-zinc-900">
               <Sparkles className="w-2.5 h-2.5 text-white" />
             </div>
 
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white">v0.19.0</h3>
+              <h3 className="text-sm font-bold text-white">v0.20.0</h3>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-mono font-medium">
                 Current Release
               </span>
+            </div>
+            <p className="text-zinc-400 text-[11px]">December 2026</p>
+
+            <ul className="space-y-1.5 pt-1 text-zinc-300">
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Pinned Notes &amp; Bookmark Groups (Ctrl+Alt+B, Shift+Alt+P, Shift+Alt+B):</strong> New Bookmarks sidebar stored atomically in workspace <code>.agy/bookmarks.json</code> with a collapsible Pinned list and flat color-coded Bookmark Groups for files and folders, optional custom labels, multi-group membership, drag-and-drop ordering and cross-group moves, <strong>Open All Notes</strong>, Explorer/Tab/Editor/Header/File menu entry points, Quick Open integration (search by label or group name), one-time migration of legacy Recent pins, and automatic rename/delete sync with <code>Missing</code> badges for externally missing entries.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Predefined New-Note Folder (Settings &rarr; Notes):</strong> Per-workspace dynamic folder pattern supporting <code>{'{{year}}'}</code>, <code>{'{{month}}'}</code>, <code>{'{{day}}'}</code>, <code>{'{{date}}'}</code>, and <code>{'{{weekday}}'}</code> plus <code>[YEAR]</code>, <code>[MONTH]</code>, and <code>[DAY]</code> aliases (e.g. <code>diary/{'{{year}}'}/{'{{year}}'}-{'{{month}}'}</code>), folder picker and native Browse dialog, example presets, validation, and live path preview. <strong>Ctrl+N</strong>, File menu New File, and Tab <strong>+</strong> create notes directly on disk (auto-creating missing subfolders) with configurable collision handling (<strong>Create Numbered Copy</strong> vs <strong>Open Existing Note</strong>) and automatic folder-rename sync.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                <span><strong>Reveal in Explorer &amp; Native File Manager (Shift+Alt+E, Shift+Alt+R):</strong> Right-click and File menu actions across WYSIWYG, Raw Markdown, Tab bar, and Explorer files. <strong>Reveal in Explorer</strong> switches to Explorer, expands collapsed ancestors, clears hiding filters, scrolls and flash-highlights the row, and focuses Explorer ready for <strong>F2</strong> rename. <strong>Reveal in File Manager</strong> highlights the file in Windows Explorer (<code>/select</code>), Linux file managers (D-Bus <code>FileManager1.ShowItems</code> with <code>xdg-open</code> fallback), or macOS Finder (<code>open -R</code>).</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* v0.19.0 */}
+          <div className="relative pl-6 border-l-2 border-zinc-700 space-y-2">
+            <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full bg-zinc-700 flex items-center justify-center ring-4 ring-zinc-900">
+              <CheckCircle2 className="w-2.5 h-2.5 text-zinc-300" />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-white">v0.19.0</h3>
             </div>
             <p className="text-zinc-400 text-[11px]">December 2026</p>
 

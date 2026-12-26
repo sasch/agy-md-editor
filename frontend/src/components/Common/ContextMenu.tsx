@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export interface ContextMenuItem {
   label: string;
@@ -19,13 +19,38 @@ export interface ContextMenuProps {
 export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, items, onClose }) => {
   const menuRef = useRef<HTMLDivElement>(null);
 
+  const estimatedWidth = 240;
+  const estimatedHeight = items.length * 30 + 10;
+  const [pos, setPos] = useState<{ left: number; top: number }>(() => ({
+    left: Math.max(8, Math.min(x, window.innerWidth - estimatedWidth - 10)),
+    top: Math.max(8, Math.min(y, window.innerHeight - estimatedHeight - 10)),
+  }));
+
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+    const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+    const nextLeft = Math.max(8, Math.min(x, maxLeft));
+    const nextTop = Math.max(8, Math.min(y, maxTop));
+    setPos((prev) =>
+      prev.left === nextLeft && prev.top === nextTop ? prev : { left: nextLeft, top: nextTop }
+    );
+  }, [x, y, items.length]);
+
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         onClose();
       }
     };
-    const handleScroll = () => onClose();
+    const handleScroll = (e: Event) => {
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
+        return;
+      }
+      onClose();
+    };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -41,17 +66,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, items, onClose }
     };
   }, [onClose]);
 
-  // Adjust position so it doesn't clip outside viewport
-  const menuWidth = 220;
-  const menuHeight = items.length * 30 + 10;
-  const adjustedX = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 10));
-  const adjustedY = Math.max(8, Math.min(y, window.innerHeight - menuHeight - 10));
-
   return (
     <div
       ref={menuRef}
-      style={{ left: `${adjustedX}px`, top: `${adjustedY}px` }}
-      className="fixed z-50 min-w-[200px] bg-zinc-900 border border-zinc-700/80 rounded-lg shadow-2xl py-1 text-xs select-none animate-in fade-in zoom-in-95 duration-100"
+      style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
+      className="fixed z-50 min-w-[230px] max-h-[calc(100vh-16px)] overflow-y-auto bg-zinc-900 border border-zinc-700/80 rounded-lg shadow-2xl py-1 text-xs select-none animate-in fade-in zoom-in-95 duration-100"
     >
       {items.map((item, idx) => {
         if (item === 'separator') {
@@ -74,12 +93,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, items, onClose }
                 : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
             }`}
           >
-            <div className="flex items-center gap-2">
-              {item.icon && <span className="w-3.5 h-3.5 flex items-center justify-center text-zinc-400">{item.icon}</span>}
+            <div className="flex items-center gap-2 whitespace-nowrap">
+              {item.icon && <span className="w-3.5 h-3.5 flex items-center justify-center text-zinc-400 shrink-0">{item.icon}</span>}
               <span>{item.label}</span>
             </div>
             {item.shortcut && (
-              <span className="text-[10px] text-zinc-500 font-mono ml-4">{item.shortcut}</span>
+              <span className="text-[10px] text-zinc-500 font-mono ml-4 whitespace-nowrap shrink-0">{item.shortcut}</span>
             )}
           </button>
         );

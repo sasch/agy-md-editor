@@ -11,6 +11,8 @@ import {
   Copy,
   File,
   Folder,
+  FolderSearch,
+  FolderOpen,
   Download,
   Printer,
   Keyboard,
@@ -21,6 +23,7 @@ import {
   Pin,
   RotateCcw,
   Trash2,
+  Bookmark,
   FilePlus,
   X,
   BookOpen,
@@ -57,6 +60,15 @@ interface MenuBarProps {
   onCopyFileName?: () => void;
   onCopyRelativePath?: () => void;
   onCopyFullPath?: () => void;
+  onRevealInExplorer?: () => void;
+  onRevealInFileManager?: () => void;
+  canRevealInExplorer?: boolean;
+  canRevealInFileManager?: boolean;
+  onTogglePinNote?: () => void;
+  onBookmarkNote?: () => void;
+  canPinOrBookmark?: boolean;
+  isActiveTabPinned?: boolean;
+  isActiveTabBookmarked?: boolean;
   hasActiveTab?: boolean;
 }
 
@@ -88,6 +100,15 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onCopyFileName,
   onCopyRelativePath,
   onCopyFullPath,
+  onRevealInExplorer,
+  onRevealInFileManager,
+  canRevealInExplorer = false,
+  canRevealInFileManager = false,
+  onTogglePinNote,
+  onBookmarkNote,
+  canPinOrBookmark = false,
+  isActiveTabPinned = false,
+  isActiveTabBookmarked = false,
   hasActiveTab,
 }) => {
   const [openMenu, setOpenMenu] = useState<'file' | 'settings' | 'help' | null>(null);
@@ -396,6 +417,68 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Alt+C</kbd>
                 </button>
 
+                {(onRevealInExplorer || onRevealInFileManager || onTogglePinNote || onBookmarkNote) && (
+                  <>
+                    <div className="my-1 border-t border-zinc-800" />
+                    {onTogglePinNote && (
+                      <button
+                        type="button"
+                        disabled={!canPinOrBookmark}
+                        onClick={() => handleAction(onTogglePinNote)}
+                        className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                      >
+                        <span className="flex items-center gap-2 whitespace-nowrap">
+                          <Pin className="w-3.5 h-3.5 text-amber-400" />
+                          <span>{isActiveTabPinned ? 'Unpin Note' : 'Pin Note'}</span>
+                        </span>
+                        <kbd className="text-[10px] text-zinc-500 font-mono whitespace-nowrap ml-3">Shift+Alt+P</kbd>
+                      </button>
+                    )}
+                    {onBookmarkNote && (
+                      <button
+                        type="button"
+                        disabled={!canPinOrBookmark}
+                        onClick={() => handleAction(onBookmarkNote)}
+                        className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                      >
+                        <span className="flex items-center gap-2 whitespace-nowrap">
+                          <Bookmark className="w-3.5 h-3.5 text-blue-400" />
+                          <span>{isActiveTabBookmarked ? 'Edit Bookmarks...' : 'Bookmark to Group...'}</span>
+                        </span>
+                        <kbd className="text-[10px] text-zinc-500 font-mono whitespace-nowrap ml-3">Shift+Alt+B</kbd>
+                      </button>
+                    )}
+                    {onRevealInExplorer && (
+                      <button
+                        type="button"
+                        disabled={!canRevealInExplorer}
+                        onClick={() => handleAction(onRevealInExplorer)}
+                        className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                      >
+                        <span className="flex items-center gap-2 whitespace-nowrap">
+                          <FolderSearch className="w-3.5 h-3.5 text-blue-400" />
+                          <span>Reveal in Explorer</span>
+                        </span>
+                        <kbd className="text-[10px] text-zinc-500 font-mono whitespace-nowrap ml-3">Shift+Alt+E</kbd>
+                      </button>
+                    )}
+                    {onRevealInFileManager && (
+                      <button
+                        type="button"
+                        disabled={!canRevealInFileManager}
+                        onClick={() => handleAction(onRevealInFileManager)}
+                        className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                      >
+                        <span className="flex items-center gap-2 whitespace-nowrap">
+                          <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Reveal in File Manager</span>
+                        </span>
+                        <kbd className="text-[10px] text-zinc-500 font-mono whitespace-nowrap ml-3">Shift+Alt+R</kbd>
+                      </button>
+                    )}
+                  </>
+                )}
+
                 {onCloseTab && (
                   <>
                     <div className="my-1 border-t border-zinc-800" />
@@ -513,7 +596,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <History className="w-3.5 h-3.5 text-purple-400" />
                 <span>Version History</span>
               </span>
-              <span className="text-[10px] text-zinc-500 font-mono">v0.19.0</span>
+              <span className="text-[10px] text-zinc-500 font-mono">v0.20.0</span>
             </button>
 
             <button

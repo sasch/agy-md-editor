@@ -29,6 +29,8 @@ export function DeleteItem(arg1:string):Promise<void>;
 
 export function EnsureCalendarNote(arg1:string,arg2:string):Promise<main.CalendarNoteResult>;
 
+export function GetBookmarks():Promise<workspace.BookmarksData>;
+
 export function GetCachedCalendarEvents(arg1:string,arg2:string):Promise<calendar.SyncResult>;
 
 export function GetCalendarSources():Promise<Array<config.CalendarSource>>;
@@ -77,7 +79,11 @@ export function ReadFile(arg1:string):Promise<string>;
 
 export function RenameItem(arg1:string,arg2:string):Promise<workspace.MoveResult>;
 
+export function RevealInFileManager(arg1:string):Promise<void>;
+
 export function SaveBase64FileAs(arg1:string,arg2:string):Promise<void>;
+
+export function SaveBookmarks(arg1:workspace.BookmarksData):Promise<void>;
 
 export function SaveCalendarSources(arg1:Array<config.CalendarSource>):Promise<void>;
 

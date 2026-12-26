@@ -28,6 +28,7 @@ import {
   PenTool,
   Clock,
   Pin,
+  Bookmark,
 } from 'lucide-react';
 import { isExcalidrawFile, isMermaidFile } from '../../utils/diagramFiles';
 import { RecentFileEntry, formatCompactRelativeTime } from '../../utils/recentFiles';
@@ -37,6 +38,7 @@ import {
   buildExplorerNewNotePrefill,
   resolveExplorerNewFileName,
 } from '../../utils/noteTemplates';
+import { getAncestorFolderPaths, isPathInTree } from '../../utils/fileTreeUtils';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 import { MoveItemModal, MoveTargetItem } from './MoveItemModal';
 
@@ -71,6 +73,13 @@ interface FileTreeProps {
   onCopyRelativePath: (path: string) => void;
   onCopyFullPath: (path: string) => void;
   onOpenExternal?: (path: string) => void;
+  onRevealInFileManager?: (path: string) => void;
+  revealRequest?: { path: string; nonce: number; expandTarget?: boolean } | null;
+  onRevealHandled?: (nonce: number) => void;
+  isPathPinned?: (path: string) => boolean;
+  isPathBookmarked?: (path: string) => boolean;
+  onTogglePinNote?: (path: string) => void;
+  onOpenBookmarkModal?: (target: { path: string; isDir: boolean }) => void;
   onSetupWorkspace?: () => void;
 }
 
@@ -307,6 +316,7 @@ interface TreeNodeProps {
   level: number;
   activeFilePath?: string;
   focusedPath: string | null;
+  revealedPath: string | null;
   collapsedPaths: Set<string>;
   isFiltering: boolean;
   creating: CreatingState | null;
@@ -332,6 +342,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   level,
   activeFilePath,
   focusedPath,
+  revealedPath,
   collapsedPaths,
   isFiltering,
   creating,
@@ -354,6 +365,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   const isOpen = isFiltering ? true : !collapsedPaths.has(node.path);
   const isSelected = activeFilePath === node.path;
   const isFocused = focusedPath === node.path;
+  const isRevealed = revealedPath === node.path;
   const isRenaming = renamingPath === node.path;
   const isDraggingThis = draggedNode?.path === node.path;
   const isDropHighlight = node.isDir && dropTargetDir === node.path;
@@ -379,6 +391,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
                 level={level + 1}
                 activeFilePath={activeFilePath}
                 focusedPath={focusedPath}
+                revealedPath={revealedPath}
                 collapsedPaths={collapsedPaths}
                 isFiltering={isFiltering}
                 creating={creating}
@@ -411,6 +424,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
     return (
       <div>
         <div
+          data-tree-path={node.path}
           draggable={!creating && !renamingPath}
           onDragStart={(e) => onNodeDragStart(e, node)}
           onDragOver={(e) => onNodeDragOver(e, node)}
@@ -431,7 +445,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
               : isFocused
               ? 'bg-workspace-surface/80 text-workspace-text'
               : 'text-workspace-muted hover:text-workspace-text hover:bg-workspace-surface'
-          }`}
+          } ${isRevealed ? 'tree-reveal-flash' : ''}`}
         >
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
             {isOpen ? (
@@ -471,6 +485,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
                 level={level + 1}
                 activeFilePath={activeFilePath}
                 focusedPath={focusedPath}
+                revealedPath={revealedPath}
                 collapsedPaths={collapsedPaths}
                 isFiltering={isFiltering}
                 creating={creating}
@@ -499,6 +514,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
 
   return (
     <div
+      data-tree-path={node.path}
       draggable={!creating && !renamingPath}
       onDragStart={(e) => onNodeDragStart(e, node)}
       onDragOver={(e) => onNodeDragOver(e, node)}
@@ -519,7 +535,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
           : isFocused
           ? 'bg-workspace-surface/80 text-workspace-text'
           : 'text-workspace-muted hover:text-workspace-text hover:bg-workspace-surface'
-      }`}
+      } ${isRevealed ? 'tree-reveal-flash' : ''}`}
     >
       <div className="flex items-center gap-1.5 min-w-0 flex-1">
         {getFileIcon(node.name)}
@@ -565,6 +581,13 @@ export const FileTree: React.FC<FileTreeProps> = ({
   onCopyRelativePath,
   onCopyFullPath,
   onOpenExternal,
+  onRevealInFileManager,
+  revealRequest,
+  onRevealHandled,
+  isPathPinned,
+  isPathBookmarked,
+  onTogglePinNote,
+  onOpenBookmarkModal,
   onSetupWorkspace,
 }) => {
   const [contextMenu, setContextMenu] = useState<{
@@ -573,7 +596,16 @@ export const FileTree: React.FC<FileTreeProps> = ({
     node: FileNode | null;
   } | null>(null);
 
+  const explorerContainerRef = useRef<HTMLDivElement>(null);
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
+  const [revealedPath, setRevealedPath] = useState<string | null>(null);
+  const [pendingScrollPath, setPendingScrollPath] = useState<{
+    path: string;
+    nonce: number;
+  } | null>(null);
+  const lastHandledRevealNonceRef = useRef<number | null>(null);
+  const revealFlashTimerRef = useRef<number | null>(null);
+  const revealFlashRafRef = useRef<number | null>(null);
   const [creating, setCreating] = useState<CreatingState | null>(null);
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [moveModalItem, setMoveModalItem] = useState<MoveTargetItem | null>(null);
@@ -619,7 +651,15 @@ export const FileTree: React.FC<FileTreeProps> = ({
   }, []);
 
   useEffect(() => {
-    return () => clearHoverExpandTimer();
+    return () => {
+      clearHoverExpandTimer();
+      if (revealFlashTimerRef.current !== null) {
+        window.clearTimeout(revealFlashTimerRef.current);
+      }
+      if (revealFlashRafRef.current !== null) {
+        window.cancelAnimationFrame(revealFlashRafRef.current);
+      }
+    };
   }, [clearHoverExpandTimer]);
 
   // Close sort dropdown on outside click, Escape, or window resize
@@ -1029,15 +1069,69 @@ export const FileTree: React.FC<FileTreeProps> = ({
       );
     }
 
-    if (onOpenExternal) {
-      items.push(
-        {
-          label: node.isDir ? 'Open Folder in File Manager' : 'Open in Default App',
+    if (node.isDir) {
+      let addedDirAction = false;
+      if (onOpenBookmarkModal) {
+        items.push({
+          label: isPathBookmarked?.(node.path)
+            ? 'Edit Folder Bookmarks...'
+            : 'Bookmark Folder to Group...',
+          icon: <Bookmark className="w-3.5 h-3.5 text-blue-400" />,
+          onClick: () => onOpenBookmarkModal({ path: node.path, isDir: true }),
+        });
+        addedDirAction = true;
+      }
+      if (onOpenExternal) {
+        items.push({
+          label: 'Open Folder in File Manager',
           icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400" />,
           onClick: () => onOpenExternal(node.path),
-        },
-        'separator'
-      );
+        });
+        addedDirAction = true;
+      }
+      if (addedDirAction) {
+        items.push('separator');
+      }
+    } else {
+      let addedFileAction = false;
+      if (onOpenExternal) {
+        items.push({
+          label: 'Open in Default App',
+          icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400" />,
+          onClick: () => onOpenExternal(node.path),
+        });
+        addedFileAction = true;
+      }
+      if (onRevealInFileManager) {
+        items.push({
+          label: 'Reveal in File Manager',
+          icon: <FolderOpen className="w-3.5 h-3.5 text-amber-400" />,
+          shortcut: 'Shift+Alt+R',
+          onClick: () => onRevealInFileManager(node.path),
+        });
+        addedFileAction = true;
+      }
+      if (onTogglePinNote) {
+        items.push({
+          label: isPathPinned?.(node.path) ? 'Unpin Note' : 'Pin Note',
+          icon: <Pin className="w-3.5 h-3.5 text-amber-400" />,
+          shortcut: 'Shift+Alt+P',
+          onClick: () => onTogglePinNote(node.path),
+        });
+        addedFileAction = true;
+      }
+      if (onOpenBookmarkModal) {
+        items.push({
+          label: isPathBookmarked?.(node.path) ? 'Edit Bookmarks...' : 'Bookmark to Group...',
+          icon: <Bookmark className="w-3.5 h-3.5 text-blue-400" />,
+          shortcut: 'Shift+Alt+B',
+          onClick: () => onOpenBookmarkModal({ path: node.path, isDir: false }),
+        });
+        addedFileAction = true;
+      }
+      if (addedFileAction) {
+        items.push('separator');
+      }
     }
 
     items.push(
@@ -1097,6 +1191,105 @@ export const FileTree: React.FC<FileTreeProps> = ({
   const isFiltering = filterQuery.trim().length > 0;
   const isRootDropHighlight = draggedNode !== null && dropTargetDir === '';
 
+  useEffect(() => {
+    if (!revealRequest || !root) return;
+    if (lastHandledRevealNonceRef.current === revealRequest.nonce) return;
+    if (!isPathInTree(root, revealRequest.path)) return;
+
+    lastHandledRevealNonceRef.current = revealRequest.nonce;
+
+    const pathsToExpand = getAncestorFolderPaths(revealRequest.path);
+    if (revealRequest.expandTarget) {
+      pathsToExpand.push(revealRequest.path);
+    }
+    if (pathsToExpand.length > 0) {
+      setCollapsedPaths((prev) => {
+        let changed = false;
+        const next = new Set(prev);
+        for (const folderPath of pathsToExpand) {
+          if (next.delete(folderPath)) {
+            changed = true;
+          }
+        }
+        if (changed) {
+          persistCollapsedPaths(next);
+          return next;
+        }
+        return prev;
+      });
+    }
+
+    if (filterQuery.trim() && !isPathInTree(processedRoot, revealRequest.path)) {
+      setFilterQuery('');
+    }
+
+    setFocusedPath(revealRequest.path);
+    setPendingScrollPath({ path: revealRequest.path, nonce: revealRequest.nonce });
+
+    if (revealFlashTimerRef.current !== null) {
+      window.clearTimeout(revealFlashTimerRef.current);
+      revealFlashTimerRef.current = null;
+    }
+    if (revealFlashRafRef.current !== null) {
+      window.cancelAnimationFrame(revealFlashRafRef.current);
+      revealFlashRafRef.current = null;
+    }
+
+    const targetPath = revealRequest.path;
+    const scheduleClear = () => {
+      revealFlashTimerRef.current = window.setTimeout(() => {
+        setRevealedPath((curr) => (curr === targetPath ? null : curr));
+        revealFlashTimerRef.current = null;
+      }, 1300);
+    };
+
+    if (revealedPath === targetPath) {
+      setRevealedPath(null);
+      revealFlashRafRef.current = window.requestAnimationFrame(() => {
+        revealFlashRafRef.current = null;
+        setRevealedPath(targetPath);
+        scheduleClear();
+      });
+    } else {
+      setRevealedPath(targetPath);
+      scheduleClear();
+    }
+
+    onRevealHandled?.(revealRequest.nonce);
+  }, [
+    revealRequest,
+    root,
+    processedRoot,
+    filterQuery,
+    revealedPath,
+    persistCollapsedPaths,
+    onRevealHandled,
+  ]);
+
+  useEffect(() => {
+    if (!pendingScrollPath) return;
+    if (!isPathInTree(root, pendingScrollPath.path)) {
+      setPendingScrollPath(null);
+      return;
+    }
+    const container = explorerContainerRef.current;
+    if (!container) return;
+
+    const rows = container.querySelectorAll<HTMLElement>('[data-tree-path]');
+    let targetEl: HTMLElement | null = null;
+    for (const row of rows) {
+      if (row.dataset.treePath === pendingScrollPath.path) {
+        targetEl = row;
+        break;
+      }
+    }
+    if (!targetEl) return;
+
+    targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    container.focus({ preventScroll: true });
+    setPendingScrollPath(null);
+  }, [pendingScrollPath, root, collapsedPaths, filterQuery, processedRoot]);
+
   const duplicateRecentNames = useMemo(() => {
     const counts = new Map<string, number>();
     for (const entry of recentFiles) {
@@ -1147,6 +1340,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
 
   return (
     <div
+      ref={explorerContainerRef}
       tabIndex={-1}
       onKeyDown={handleExplorerKeyDown}
       className="flex flex-col h-full bg-workspace-bg border-r border-workspace-border select-none focus:outline-none"
@@ -1417,6 +1611,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
               level={0}
               activeFilePath={activeFilePath}
               focusedPath={focusedPath}
+              revealedPath={revealedPath}
               collapsedPaths={collapsedPaths}
               isFiltering={isFiltering}
               creating={creating}

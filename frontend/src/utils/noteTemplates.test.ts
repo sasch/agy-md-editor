@@ -7,14 +7,19 @@ import {
   buildExplorerNewNotePrefill,
   buildNewTabNoteMetadata,
   buildNoteFilenameFromPattern,
+  buildPredefinedNoteTarget,
   deduplicateGeneratedFilename,
   extractTitleFromNoteFilename,
   formatDateWithPattern,
   hasExplicitFileExtension,
   isStandardMarkdownFilename,
+  remapNewNoteFolderPatternForMove,
   renderNewNoteTemplate,
   resolveExplorerNewFileName,
   resolveNewNoteDateFormat,
+  resolveNewNoteFolderPath,
+  resolveWorkspaceNewNoteFolderConfig,
+  validateNewNoteFolderPattern,
 } from './noteTemplates';
 
 const SAMPLE_DATE = new Date(2026, 11, 19, 8, 5, 0); // Saturday, 2026-12-19 08:05
@@ -389,6 +394,165 @@ describe('noteTemplates', () => {
         }
       );
       expect(output).toBe('Log | 19.12.2026 | 08:05 | Saturday | 2026-12-19');
+    });
+  });
+
+  describe('predefined new-note folder helpers', () => {
+    it('validates workspace-relative folder patterns', () => {
+      expect(validateNewNoteFolderPattern('')).toEqual({ valid: true });
+      expect(validateNewNoteFolderPattern('diary/{{year}}/{{year}}-{{month}}')).toEqual({
+        valid: true,
+      });
+      expect(validateNewNoteFolderPattern('diary/[YEAR]/[YEAR]-[MONTH]')).toEqual({
+        valid: true,
+      });
+      expect(validateNewNoteFolderPattern('/etc/notes').valid).toBe(false);
+      expect(validateNewNoteFolderPattern('C:\\notes\\diary').valid).toBe(false);
+      expect(validateNewNoteFolderPattern('\\\\server\\share\\notes').valid).toBe(false);
+      expect(validateNewNoteFolderPattern('diary/../secret').valid).toBe(false);
+    });
+
+    it('resolves both {{...}} and [YEAR]/[MONTH]/[DAY] aliases safely', () => {
+      expect(
+        resolveNewNoteFolderPath('diary/{{year}}/{{year}}-{{month}}', 'YYYY-MM-DD', SAMPLE_DATE)
+      ).toBe('diary/2026/2026-12');
+      expect(
+        resolveNewNoteFolderPath('diary/[YEAR]/[YEAR]-[MONTH]/[DAY]', 'YYYY-MM-DD', SAMPLE_DATE)
+      ).toBe('diary/2026/2026-12/19');
+      expect(
+        resolveNewNoteFolderPath('journal\\{{weekday}}\\{{date}}', 'DD.MM.YYYY', SAMPLE_DATE)
+      ).toBe('journal/Saturday/19.12.2026');
+      expect(resolveNewNoteFolderPath('notes/bad:dir?/sub.', 'YYYY-MM-DD', SAMPLE_DATE)).toBe(
+        'notes/baddir/sub'
+      );
+      expect(resolveNewNoteFolderPath('/abs/path', 'YYYY-MM-DD', SAMPLE_DATE)).toBe('');
+    });
+
+    it('resolves per-workspace config with safe defaults', () => {
+      const cfg = resolveWorkspaceNewNoteFolderConfig(
+        {
+          '/home/sasch/vault': {
+            enabled: true,
+            folderPattern: 'diary/[YEAR]/[YEAR]-[MONTH]',
+            collisionBehavior: 'open-existing',
+          },
+        },
+        '/home/sasch/vault/'
+      );
+      expect(cfg).toEqual({
+        enabled: true,
+        folderPattern: 'diary/[YEAR]/[YEAR]-[MONTH]',
+        collisionBehavior: 'open-existing',
+      });
+      expect(resolveWorkspaceNewNoteFolderConfig(undefined, '/other')).toEqual({
+        enabled: false,
+        folderPattern: '',
+        collisionBehavior: 'increment',
+      });
+    });
+
+    it('builds predefined note targets for increment and open-existing modes', () => {
+      const diaryTree: FileNode = {
+        name: 'vault',
+        path: '',
+        isDir: true,
+        children: [
+          {
+            name: 'diary',
+            path: 'diary',
+            isDir: true,
+            children: [
+              {
+                name: '2026',
+                path: 'diary/2026',
+                isDir: true,
+                children: [
+                  {
+                    name: '2026-12',
+                    path: 'diary/2026/2026-12',
+                    isDir: true,
+                    children: [
+                      {
+                        name: '2026-12-19.md',
+                        path: 'diary/2026/2026-12/2026-12-19.md',
+                        isDir: false,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      expect(
+        buildPredefinedNoteTarget({
+          folderPattern: 'diary/[YEAR]/[YEAR]-[MONTH]',
+          collisionBehavior: 'increment',
+          config: baseConfig,
+          treeRoot: diaryTree,
+          now: SAMPLE_DATE,
+        })
+      ).toEqual({
+        folderPath: 'diary/2026/2026-12',
+        fileName: '2026-12-19 (2).md',
+        relativePath: 'diary/2026/2026-12/2026-12-19 (2).md',
+        shouldOpenExisting: false,
+      });
+
+      expect(
+        buildPredefinedNoteTarget({
+          folderPattern: 'diary/{{year}}/{{year}}-{{month}}',
+          collisionBehavior: 'open-existing',
+          config: baseConfig,
+          treeRoot: diaryTree,
+          now: SAMPLE_DATE,
+        })
+      ).toEqual({
+        folderPath: 'diary/2026/2026-12',
+        fileName: '2026-12-19.md',
+        relativePath: 'diary/2026/2026-12/2026-12-19.md',
+        shouldOpenExisting: true,
+      });
+
+      expect(
+        buildPredefinedNoteTarget({
+          folderPattern: '',
+          collisionBehavior: 'increment',
+          config: { ...baseConfig, useDatedFilename: false },
+          treeRoot: diaryTree,
+          now: SAMPLE_DATE,
+        })
+      ).toEqual({
+        folderPath: '',
+        fileName: 'Untitled.md',
+        relativePath: 'Untitled.md',
+        shouldOpenExisting: false,
+      });
+    });
+
+    it('remaps static leading segments when a parent folder is renamed or moved', () => {
+      expect(
+        remapNewNoteFolderPatternForMove(
+          'diary/{{year}}/{{year}}-{{month}}',
+          'diary',
+          'journal/diary',
+          true
+        )
+      ).toBe('journal/diary/{{year}}/{{year}}-{{month}}');
+      expect(
+        remapNewNoteFolderPatternForMove('Inbox', 'Inbox', '00_Inbox', true)
+      ).toBe('00_Inbox');
+      expect(
+        remapNewNoteFolderPatternForMove('diary/{{year}}', 'diary', 'journal', false)
+      ).toBeNull();
+      expect(
+        remapNewNoteFolderPatternForMove('{{year}}/notes', '2026', 'archive/2026', true)
+      ).toBeNull();
+      expect(
+        remapNewNoteFolderPatternForMove('other/folder', 'diary', 'journal', true)
+      ).toBeNull();
     });
   });
 });

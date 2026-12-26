@@ -53,6 +53,7 @@ import {
   DEFAULT_CALENDAR_FILENAME_PATTERN,
   DEFAULT_CALENDAR_NOTE_DATE_FORMAT,
   DEFAULT_CALENDAR_NOTE_TEMPLATE,
+  doesPathExistInTree,
   formatSampleDatePattern,
 } from '../../utils/calendarTemplates';
 import {
@@ -67,11 +68,17 @@ import {
   DEFAULT_NEW_NOTE_FILENAME_PATTERN,
   DEFAULT_NEW_NOTE_TEMPLATE,
   NEW_NOTE_FILENAME_PLACEHOLDERS,
+  NEW_NOTE_FOLDER_PLACEHOLDERS,
+  NEW_NOTE_FOLDER_PRESETS,
   NEW_NOTE_TEMPLATE_PLACEHOLDERS,
   NewNoteDateFormatMode,
   PREVIOUS_DEFAULT_NEW_NOTE_TEMPLATE,
+  WorkspaceNewNoteFolderConfig,
   buildNoteFilenameFromPattern,
+  buildPredefinedNoteTarget,
   resolveNewNoteDateFormat,
+  resolveWorkspaceNewNoteFolderConfig,
+  validateNewNoteFolderPattern,
 } from '../../utils/noteTemplates';
 import {
   MIN_EDITOR_FONT_SIZE,
@@ -102,6 +109,7 @@ export interface EditorSettings {
   newNoteFilenamePattern: string;
   newNoteUseTemplate: boolean;
   newNoteTemplate: string;
+  newNoteFoldersByWorkspace: Record<string, WorkspaceNewNoteFolderConfig>;
   calendarSyncIntervalMin: number;
   calendarWeekStartsOn: CalendarWeekStart;
   calendarTimeFormat: CalendarTimeFormat;
@@ -139,6 +147,7 @@ const DEFAULT_SETTINGS: EditorSettings = {
   newNoteFilenamePattern: DEFAULT_NEW_NOTE_FILENAME_PATTERN,
   newNoteUseTemplate: true,
   newNoteTemplate: DEFAULT_NEW_NOTE_TEMPLATE,
+  newNoteFoldersByWorkspace: {},
   calendarSyncIntervalMin: 15,
   calendarWeekStartsOn: 'monday',
   calendarTimeFormat: '24h',
@@ -191,6 +200,12 @@ export function loadSettings(): EditorSettings {
         fontSizeKeyboardZoom:
           typeof parsed?.fontSizeKeyboardZoom === 'boolean' ? parsed.fontSizeKeyboardZoom : true,
         ...(migratedTemplate !== undefined ? { newNoteTemplate: migratedTemplate } : {}),
+        newNoteFoldersByWorkspace:
+          parsed &&
+          typeof parsed.newNoteFoldersByWorkspace === 'object' &&
+          parsed.newNoteFoldersByWorkspace !== null
+            ? parsed.newNoteFoldersByWorkspace
+            : {},
         peopleFoldersByWorkspace:
           parsed && typeof parsed.peopleFoldersByWorkspace === 'object' && parsed.peopleFoldersByWorkspace !== null
             ? parsed.peopleFoldersByWorkspace
@@ -262,6 +277,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isTasksPickerOpen, setIsTasksPickerOpen] = useState(false);
   const [tasksFolderFilter, setTasksFolderFilter] = useState('');
 
+  // Predefined new-note folder picker state
+  const [isNewNoteFolderPickerOpen, setIsNewNoteFolderPickerOpen] = useState(false);
+  const [newNoteFolderFilter, setNewNoteFolderFilter] = useState('');
+  const [newNoteFolderBrowseError, setNewNoteFolderBrowseError] = useState<string | null>(null);
+
   // Calendar source editor form state
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -312,6 +332,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setDefaultExcludeInput('');
       setIsTasksPickerOpen(false);
       setTasksFolderFilter('');
+      setIsNewNoteFolderPickerOpen(false);
+      setNewNoteFolderFilter('');
+      setNewNoteFolderBrowseError(null);
     }
   }, [isOpen, initialTab]);
 
@@ -363,6 +386,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     return workspaceFolders.filter((f) => f.path.toLowerCase().includes(q));
   }, [workspaceFolders, tasksFolderFilter]);
 
+  const resolvedWorkspaceNewNoteFolder = useMemo(
+    () =>
+      resolveWorkspaceNewNoteFolderConfig(
+        settings.newNoteFoldersByWorkspace,
+        workspacePath
+      ),
+    [settings.newNoteFoldersByWorkspace, workspacePath]
+  );
+
+  const filteredNewNoteWorkspaceFolders = useMemo(() => {
+    const q = newNoteFolderFilter.trim().toLowerCase();
+    if (!q) return workspaceFolders;
+    return workspaceFolders.filter((f) => f.path.toLowerCase().includes(q));
+  }, [workspaceFolders, newNoteFolderFilter]);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -405,6 +443,52 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const nextMap = { ...(settings.peopleFoldersByWorkspace || {}) };
     delete nextMap[workspaceKey];
     handleChange('peopleFoldersByWorkspace', nextMap);
+  };
+
+  const handleUpdateWorkspaceNewNoteFolder = (patch: Partial<WorkspaceNewNoteFolderConfig>) => {
+    if (!workspaceKey) return;
+    setNewNoteFolderBrowseError(null);
+    const current = resolveWorkspaceNewNoteFolderConfig(
+      settings.newNoteFoldersByWorkspace,
+      workspacePath
+    );
+    const nextConfig: WorkspaceNewNoteFolderConfig = {
+      ...current,
+      ...patch,
+    };
+    const nextMap = {
+      ...(settings.newNoteFoldersByWorkspace || {}),
+      [workspaceKey]: nextConfig,
+    };
+    handleChange('newNoteFoldersByWorkspace', nextMap);
+  };
+
+  const handleAppendNewNoteFolderToken = (token: string) => {
+    const current = resolvedWorkspaceNewNoteFolder.folderPattern;
+    const sep = current.length > 0 && !current.endsWith('/') && !current.endsWith('-') ? '/' : '';
+    handleUpdateWorkspaceNewNoteFolder({ folderPattern: `${current}${sep}${token}` });
+  };
+
+  const handleBrowseWorkspaceNewNoteFolder = async () => {
+    if (!workspacePath) return;
+    setNewNoteFolderBrowseError(null);
+    try {
+      const picked = await selectDirectoryDialog(
+        'Select Default New Note Folder inside Workspace',
+        workspacePath
+      );
+      if (!picked) return;
+      const result = relativizeFolderToWorkspace(workspacePath, picked);
+      if (!result.ok) {
+        setNewNoteFolderBrowseError(result.error);
+        return;
+      }
+      handleUpdateWorkspaceNewNoteFolder({ folderPattern: result.relPath });
+      setIsNewNoteFolderPickerOpen(false);
+    } catch (err) {
+      console.error('Failed to browse new-note folder', err);
+      setNewNoteFolderBrowseError('Could not open folder picker dialog.');
+    }
   };
 
   const handleSetWorkspaceExcludedFolders = (nextList: string[]) => {
@@ -1011,6 +1095,275 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {activeTab === 'notes' && (
               <div className="space-y-4">
+                {/* Predefined New Note Folder (Per Workspace) */}
+                <div className="space-y-3 pb-4 border-b border-zinc-800/60">
+                  {workspacePath ? (
+                    <>
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-zinc-100">
+                              Create New Notes in a Predefined Folder
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                              {workspaceDisplayName}
+                            </span>
+                          </div>
+                          <div className="text-zinc-400 text-[11px]">
+                            Ctrl+N, File &rarr; New File, and Tab + create files directly on disk in this folder, auto-creating missing subfolders
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={resolvedWorkspaceNewNoteFolder.enabled}
+                          onChange={(e) =>
+                            handleUpdateWorkspaceNewNoteFolder({ enabled: e.target.checked })
+                          }
+                          className="w-4 h-4 rounded bg-zinc-800 border-zinc-700 text-emerald-600 focus:ring-0 cursor-pointer shrink-0"
+                        />
+                      </div>
+
+                      {resolvedWorkspaceNewNoteFolder.enabled && (() => {
+                        const folderValidation = validateNewNoteFolderPattern(
+                          resolvedWorkspaceNewNoteFolder.folderPattern
+                        );
+                        const previewTarget = folderValidation.valid
+                          ? buildPredefinedNoteTarget({
+                              folderPattern: resolvedWorkspaceNewNoteFolder.folderPattern,
+                              collisionBehavior: resolvedWorkspaceNewNoteFolder.collisionBehavior,
+                              config: {
+                                useDatedFilename: settings.newNoteUseDatedFilename,
+                                dateFormatMode: settings.newNoteDateFormatMode,
+                                customDateFormat: settings.newNoteDateFormat,
+                                calendarDateFormat: settings.calendarNoteDateFormat,
+                                filenamePattern: settings.newNoteFilenamePattern,
+                              },
+                              treeRoot: workspaceTree,
+                            })
+                          : null;
+                        const folderExists =
+                          previewTarget && previewTarget.folderPath
+                            ? doesPathExistInTree(workspaceTree, previewTarget.folderPath)
+                            : true;
+
+                        return (
+                          <div className="space-y-3 pt-1">
+                            <div className="space-y-1.5">
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={resolvedWorkspaceNewNoteFolder.folderPattern}
+                                  onChange={(e) =>
+                                    handleUpdateWorkspaceNewNoteFolder({
+                                      folderPattern: e.target.value,
+                                    })
+                                  }
+                                  placeholder="diary/{{year}}/{{year}}-{{month}}"
+                                  className="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsNewNoteFolderPickerOpen((v) => !v);
+                                    setNewNoteFolderFilter('');
+                                  }}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors shrink-0 ${
+                                    isNewNoteFolderPickerOpen
+                                      ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500/40'
+                                      : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-700'
+                                  }`}
+                                >
+                                  <Folder className="w-3.5 h-3.5 text-emerald-400" />
+                                  <span>Pick Folder</span>
+                                  <ChevronDown
+                                    className={`w-3 h-3 transition-transform ${
+                                      isNewNoteFolderPickerOpen ? 'rotate-180' : ''
+                                    }`}
+                                  />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleBrowseWorkspaceNewNoteFolder()}
+                                  title="Browse with native folder dialog"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-xs font-medium transition-colors shrink-0"
+                                >
+                                  <FolderOpen className="w-3.5 h-3.5 text-blue-400" />
+                                  <span>Browse...</span>
+                                </button>
+                              </div>
+
+                              {isNewNoteFolderPickerOpen && (
+                                <div className="rounded-lg border border-zinc-700 bg-zinc-950 overflow-hidden">
+                                  <div className="p-2 border-b border-zinc-800 relative">
+                                    <input
+                                      type="text"
+                                      value={newNoteFolderFilter}
+                                      onChange={(e) => setNewNoteFolderFilter(e.target.value)}
+                                      placeholder="Filter workspace folders..."
+                                      autoFocus
+                                      className="w-full bg-zinc-900 border border-zinc-700 rounded pl-7 pr-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-emerald-500"
+                                    />
+                                    <Search className="w-3 h-3 text-zinc-500 absolute left-4 top-3.5" />
+                                  </div>
+                                  <div className="max-h-36 overflow-y-auto p-1 space-y-0.5">
+                                    {filteredNewNoteWorkspaceFolders.length === 0 ? (
+                                      <div className="px-2.5 py-3 text-center text-[11px] text-zinc-500">
+                                        {workspaceFolders.length === 0
+                                          ? 'No subfolders exist in this workspace yet.'
+                                          : 'No matching folders.'}
+                                      </div>
+                                    ) : (
+                                      filteredNewNoteWorkspaceFolders.map((entry) => (
+                                        <button
+                                          key={entry.path}
+                                          type="button"
+                                          onClick={() => {
+                                            handleUpdateWorkspaceNewNoteFolder({
+                                              folderPattern: entry.path,
+                                            });
+                                            setIsNewNoteFolderPickerOpen(false);
+                                          }}
+                                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded text-left text-xs text-zinc-300 hover:bg-zinc-800 transition-colors"
+                                        >
+                                          <span className="flex items-center gap-2 min-w-0">
+                                            <Folder className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                            <span className="font-mono text-[11px] truncate">
+                                              {entry.path}
+                                            </span>
+                                          </span>
+                                          <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                                            {entry.mdCount} .md
+                                          </span>
+                                        </button>
+                                      ))
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+
+                              {newNoteFolderBrowseError && (
+                                <div className="flex items-start gap-1.5 px-2.5 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px]">
+                                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                  <span>{newNoteFolderBrowseError}</span>
+                                </div>
+                              )}
+
+                              {!folderValidation.valid && (
+                                <div className="flex items-start gap-1.5 px-2.5 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-[11px]">
+                                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                  <span>{folderValidation.error}</span>
+                                </div>
+                              )}
+
+                              {/* Preset buttons */}
+                              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                <span className="text-[10px] text-zinc-500 mr-1">Examples:</span>
+                                {NEW_NOTE_FOLDER_PRESETS.map((preset) => (
+                                  <button
+                                    key={preset.pattern}
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateWorkspaceNewNoteFolder({
+                                        folderPattern: preset.pattern,
+                                      })
+                                    }
+                                    title={preset.pattern}
+                                    className="px-1.5 py-0.5 rounded bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700/70 text-[10px] text-zinc-300 hover:text-white transition-colors"
+                                  >
+                                    {preset.label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {/* Token chips */}
+                              <div className="flex flex-wrap items-center gap-1">
+                                {NEW_NOTE_FOLDER_PLACEHOLDERS.map((item) => (
+                                  <button
+                                    key={item.token}
+                                    type="button"
+                                    onClick={() => handleAppendNewNoteFolderToken(item.token)}
+                                    title={`${item.description}${item.alias ? ` (alias: ${item.alias})` : ''} (click to append)`}
+                                    className="px-1.5 py-0.5 rounded bg-zinc-800/80 hover:bg-zinc-700 border border-zinc-700/70 text-[10px] font-mono text-emerald-300 transition-colors"
+                                  >
+                                    {item.token}
+                                  </button>
+                                ))}
+                                <span className="text-[10px] text-zinc-500 ml-1">
+                                  Aliases: <code className="font-mono">[YEAR]</code>,{' '}
+                                  <code className="font-mono">[MONTH]</code>,{' '}
+                                  <code className="font-mono">[DAY]</code>
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Collision Behavior */}
+                            <div className="flex items-center justify-between gap-3">
+                              <div>
+                                <div className="font-medium text-zinc-100">
+                                  When Filename Already Exists
+                                </div>
+                                <div className="text-zinc-400 text-[11px]">
+                                  Choose whether Ctrl+N creates a numbered copy or opens the existing note
+                                </div>
+                              </div>
+                              <div className="inline-flex rounded-lg bg-zinc-950 border border-zinc-800 p-0.5 shrink-0">
+                                {(
+                                  [
+                                    { id: 'increment', label: 'Create Numbered Copy' },
+                                    { id: 'open-existing', label: 'Open Existing Note' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateWorkspaceNewNoteFolder({
+                                        collisionBehavior: opt.id,
+                                      })
+                                    }
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                                      resolvedWorkspaceNewNoteFolder.collisionBehavior === opt.id
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Live Path Preview */}
+                            {previewTarget && (
+                              <div className="px-2.5 py-2 rounded-lg bg-zinc-950/70 border border-zinc-800 text-[11px] space-y-0.5">
+                                <div className="flex items-center gap-1.5 text-zinc-300 flex-wrap">
+                                  <span className="text-zinc-500">Next note path:</span>
+                                  <code className="font-mono text-emerald-300">
+                                    {previewTarget.relativePath}
+                                  </code>
+                                </div>
+                                <div className="text-[10px] text-zinc-500">
+                                  {previewTarget.shouldOpenExisting
+                                    ? 'Note already exists today; Ctrl+N will open it.'
+                                    : previewTarget.folderPath
+                                    ? folderExists
+                                      ? 'Target folder exists in this workspace.'
+                                      : 'Target folder does not exist yet; missing subfolders will be created automatically.'
+                                    : 'Notes will be created in the workspace root.'}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </>
+                  ) : (
+                    <div className="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800 text-[11px] text-zinc-400">
+                      Open a workspace to configure a predefined folder for new notes.
+                    </div>
+                  )}
+                </div>
+
                 {/* Dated New Note Filenames */}
                 <div className="space-y-3 pb-4 border-b border-zinc-800/60">
                   <div className="flex items-center justify-between">
