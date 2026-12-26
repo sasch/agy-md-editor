@@ -94,10 +94,15 @@ import {
 import {
   NewNoteConfig,
   buildNewTabNoteMetadata,
+  buildPredefinedNoteTarget,
+  deduplicateGeneratedFilename,
   extractTitleFromNoteFilename,
   isStandardMarkdownFilename,
+  remapNewNoteFolderPatternForMove,
   renderNewNoteTemplate,
   resolveNewNoteDateFormat,
+  resolveWorkspaceNewNoteFolderConfig,
+  validateNewNoteFolderPattern,
 } from './utils/noteTemplates';
 import { CalendarSidebar } from './components/Calendar/CalendarSidebar';
 import { TabBar } from './components/Tabs/TabBar';
@@ -1229,8 +1234,99 @@ export function App() {
     ]
   );
 
-  // Create new untitled note tab
-  const handleNewTab = useCallback(() => {
+  const workspaceNewNoteFolder = useMemo(
+    () =>
+      resolveWorkspaceNewNoteFolderConfig(
+        editorSettings.newNoteFoldersByWorkspace,
+        workspaceInfo?.workspace
+      ),
+    [editorSettings.newNoteFoldersByWorkspace, workspaceInfo?.workspace]
+  );
+
+  // Create new note directly in the configured predefined folder, or as an unsaved untitled tab
+  const handleNewTab = useCallback(async () => {
+    const wsPath = workspaceInfo?.workspace || '';
+    if (
+      wsPath &&
+      workspaceNewNoteFolder.enabled &&
+      validateNewNoteFolderPattern(workspaceNewNoteFolder.folderPattern).valid
+    ) {
+      const now = new Date();
+      const dateFormat = resolveNewNoteDateFormat(newNoteConfig);
+      const target = buildPredefinedNoteTarget({
+        folderPattern: workspaceNewNoteFolder.folderPattern,
+        collisionBehavior: workspaceNewNoteFolder.collisionBehavior,
+        config: newNoteConfig,
+        treeRoot: tree,
+        now,
+      });
+
+      if (target.shouldOpenExisting) {
+        await handleOpenFile(target.relativePath);
+        return;
+      }
+
+      const joinRel = (name: string) =>
+        target.folderPath ? `${target.folderPath}/${name}` : name;
+
+      try {
+        let createdPath = target.relativePath;
+        if (workspaceNewNoteFolder.collisionBehavior === 'open-existing') {
+          try {
+            await createFile(createdPath, false);
+          } catch (createErr) {
+            const msg = createErr instanceof Error ? createErr.message : String(createErr);
+            if (msg.toLowerCase().includes('already exists')) {
+              await loadWorkspace();
+              await handleOpenFile(createdPath);
+              return;
+            }
+            throw createErr;
+          }
+        } else {
+          const tried = new Set<string>();
+          let candidateName = target.fileName;
+          let created = false;
+          for (let attempt = 0; attempt < 10; attempt++) {
+            const candidatePath = joinRel(candidateName);
+            tried.add(candidateName);
+            try {
+              await createFile(candidatePath, false);
+              createdPath = candidatePath;
+              created = true;
+              break;
+            } catch (createErr) {
+              const msg = createErr instanceof Error ? createErr.message : String(createErr);
+              if (!msg.toLowerCase().includes('already exists')) {
+                throw createErr;
+              }
+              candidateName = deduplicateGeneratedFilename(target.fileName, (c) => tried.has(c));
+            }
+          }
+          if (!created) {
+            throw new Error(`Could not allocate a unique filename in "${target.folderPath || '/'}"`);
+          }
+        }
+
+        if (newNoteConfig.useTemplate) {
+          const content = renderNewNoteTemplate(newNoteConfig.template, {
+            title: '',
+            dateFormat,
+            now,
+          });
+          await saveFile(createdPath, content);
+        }
+        await loadWorkspace();
+        await handleOpenFile(createdPath);
+        showToast(`Created "${createdPath}"`);
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        showToast(`Could not create new note: ${msg}`, 'error', 4000);
+        return;
+      }
+    }
+
     untitledSeqRef.current += 1;
     const id = `untitled-${Date.now()}-${untitledSeqRef.current}.md`;
     const now = new Date();
@@ -1250,7 +1346,7 @@ export function App() {
     };
     setTabs((prev) => [...prev, newTab]);
     setActiveTabId(id);
-  }, [newNoteConfig]);
+  }, [newNoteConfig, workspaceInfo?.workspace, workspaceNewNoteFolder, tree, loadWorkspace, showToast]);
 
   // Create new untitled Mermaid diagram tab
   const handleNewMermaidTab = () => {
@@ -2042,7 +2138,24 @@ export function App() {
         newPath,
         Boolean(result?.isDir)
       );
-      if ((remappedPeopleFolder || remappedExcludedFolders) && workspaceInfo?.workspace) {
+      const wsNewNoteFolder = workspaceInfo?.workspace
+        ? resolveWorkspaceNewNoteFolderConfig(
+            editorSettingsRef.current.newNoteFoldersByWorkspace,
+            workspaceInfo.workspace
+          )
+        : null;
+      const remappedNewNotePattern = wsNewNoteFolder
+        ? remapNewNoteFolderPatternForMove(
+            wsNewNoteFolder.folderPattern,
+            oldPath,
+            newPath,
+            Boolean(result?.isDir)
+          )
+        : null;
+      if (
+        (remappedPeopleFolder || remappedExcludedFolders || remappedNewNotePattern !== null) &&
+        workspaceInfo?.workspace
+      ) {
         const wsKey = normalizeWorkspaceKey(workspaceInfo.workspace);
         setEditorSettings((prev) => {
           const nextSettings: EditorSettings = {
@@ -2060,6 +2173,20 @@ export function App() {
                   tasksExcludedFoldersByWorkspace: {
                     ...(prev.tasksExcludedFoldersByWorkspace || {}),
                     [wsKey]: remappedExcludedFolders,
+                  },
+                }
+              : {}),
+            ...(remappedNewNotePattern !== null
+              ? {
+                  newNoteFoldersByWorkspace: {
+                    ...(prev.newNoteFoldersByWorkspace || {}),
+                    [wsKey]: {
+                      ...resolveWorkspaceNewNoteFolderConfig(
+                        prev.newNoteFoldersByWorkspace,
+                        workspaceInfo.workspace
+                      ),
+                      folderPattern: remappedNewNotePattern,
+                    },
                   },
                 }
               : {}),

@@ -40,10 +40,10 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     id: 'new-file',
     category: 'File & Window',
     action: 'New Note / Tab',
-    description: 'Create a new untitled Markdown tab',
+    description: 'Create a new note in the configured predefined folder or open an untitled Markdown tab',
     keys: ['Ctrl', 'N'],
     scope: 'Global',
-    keywords: ['create', 'file', 'tab'],
+    keywords: ['create', 'file', 'tab', 'diary', 'folder'],
   },
   {
     id: 'open-file',
