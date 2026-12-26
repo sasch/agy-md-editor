@@ -54,6 +54,8 @@ import {
   User,
   FolderSearch,
   FolderOpen,
+  Pin,
+  Bookmark,
 } from 'lucide-react';
 import { FileNode, TabViewState } from '../../types/workspace';
 import { Person, PersonClickBehavior } from '../../types/people';
@@ -143,6 +145,11 @@ interface WysiwygEditorProps {
   canRevealInFileManager?: boolean;
   onRevealInExplorer?: () => void;
   onRevealInFileManager?: () => void;
+  canPinOrBookmark?: boolean;
+  isPinned?: boolean;
+  isBookmarked?: boolean;
+  onTogglePinNote?: () => void;
+  onBookmarkNote?: () => void;
   autoSave?: boolean;
   autoSaveMode?: 'blur' | 'debounce';
   cursorLine?: number;
@@ -265,6 +272,11 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   canRevealInFileManager = false,
   onRevealInExplorer,
   onRevealInFileManager,
+  canPinOrBookmark = false,
+  isPinned = false,
+  isBookmarked = false,
+  onTogglePinNote,
+  onBookmarkNote,
   autoSave = true,
   autoSaveMode = 'blur',
   cursorLine,
@@ -1741,8 +1753,26 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       }
     );
 
-    if (onRevealInExplorer || onRevealInFileManager) {
+    if (onRevealInExplorer || onRevealInFileManager || onTogglePinNote || onBookmarkNote) {
       items.push('separator');
+      if (onTogglePinNote) {
+        items.push({
+          label: isPinned ? 'Unpin Note' : 'Pin Note',
+          icon: <Pin className="w-3.5 h-3.5 text-amber-400" />,
+          shortcut: 'Shift+Alt+P',
+          disabled: !canPinOrBookmark,
+          onClick: () => onTogglePinNote(),
+        });
+      }
+      if (onBookmarkNote) {
+        items.push({
+          label: isBookmarked ? 'Edit Bookmarks...' : 'Bookmark to Group...',
+          icon: <Bookmark className="w-3.5 h-3.5 text-blue-400" />,
+          shortcut: 'Shift+Alt+B',
+          disabled: !canPinOrBookmark,
+          onClick: () => onBookmarkNote(),
+        });
+      }
       if (onRevealInExplorer) {
         items.push({
           label: 'Reveal in Explorer',
@@ -2754,6 +2784,11 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                   canRevealInFileManager={canRevealInFileManager}
                   onRevealInExplorer={onRevealInExplorer}
                   onRevealInFileManager={onRevealInFileManager}
+                  canPinOrBookmark={canPinOrBookmark}
+                  isPinned={isPinned}
+                  isBookmarked={isBookmarked}
+                  onTogglePinNote={onTogglePinNote}
+                  onBookmarkNote={onBookmarkNote}
                 />
               </div>
             ) : (

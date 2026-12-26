@@ -1064,6 +1064,28 @@ func (a *App) RevealInFileManager(relPath string) error {
 	return workspace.RevealInFileManager(absPath)
 }
 
+// GetBookmarks reads pinned notes and bookmark groups from .agy/bookmarks.json.
+func (a *App) GetBookmarks() (*workspace.BookmarksData, error) {
+	a.mu.RLock()
+	ws := a.ws
+	a.mu.RUnlock()
+	if ws == nil {
+		return workspace.NormalizeBookmarksData(nil), nil
+	}
+	return ws.LoadBookmarks()
+}
+
+// SaveBookmarks atomically writes pinned notes and bookmark groups to .agy/bookmarks.json.
+func (a *App) SaveBookmarks(data workspace.BookmarksData) error {
+	a.mu.RLock()
+	ws := a.ws
+	a.mu.RUnlock()
+	if ws == nil {
+		return fmt.Errorf("no workspace open")
+	}
+	return ws.SaveBookmarks(&data)
+}
+
 // QuitApp saves window geometry and closes the desktop application
 func (a *App) QuitApp() {
 	if a.ctx != nil {

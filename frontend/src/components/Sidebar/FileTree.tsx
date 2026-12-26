@@ -28,6 +28,7 @@ import {
   PenTool,
   Clock,
   Pin,
+  Bookmark,
 } from 'lucide-react';
 import { isExcalidrawFile, isMermaidFile } from '../../utils/diagramFiles';
 import { RecentFileEntry, formatCompactRelativeTime } from '../../utils/recentFiles';
@@ -73,8 +74,12 @@ interface FileTreeProps {
   onCopyFullPath: (path: string) => void;
   onOpenExternal?: (path: string) => void;
   onRevealInFileManager?: (path: string) => void;
-  revealRequest?: { path: string; nonce: number } | null;
+  revealRequest?: { path: string; nonce: number; expandTarget?: boolean } | null;
   onRevealHandled?: (nonce: number) => void;
+  isPathPinned?: (path: string) => boolean;
+  isPathBookmarked?: (path: string) => boolean;
+  onTogglePinNote?: (path: string) => void;
+  onOpenBookmarkModal?: (target: { path: string; isDir: boolean }) => void;
   onSetupWorkspace?: () => void;
 }
 
@@ -579,6 +584,10 @@ export const FileTree: React.FC<FileTreeProps> = ({
   onRevealInFileManager,
   revealRequest,
   onRevealHandled,
+  isPathPinned,
+  isPathBookmarked,
+  onTogglePinNote,
+  onOpenBookmarkModal,
   onSetupWorkspace,
 }) => {
   const [contextMenu, setContextMenu] = useState<{
@@ -1061,15 +1070,27 @@ export const FileTree: React.FC<FileTreeProps> = ({
     }
 
     if (node.isDir) {
+      let addedDirAction = false;
+      if (onOpenBookmarkModal) {
+        items.push({
+          label: isPathBookmarked?.(node.path)
+            ? 'Edit Folder Bookmarks...'
+            : 'Bookmark Folder to Group...',
+          icon: <Bookmark className="w-3.5 h-3.5 text-blue-400" />,
+          onClick: () => onOpenBookmarkModal({ path: node.path, isDir: true }),
+        });
+        addedDirAction = true;
+      }
       if (onOpenExternal) {
-        items.push(
-          {
-            label: 'Open Folder in File Manager',
-            icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400" />,
-            onClick: () => onOpenExternal(node.path),
-          },
-          'separator'
-        );
+        items.push({
+          label: 'Open Folder in File Manager',
+          icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400" />,
+          onClick: () => onOpenExternal(node.path),
+        });
+        addedDirAction = true;
+      }
+      if (addedDirAction) {
+        items.push('separator');
       }
     } else {
       let addedFileAction = false;
@@ -1087,6 +1108,24 @@ export const FileTree: React.FC<FileTreeProps> = ({
           icon: <FolderOpen className="w-3.5 h-3.5 text-amber-400" />,
           shortcut: 'Shift+Alt+R',
           onClick: () => onRevealInFileManager(node.path),
+        });
+        addedFileAction = true;
+      }
+      if (onTogglePinNote) {
+        items.push({
+          label: isPathPinned?.(node.path) ? 'Unpin Note' : 'Pin Note',
+          icon: <Pin className="w-3.5 h-3.5 text-amber-400" />,
+          shortcut: 'Shift+Alt+P',
+          onClick: () => onTogglePinNote(node.path),
+        });
+        addedFileAction = true;
+      }
+      if (onOpenBookmarkModal) {
+        items.push({
+          label: isPathBookmarked?.(node.path) ? 'Edit Bookmarks...' : 'Bookmark to Group...',
+          icon: <Bookmark className="w-3.5 h-3.5 text-blue-400" />,
+          shortcut: 'Shift+Alt+B',
+          onClick: () => onOpenBookmarkModal({ path: node.path, isDir: false }),
         });
         addedFileAction = true;
       }
@@ -1159,13 +1198,16 @@ export const FileTree: React.FC<FileTreeProps> = ({
 
     lastHandledRevealNonceRef.current = revealRequest.nonce;
 
-    const ancestors = getAncestorFolderPaths(revealRequest.path);
-    if (ancestors.length > 0) {
+    const pathsToExpand = getAncestorFolderPaths(revealRequest.path);
+    if (revealRequest.expandTarget) {
+      pathsToExpand.push(revealRequest.path);
+    }
+    if (pathsToExpand.length > 0) {
       setCollapsedPaths((prev) => {
         let changed = false;
         const next = new Set(prev);
-        for (const ancestor of ancestors) {
-          if (next.delete(ancestor)) {
+        for (const folderPath of pathsToExpand) {
+          if (next.delete(folderPath)) {
             changed = true;
           }
         }

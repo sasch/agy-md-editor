@@ -1,23 +1,30 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Fuse from 'fuse.js';
 import { FileNode } from '../../types/workspace';
-import { Search, FileText, Workflow, PenTool, Clock, Pin } from 'lucide-react';
+import { BookmarksData } from '../../types/bookmarks';
+import { Search, FileText, Workflow, PenTool, Clock, Pin, Bookmark } from 'lucide-react';
 import { isExcalidrawFile, isMermaidFile } from '../../utils/diagramFiles';
 import { RecentFileEntry, formatCompactRelativeTime } from '../../utils/recentFiles';
+import { isPathInTree } from '../../utils/fileTreeUtils';
 
 interface QuickOpenModalProps {
   isOpen: boolean;
   onClose: () => void;
   root: FileNode | null;
   recentFiles?: RecentFileEntry[];
+  bookmarks?: BookmarksData;
   onOpenFile: (path: string) => void;
 }
 
 interface FlatFile {
   name: string;
   path: string;
+  isPinnedSection?: boolean;
   isRecent?: boolean;
   pinned?: boolean;
+  groupNames?: string[];
+  bookmarkLabels?: string[];
+  customLabel?: string;
   lastUsedAt?: number;
 }
 
@@ -45,13 +52,56 @@ export const QuickOpenModal: React.FC<QuickOpenModalProps> = ({
   onClose,
   root,
   recentFiles = [],
+  bookmarks,
   onOpenFile,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const allFiles = useMemo(() => flattenFiles(root), [root]);
+  const pinnedMap = useMemo(() => {
+    const map = new Map<string, string>();
+    if (bookmarks) {
+      for (const entry of bookmarks.pinned) {
+        map.set(entry.path, entry.label || '');
+      }
+    }
+    return map;
+  }, [bookmarks]);
+
+  const groupsByPath = useMemo(() => {
+    const map = new Map<string, { groupNames: string[]; labels: string[] }>();
+    if (bookmarks) {
+      for (const group of bookmarks.groups) {
+        for (const item of group.items) {
+          if (item.isDir) continue;
+          const existing = map.get(item.path) || { groupNames: [], labels: [] };
+          existing.groupNames.push(group.name);
+          if (item.label) existing.labels.push(item.label);
+          map.set(item.path, existing);
+        }
+      }
+    }
+    return map;
+  }, [bookmarks]);
+
+  const allFiles = useMemo(() => {
+    return flattenFiles(root).map((file) => {
+      const pinLabel = pinnedMap.get(file.path);
+      const grpInfo = groupsByPath.get(file.path);
+      const labels = [
+        ...(pinLabel ? [pinLabel] : []),
+        ...(grpInfo?.labels || []),
+      ];
+      return {
+        ...file,
+        pinned: pinLabel !== undefined,
+        groupNames: grpInfo?.groupNames || [],
+        bookmarkLabels: labels,
+        customLabel: pinLabel || grpInfo?.labels[0] || undefined,
+      };
+    });
+  }, [root, pinnedMap, groupsByPath]);
 
   const recentByPath = useMemo(() => {
     const map = new Map<string, RecentFileEntry>();
@@ -63,28 +113,57 @@ export const QuickOpenModal: React.FC<QuickOpenModalProps> = ({
 
   const fuse = useMemo(() => {
     return new Fuse(allFiles, {
-      keys: ['name', 'path'],
+      keys: ['name', 'path', 'bookmarkLabels', 'groupNames'],
       threshold: 0.4,
     });
   }, [allFiles]);
 
-  const { results, recentCount } = useMemo(() => {
+  const { results, pinnedCount, recentCount } = useMemo(() => {
     const trimmed = query.trim();
     if (!trimmed) {
-      const recentItems: FlatFile[] = recentFiles.slice(0, 12).map((entry) => ({
-        name: entry.path.split(/[/\\]/).pop() || entry.path,
-        path: entry.path,
-        isRecent: true,
-        pinned: Boolean(entry.pinned),
-        lastUsedAt: entry.lastUsedAt,
-      }));
-      const seen = new Set(recentItems.map((item) => item.path));
-      const remainingLimit = Math.max(0, 15 - recentItems.length);
+      const pinnedItems: FlatFile[] = [];
+      if (bookmarks) {
+        for (const entry of bookmarks.pinned) {
+          if (!isPathInTree(root, entry.path)) continue;
+          const grpInfo = groupsByPath.get(entry.path);
+          const recent = recentByPath.get(entry.path);
+          pinnedItems.push({
+            name: entry.path.split(/[/\\]/).pop() || entry.path,
+            path: entry.path,
+            isPinnedSection: true,
+            pinned: true,
+            groupNames: grpInfo?.groupNames || [],
+            customLabel: entry.label || grpInfo?.labels[0] || undefined,
+            lastUsedAt: recent?.lastUsedAt,
+          });
+        }
+      }
+
+      const seen = new Set(pinnedItems.map((item) => item.path));
+      const recentItems: FlatFile[] = [];
+      for (const entry of recentFiles) {
+        if (seen.has(entry.path)) continue;
+        if (recentItems.length >= 12) break;
+        seen.add(entry.path);
+        const grpInfo = groupsByPath.get(entry.path);
+        recentItems.push({
+          name: entry.path.split(/[/\\]/).pop() || entry.path,
+          path: entry.path,
+          isRecent: true,
+          pinned: Boolean(entry.pinned) || pinnedMap.has(entry.path),
+          groupNames: grpInfo?.groupNames || [],
+          customLabel: pinnedMap.get(entry.path) || grpInfo?.labels[0] || undefined,
+          lastUsedAt: entry.lastUsedAt,
+        });
+      }
+
+      const remainingLimit = Math.max(0, 20 - pinnedItems.length - recentItems.length);
       const otherItems = allFiles
         .filter((f) => !seen.has(f.path))
         .slice(0, remainingLimit);
       return {
-        results: [...recentItems, ...otherItems],
+        results: [...pinnedItems, ...recentItems, ...otherItems],
+        pinnedCount: pinnedItems.length,
         recentCount: recentItems.length,
       };
     }
@@ -98,13 +177,13 @@ export const QuickOpenModal: React.FC<QuickOpenModalProps> = ({
           ? {
               ...res.item,
               isRecent: true,
-              pinned: Boolean(recent.pinned),
+              pinned: Boolean(recent.pinned) || Boolean(res.item.pinned),
               lastUsedAt: recent.lastUsedAt,
             }
           : res.item;
       });
-    return { results: matched, recentCount: 0 };
-  }, [query, fuse, allFiles, recentFiles, recentByPath]);
+    return { results: matched, pinnedCount: 0, recentCount: 0 };
+  }, [query, fuse, allFiles, bookmarks, root, recentFiles, recentByPath, pinnedMap, groupsByPath]);
 
   useEffect(() => {
     if (isOpen) {
@@ -158,7 +237,7 @@ export const QuickOpenModal: React.FC<QuickOpenModalProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Search files or pick a recent file... (Esc to cancel)"
+            placeholder="Search files, labels, or bookmark groups... (Esc to cancel)"
             className="w-full bg-transparent text-sm text-workspace-text focus:outline-none placeholder:text-zinc-500"
           />
         </div>
@@ -167,13 +246,26 @@ export const QuickOpenModal: React.FC<QuickOpenModalProps> = ({
           {results.length > 0 ? (
             results.map((file, idx) => {
               const isSelected = idx === selectedIndex;
-              const showRecentHeader = isEmptyQuery && recentCount > 0 && idx === 0;
-              const showAllFilesHeader = isEmptyQuery && recentCount > 0 && idx === recentCount;
+              const showPinnedHeader = isEmptyQuery && pinnedCount > 0 && idx === 0;
+              const showRecentHeader = isEmptyQuery && recentCount > 0 && idx === pinnedCount;
+              const showAllFilesHeader =
+                isEmptyQuery && (pinnedCount > 0 || recentCount > 0) && idx === pinnedCount + recentCount;
+              const groupList = file.groupNames || [];
 
               return (
                 <React.Fragment key={file.path}>
-                  {showRecentHeader && (
+                  {showPinnedHeader && (
                     <div className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+                      <Pin className="w-3 h-3 text-amber-400" />
+                      <span>Pinned Notes</span>
+                    </div>
+                  )}
+                  {showRecentHeader && (
+                    <div
+                      className={`px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5 ${
+                        pinnedCount > 0 ? 'pt-2 mt-1 border-t border-workspace-border/70' : 'pt-1'
+                      }`}
+                    >
                       <Clock className="w-3 h-3 text-blue-400/80" />
                       <span>Recent Files</span>
                     </div>
@@ -202,22 +294,46 @@ export const QuickOpenModal: React.FC<QuickOpenModalProps> = ({
                       ) : (
                         <FileText className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      <span className="truncate">{file.name}</span>
+                      <span className="truncate">{file.customLabel || file.name}</span>
+                      {file.customLabel && (
+                        <span
+                          className={`text-[10px] truncate shrink-0 max-w-[120px] ${
+                            isSelected ? 'text-blue-100/85' : 'text-zinc-500'
+                          }`}
+                        >
+                          {file.name}
+                        </span>
+                      )}
                       {file.pinned ? (
                         <Pin className={`w-3 h-3 shrink-0 ${isSelected ? 'text-amber-200' : 'text-amber-400'}`} />
                       ) : file.isRecent && !isEmptyQuery ? (
                         <Clock className={`w-3 h-3 shrink-0 ${isSelected ? 'text-blue-200' : 'text-zinc-500'}`} />
                       ) : null}
+                      {groupList.length > 0 && (
+                        <span
+                          title={`Groups: ${groupList.join(', ')}`}
+                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] shrink-0 ${
+                            isSelected
+                              ? 'bg-white/20 text-white'
+                              : 'bg-blue-500/15 text-blue-300 border border-blue-500/30'
+                          }`}
+                        >
+                          <Bookmark className="w-2.5 h-2.5" />
+                          <span className="truncate max-w-[80px]">
+                            {groupList.length === 1 ? groupList[0] : groupList.length}
+                          </span>
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 ml-2 shrink-0">
                       <span
-                        className={`text-[10px] truncate max-w-[200px] ${
+                        className={`text-[10px] truncate max-w-[180px] ${
                           isSelected ? 'text-blue-100' : 'text-zinc-500'
                         }`}
                       >
                         {file.path}
                       </span>
-                      {file.isRecent && file.lastUsedAt && (
+                      {(file.isRecent || file.isPinnedSection) && file.lastUsedAt && (
                         <span
                           className={`text-[10px] font-mono ${
                             isSelected ? 'text-blue-100/90' : 'text-zinc-500'
