@@ -405,3 +405,22 @@ func TestResolveLocalTargetPath(t *testing.T) {
 		}
 	}
 }
+
+func TestRevealInFileManagerValidation(t *testing.T) {
+	wsDir := t.TempDir()
+	ws, err := workspace.New(wsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{ws: ws}
+
+	if err := app.RevealInFileManager(""); err == nil {
+		t.Fatalf("expected error for empty path")
+	}
+	if err := app.RevealInFileManager("../../etc/passwd"); err == nil {
+		t.Fatalf("expected error for traversal path")
+	}
+	if err := app.RevealInFileManager("missing-note.md"); err == nil {
+		t.Fatalf("expected error for missing file")
+	}
+}

@@ -215,6 +215,10 @@ export async function openWithDefaultApp(path: string): Promise<void> {
   return App.OpenWithDefaultApp(path);
 }
 
+export async function revealInFileManager(path: string): Promise<void> {
+  return App.RevealInFileManager(path);
+}
+
 // Real-time filesystem events emitted from Go watcher
 export function onFileChanged(callback: (path: string) => void): () => void {
   const unsub = runtime.EventsOn('file_changed', (path: string) => callback(path));

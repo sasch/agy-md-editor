@@ -52,6 +52,8 @@ import {
   TextSelect,
   FileText,
   User,
+  FolderSearch,
+  FolderOpen,
 } from 'lucide-react';
 import { FileNode, TabViewState } from '../../types/workspace';
 import { Person, PersonClickBehavior } from '../../types/people';
@@ -137,6 +139,10 @@ interface WysiwygEditorProps {
   workspacePath?: string;
   onOpenFile?: (path: string) => void;
   onOpenExternal?: (path: string) => void;
+  canRevealInExplorer?: boolean;
+  canRevealInFileManager?: boolean;
+  onRevealInExplorer?: () => void;
+  onRevealInFileManager?: () => void;
   autoSave?: boolean;
   autoSaveMode?: 'blur' | 'debounce';
   cursorLine?: number;
@@ -255,6 +261,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   workspacePath = '',
   onOpenFile,
   onOpenExternal,
+  canRevealInExplorer = false,
+  canRevealInFileManager = false,
+  onRevealInExplorer,
+  onRevealInFileManager,
   autoSave = true,
   autoSaveMode = 'blur',
   cursorLine,
@@ -1731,6 +1741,28 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       }
     );
 
+    if (onRevealInExplorer || onRevealInFileManager) {
+      items.push('separator');
+      if (onRevealInExplorer) {
+        items.push({
+          label: 'Reveal in Explorer',
+          icon: <FolderSearch className="w-3.5 h-3.5 text-blue-400" />,
+          shortcut: 'Shift+Alt+E',
+          disabled: !canRevealInExplorer,
+          onClick: () => onRevealInExplorer(),
+        });
+      }
+      if (onRevealInFileManager) {
+        items.push({
+          label: 'Reveal in File Manager',
+          icon: <FolderOpen className="w-3.5 h-3.5 text-amber-400" />,
+          shortcut: 'Shift+Alt+R',
+          disabled: !canRevealInFileManager,
+          onClick: () => onRevealInFileManager(),
+        });
+      }
+    }
+
     return items;
   };
 
@@ -2718,6 +2750,10 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
                   workspacePath={workspacePath}
                   onOpenFile={onOpenFile}
                   onOpenExternal={onOpenExternal}
+                  canRevealInExplorer={canRevealInExplorer}
+                  canRevealInFileManager={canRevealInFileManager}
+                  onRevealInExplorer={onRevealInExplorer}
+                  onRevealInFileManager={onRevealInFileManager}
                 />
               </div>
             ) : (

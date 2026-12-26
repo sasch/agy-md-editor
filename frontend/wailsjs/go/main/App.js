@@ -134,6 +134,10 @@ export function RenameItem(arg1, arg2) {
   return window['go']['main']['App']['RenameItem'](arg1, arg2);
 }
 
+export function RevealInFileManager(arg1) {
+  return window['go']['main']['App']['RevealInFileManager'](arg1);
+}
+
 export function SaveBase64FileAs(arg1, arg2) {
   return window['go']['main']['App']['SaveBase64FileAs'](arg1, arg2);
 }

@@ -21,7 +21,7 @@ import {
   unfoldAll,
 } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
-import { Copy, Scissors, ClipboardPaste, ExternalLink, TextSelect } from 'lucide-react';
+import { Copy, Scissors, ClipboardPaste, ExternalLink, TextSelect, FolderSearch, FolderOpen } from 'lucide-react';
 import { uploadImage, openURL } from '../../utils/api';
 import { resolveRelativePath } from '../../utils/path';
 import {
@@ -170,6 +170,10 @@ interface RawMarkdownEditorProps {
   workspacePath?: string;
   onOpenFile?: (path: string) => void;
   onOpenExternal?: (path: string) => void;
+  canRevealInExplorer?: boolean;
+  canRevealInFileManager?: boolean;
+  onRevealInExplorer?: () => void;
+  onRevealInFileManager?: () => void;
 }
 
 // Custom dark Markdown syntax highlight palette matching WYSIWYG mode
@@ -360,6 +364,10 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
       workspacePath,
       onOpenFile,
       onOpenExternal,
+      canRevealInExplorer = false,
+      canRevealInFileManager = false,
+      onRevealInExplorer,
+      onRevealInFileManager,
     },
     ref
   ) => {
@@ -847,6 +855,28 @@ export const RawMarkdownEditor = forwardRef<RawMarkdownEditorHandle, RawMarkdown
           },
         }
       );
+
+      if (onRevealInExplorer || onRevealInFileManager) {
+        items.push('separator');
+        if (onRevealInExplorer) {
+          items.push({
+            label: 'Reveal in Explorer',
+            icon: <FolderSearch className="w-3.5 h-3.5 text-blue-400" />,
+            shortcut: 'Shift+Alt+E',
+            disabled: !canRevealInExplorer,
+            onClick: () => onRevealInExplorer(),
+          });
+        }
+        if (onRevealInFileManager) {
+          items.push({
+            label: 'Reveal in File Manager',
+            icon: <FolderOpen className="w-3.5 h-3.5 text-amber-400" />,
+            shortcut: 'Shift+Alt+R',
+            disabled: !canRevealInFileManager,
+            onClick: () => onRevealInFileManager(),
+          });
+        }
+      }
 
       return items;
     };

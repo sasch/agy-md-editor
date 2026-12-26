@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { TabItem } from '../../types/workspace';
-import { X, FileText, Plus, Copy, File, Folder, Workflow, PenTool } from 'lucide-react';
+import { X, FileText, Plus, Copy, File, Folder, FolderSearch, FolderOpen, Workflow, PenTool } from 'lucide-react';
 import { ContextMenu, ContextMenuItem } from '../Common/ContextMenu';
 import { isExcalidrawFile, isMermaidFile } from '../../utils/diagramFiles';
 
@@ -14,6 +14,10 @@ interface TabBarProps {
   onCopyFileName: (path: string) => void;
   onCopyRelativePath: (path: string) => void;
   onCopyFullPath: (path: string) => void;
+  canRevealInExplorer?: (tab: TabItem) => boolean;
+  canRevealInFileManager?: (tab: TabItem) => boolean;
+  onRevealInExplorer?: (tab: TabItem) => void;
+  onRevealInFileManager?: (tab: TabItem) => void;
 }
 
 export const TabBar: React.FC<TabBarProps> = ({
@@ -26,6 +30,10 @@ export const TabBar: React.FC<TabBarProps> = ({
   onCopyFileName,
   onCopyRelativePath,
   onCopyFullPath,
+  canRevealInExplorer,
+  canRevealInFileManager,
+  onRevealInExplorer,
+  onRevealInFileManager,
 }) => {
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -64,6 +72,33 @@ export const TabBar: React.FC<TabBarProps> = ({
         shortcut: 'Ctrl+Alt+C',
         onClick: () => onCopyFullPath(tab.path),
       },
+      ...(onRevealInExplorer || onRevealInFileManager
+        ? [
+            'separator' as const,
+            ...(onRevealInExplorer
+              ? [
+                  {
+                    label: 'Reveal in Explorer',
+                    icon: <FolderSearch className="w-3.5 h-3.5 text-blue-400" />,
+                    shortcut: 'Shift+Alt+E',
+                    disabled: !(canRevealInExplorer ? canRevealInExplorer(tab) : true),
+                    onClick: () => onRevealInExplorer(tab),
+                  },
+                ]
+              : []),
+            ...(onRevealInFileManager
+              ? [
+                  {
+                    label: 'Reveal in File Manager',
+                    icon: <FolderOpen className="w-3.5 h-3.5 text-amber-400" />,
+                    shortcut: 'Shift+Alt+R',
+                    disabled: !(canRevealInFileManager ? canRevealInFileManager(tab) : true),
+                    onClick: () => onRevealInFileManager(tab),
+                  },
+                ]
+              : []),
+          ]
+        : []),
       'separator',
       {
         label: 'Close Tab',

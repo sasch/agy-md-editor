@@ -18,6 +18,7 @@ import {
   setWindowTitle,
   openURL,
   openWithDefaultApp,
+  revealInFileManager,
   quitApp,
   checkForUpdate,
   switchWorkspace,
@@ -123,6 +124,11 @@ import {
   consumeWheelZoomDelta,
 } from './utils/fontSize';
 import {
+  getRevealCapabilities,
+  isPathInTree,
+  isUntitledPath,
+} from './utils/fileTreeUtils';
+import {
   Folder,
   FolderOpen,
   ChevronDown,
@@ -150,6 +156,8 @@ export function App() {
   openTabIdsRef.current = new Set(tabs.map((t) => t.id));
   const defaultWorkspaceAppliedRef = useRef(false);
   const [activeSidebar, setActiveSidebar] = useState<'explorer' | 'search' | 'git' | 'calendar' | 'people' | 'tasks' | null>('explorer');
+  const [revealRequest, setRevealRequest] = useState<{ path: string; nonce: number } | null>(null);
+  const revealSeqRef = useRef(0);
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isWorkspaceModal, setIsWorkspaceModal] = useState(false);
   const [isWelcomeSetupModal, setIsWelcomeSetupModal] = useState(false);
@@ -1002,6 +1010,28 @@ export function App() {
     } catch (err) {
       console.error(`Failed to open ${filePath} externally:`, err);
       showToast(`Could not open "${name}" externally`, 'error', 3000);
+    }
+  }, [showToast]);
+
+  const handleRevealInExplorer = useCallback((filePath: string) => {
+    if (isUntitledPath(filePath) || !isPathInTree(tree, filePath)) return;
+    setActiveSidebar('explorer');
+    revealSeqRef.current += 1;
+    setRevealRequest({ path: filePath, nonce: revealSeqRef.current });
+  }, [tree]);
+
+  const handleRevealHandled = useCallback((nonce: number) => {
+    setRevealRequest((prev) => (prev?.nonce === nonce ? null : prev));
+  }, []);
+
+  const handleRevealInFileManager = useCallback(async (filePath: string) => {
+    if (isUntitledPath(filePath)) return;
+    const name = filePath.split(/[/\\]/).pop() || filePath;
+    try {
+      await revealInFileManager(filePath);
+    } catch (err) {
+      console.error(`Failed to reveal ${filePath} in file manager:`, err);
+      showToast(`Could not reveal "${name}" in file manager`, 'error', 3000);
     }
   }, [showToast]);
 
@@ -1888,6 +1918,10 @@ export function App() {
   }, [workspaceInfo?.workspace, resolveTabPath, handleOpenFile]);
 
   const activeTab = tabs.find((t) => t.id === activeTabId);
+  const activeRevealCaps = useMemo(
+    () => getRevealCapabilities(tree, activeTab?.path, activeTab?.id),
+    [tree, activeTab?.path, activeTab?.id]
+  );
   const hasWorkspace = Boolean(workspaceInfo?.workspace);
 
   const handleCreateOrOpenCalendarNote = useCallback(
@@ -2034,6 +2068,23 @@ export function App() {
         return;
       }
 
+      if (!mod && e.altKey && e.shiftKey) {
+        if (key === 'e' || e.code === 'KeyE') {
+          e.preventDefault();
+          if (activeTab && activeRevealCaps.canRevealInExplorer) {
+            handleRevealInExplorer(activeTab.path);
+          }
+          return;
+        }
+        if (key === 'r' || e.code === 'KeyR') {
+          e.preventDefault();
+          if (activeTab && activeRevealCaps.canRevealInFileManager) {
+            void handleRevealInFileManager(activeTab.path);
+          }
+          return;
+        }
+      }
+
       if (!mod) return;
 
       const handleReloadActiveTab = () => {
@@ -2112,7 +2163,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTabId, tabs, activeTab, autoSave, toggleOutline, openSettingsAt, syncTabFromDisk, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleNewTab, handleReopenClosedTab, copyFileName, copyRelativePath, copyFullPath]);
+  }, [activeTabId, tabs, activeTab, activeRevealCaps, autoSave, toggleOutline, openSettingsAt, syncTabFromDisk, handleCloseTab, handleQuitApp, handleSaveFile, handleSaveAs, handleNativeOpenFile, handleNewTab, handleReopenClosedTab, handleRevealInExplorer, handleRevealInFileManager, copyFileName, copyRelativePath, copyFullPath]);
 
   // Editor font-size zoom (Ctrl+Mousewheel & Ctrl++ / Ctrl+- / Ctrl+0)
   useEffect(() => {
@@ -2249,6 +2300,10 @@ export function App() {
               onCopyFileName={() => activeTab && copyFileName(activeTab.path)}
               onCopyRelativePath={() => activeTab && copyRelativePath(activeTab.path)}
               onCopyFullPath={() => activeTab && copyFullPath(activeTab.path)}
+              onRevealInExplorer={() => activeTab && handleRevealInExplorer(activeTab.path)}
+              onRevealInFileManager={() => activeTab && void handleRevealInFileManager(activeTab.path)}
+              canRevealInExplorer={activeRevealCaps.canRevealInExplorer}
+              canRevealInFileManager={activeRevealCaps.canRevealInFileManager}
               hasActiveTab={Boolean(activeTab)}
             />
           </div>
@@ -2487,6 +2542,9 @@ export function App() {
                   onCopyRelativePath={copyRelativePath}
                   onCopyFullPath={copyFullPath}
                   onOpenExternal={handleOpenWithDefaultApp}
+                  onRevealInFileManager={(p) => void handleRevealInFileManager(p)}
+                  revealRequest={revealRequest}
+                  onRevealHandled={handleRevealHandled}
                   onSetupWorkspace={() => void openWelcomeSetup()}
                 />
               )}
@@ -2620,6 +2678,10 @@ export function App() {
             onCopyFileName={copyFileName}
             onCopyRelativePath={copyRelativePath}
             onCopyFullPath={copyFullPath}
+            canRevealInExplorer={(tab) => getRevealCapabilities(tree, tab.path, tab.id).canRevealInExplorer}
+            canRevealInFileManager={(tab) => getRevealCapabilities(tree, tab.path, tab.id).canRevealInFileManager}
+            onRevealInExplorer={(tab) => handleRevealInExplorer(tab.path)}
+            onRevealInFileManager={(tab) => void handleRevealInFileManager(tab.path)}
           />
 
           {/* External Disk Change Conflict Banner (when active tab has unsaved edits) */}
@@ -2739,6 +2801,10 @@ export function App() {
                     onRawModeChange={(isRaw) => setActiveTabIsRawMode(isRaw)}
                     onOpenFile={handleOpenFile}
                     onOpenExternal={handleOpenWithDefaultApp}
+                    canRevealInExplorer={activeRevealCaps.canRevealInExplorer}
+                    canRevealInFileManager={activeRevealCaps.canRevealInFileManager}
+                    onRevealInExplorer={() => handleRevealInExplorer(activeTab.path)}
+                    onRevealInFileManager={() => void handleRevealInFileManager(activeTab.path)}
                     onContentChange={handleContentChange}
                     onSave={(customContent) => handleSaveFile(activeTab.id, customContent)}
                     people={peopleIndex?.people ?? []}

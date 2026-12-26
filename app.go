@@ -1051,6 +1051,19 @@ func (a *App) OpenWithDefaultApp(relPath string) error {
 	return nil
 }
 
+// RevealInFileManager opens the native OS file manager and highlights the given workspace or local path
+func (a *App) RevealInFileManager(relPath string) error {
+	a.mu.RLock()
+	ws := a.ws
+	a.mu.RUnlock()
+
+	absPath, err := resolveLocalTargetPath(relPath, ws, runtime.GOOS)
+	if err != nil {
+		return err
+	}
+	return workspace.RevealInFileManager(absPath)
+}
+
 // QuitApp saves window geometry and closes the desktop application
 func (a *App) QuitApp() {
 	if a.ctx != nil {

@@ -11,6 +11,8 @@ import {
   Copy,
   File,
   Folder,
+  FolderSearch,
+  FolderOpen,
   Download,
   Printer,
   Keyboard,
@@ -57,6 +59,10 @@ interface MenuBarProps {
   onCopyFileName?: () => void;
   onCopyRelativePath?: () => void;
   onCopyFullPath?: () => void;
+  onRevealInExplorer?: () => void;
+  onRevealInFileManager?: () => void;
+  canRevealInExplorer?: boolean;
+  canRevealInFileManager?: boolean;
   hasActiveTab?: boolean;
 }
 
@@ -88,6 +94,10 @@ export const MenuBar: React.FC<MenuBarProps> = ({
   onCopyFileName,
   onCopyRelativePath,
   onCopyFullPath,
+  onRevealInExplorer,
+  onRevealInFileManager,
+  canRevealInExplorer = false,
+  canRevealInFileManager = false,
   hasActiveTab,
 }) => {
   const [openMenu, setOpenMenu] = useState<'file' | 'settings' | 'help' | null>(null);
@@ -395,6 +405,40 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                   </span>
                   <kbd className="text-[10px] text-zinc-500 font-mono">Ctrl+Alt+C</kbd>
                 </button>
+
+                {(onRevealInExplorer || onRevealInFileManager) && (
+                  <>
+                    <div className="my-1 border-t border-zinc-800" />
+                    {onRevealInExplorer && (
+                      <button
+                        type="button"
+                        disabled={!canRevealInExplorer}
+                        onClick={() => handleAction(onRevealInExplorer)}
+                        className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                      >
+                        <span className="flex items-center gap-2 whitespace-nowrap">
+                          <FolderSearch className="w-3.5 h-3.5 text-blue-400" />
+                          <span>Reveal in Explorer</span>
+                        </span>
+                        <kbd className="text-[10px] text-zinc-500 font-mono whitespace-nowrap ml-3">Shift+Alt+E</kbd>
+                      </button>
+                    )}
+                    {onRevealInFileManager && (
+                      <button
+                        type="button"
+                        disabled={!canRevealInFileManager}
+                        onClick={() => handleAction(onRevealInFileManager)}
+                        className="w-full px-3 py-1.5 flex items-center justify-between text-zinc-300 hover:text-white hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                      >
+                        <span className="flex items-center gap-2 whitespace-nowrap">
+                          <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Reveal in File Manager</span>
+                        </span>
+                        <kbd className="text-[10px] text-zinc-500 font-mono whitespace-nowrap ml-3">Shift+Alt+R</kbd>
+                      </button>
+                    )}
+                  </>
+                )}
 
                 {onCloseTab && (
                   <>

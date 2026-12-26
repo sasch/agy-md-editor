@@ -77,6 +77,8 @@ export function ReadFile(arg1:string):Promise<string>;
 
 export function RenameItem(arg1:string,arg2:string):Promise<workspace.MoveResult>;
 
+export function RevealInFileManager(arg1:string):Promise<void>;
+
 export function SaveBase64FileAs(arg1:string,arg2:string):Promise<void>;
 
 export function SaveCalendarSources(arg1:Array<config.CalendarSource>):Promise<void>;
